@@ -1635,6 +1635,7 @@ static bool gInBattle = false;   // the Battle module is loaded (scene detector,
 static void ApplyTurbo()
 {
     const bool on = (gTurbo && (!gCfg.turboOnlyBattle || gInBattle)) || (gCfg.turboBattle && gInBattle);
+    PorteLog::turboUntil = on ? 1e300 : PorteLog::Now() + 1.5;   // (02/12) no hitch warnings while fast-forwarding
     Settings::is_temporary_frame_limit = on;
     Settings::temporary_frame_limit = Settings::values.turbo_limit.GetValue();
     // Drawing at a high resolution is what limits fast-forward (measured: about 150 %
@@ -3858,7 +3859,7 @@ static void OnPresented(bool generated, bool fresh)
         const int pics = gameCount - gameLast;
         static int perSec = 0; static double secStart = 0;
         if (now - secStart > 1) { secStart = now; perSec = 0; }
-        if (ms >= 50 && PorteLog::T() > 8 && !PorteLog::holdFlag && perSec < 10)
+        if (ms >= 50 && PorteLog::T() > 8 && !PorteLog::holdFlag && !PorteLog::Turbo() && perSec < 10)
         {
             if (vbs < vbExpected * 0.6) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova - o jogo parou (%llu VBlanks de ~%.0f)", ms, vbs, vbExpected); }
             else if (pics >= 2) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova - o jogo fez %d imagens que não chegaram à tela", ms, pics); }
