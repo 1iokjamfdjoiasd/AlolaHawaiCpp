@@ -91,9 +91,14 @@ inline void Replay(float t, double ms, int mixed, int jumped)
     if (on) replayRing.Push({ T(), t, (float)ms, mixed, jumped, 'R' });
 }
 
+// (02/12) fast-forward (Tab) on, or switched off less than 1.5 s ago (the resolution goes back): the core runs flat out
+// and its slow steps are expected - no hitch warnings then
+inline std::atomic<double> turboUntil{0};
+inline bool Turbo() { return Now() < turboUntil.load(); }
+
 inline void CoreSlow(double ms)
 {
-    if (on && ms > 60 && T() > 8 && !holdFlag) Line("ENGASGO no núcleo: um passo do jogo levou %.0f ms", ms);
+    if (on && ms > 60 && T() > 8 && !holdFlag && !Turbo()) Line("ENGASGO no núcleo: um passo do jogo levou %.0f ms", ms);
 }
 
 inline std::string Narrow(const std::wstring& w)
