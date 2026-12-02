@@ -2337,7 +2337,7 @@ static Rng DepthRng(const Pica::RegsInternal& r)
     const u64 lo = fb.GetDepthBufferPhysicalAddress();
     return { lo, lo + (u64)fb.GetWidth() * fb.GetHeight() * Pica::FramebufferRegs::BytesPerDepthPixel(fb.depth_format.Value()) };
 }
-static int TexRngs(const Pica::RegsInternal& r, Rng out[3])
+static int TexRngs(const Pica::RegsInternal& r, Rng out[3], bool mips = true)
 {
     const auto& tx = r.texturing;
     int n = 0;
@@ -2345,8 +2345,12 @@ static int TexRngs(const Pica::RegsInternal& r, Rng out[3])
         if (!on) return;
         const u64 lo = c.GetPhysicalAddress();
         if (!lo) return;
-        u64 len = (u64)c.width * c.height * Pica::TexturingRegs::NibblesPerPixel(f) / 2;
-        len += len / 3 + 1;   // its smaller mip levels (at most a third more)
+        // (02/12) our own table: Azahar's NibblesPerPixel has no ETC1 / ETC1A4 (the game's compressed textures) and
+        // logged "Unimplemented code!" (Critical) for each of them - thousands of log writes while playing
+        const u32 k = (u32)f;
+        const u64 nib = k == 0 ? 8 : k == 1 ? 6 : k <= 6 ? 4 : k <= 9 ? 2 : k <= 11 ? 1 : k == 12 ? 1 : k == 13 ? 2 : 8;
+        u64 len = (u64)c.width * c.height * nib / 2;   // (ETC1 = 4 bits, ETC1A4 = 8 bits per pixel; unknown: the largest)
+        if (mips) len += len / 3 + 1;   // its smaller mip levels (at most a third more)
         out[n++] = { lo, lo + len };
     };
     add(tx.main_config.texture0_enable, tx.texture0, tx.texture0_format.Value());
@@ -2469,11 +2473,61 @@ static bool FxUsed(const FrameList& L, size_t i, u32 screen)
 // A/B/C test. L must be paired already. Returns 1: show only the real pictures; 0: mix (sFrozen = buffers kept).
 // PORTE_INTERP_PASSEFX=1: mixes it anyway (test); PORTE_INTERP_FXVETO_ANTIGO=1: always drops (old);
 // PORTE_INTERP_FXCONGELA=0: never freezes
+// (02/12) a draw that reads, as a texture, a buffer the redraw writes - before this picture writes it: it reads what
+// the LAST picture left there. A feedback effect: the wild encounter's radial blur laid over the picture before. In a
+// redraw that buffer holds our in-between pictures instead, and each one piled the flash up again: the whole transition
+// (~1 s) flashed washed out. Such a pair shows the real pictures. The buffers the redraw writes: everything this picture
+// writes, and both framebuffers of the screen (the in-between pictures go there). Exact texture sizes (no mip slack).
+// PORTE_INTERP_RETRO_ANTIGO=1: not checked (as before)
+static u64 sFeedbackDropped = 0;
+static bool FeedbackRead(const FrameList& L)
+{
+    std::vector<Rng> all, done;
+    Rng a, b;
+    const auto out = [&](const Op& op, Rng& w) {
+        const Pica::RegsInternal* r = op.type == OP_DRAW ? &L.draws[op.draw]->regs
+                                    : (op.type == OP_SWDRAW && op.draw < L.swsUsed) ? &L.sws[op.draw]->regs : nullptr;
+        if (r) { w = ColorRng(*r); return true; }
+        if (op.type == OP_FILL) { w = { op.fill.GetStartAddress(), op.fill.GetEndAddress() }; return true; }
+        if (op.type == OP_TEXCOPY || op.type == OP_DT) { CopyRngs(op.copy, a, w); return true; }
+        return false;
+    };
+    for (const Op& op : L.ops)
+    {
+        Rng w;
+        if (out(op, w)) all.push_back(w);
+    }
+    CopyRngs(L.dt, a, b); all.push_back(b);
+    if (sPrev) { CopyRngs(sPrev->dt, a, b); all.push_back(b); }
+    for (const Op& op : L.ops)
+    {
+        const Pica::RegsInternal* r = op.type == OP_DRAW ? &L.draws[op.draw]->regs
+                                    : (op.type == OP_SWDRAW && op.draw < L.swsUsed) ? &L.sws[op.draw]->regs : nullptr;
+        if (r)
+        {
+            Rng t[3];
+            const int n = TexRngs(*r, t, false);
+            for (int k = 0; k < n; k++)
+            {
+                bool redrawn = false, before = false;
+                for (const Rng& w : all) if (Meets(t[k], w)) { redrawn = true; break; }
+                if (!redrawn) continue;
+                for (const Rng& w : done) if (Meets(t[k], w)) { before = true; break; }
+                if (!before) return true;
+            }
+        }
+        Rng w;
+        if (out(op, w)) done.push_back(w);
+    }
+    return false;
+}
 static int FxDecide(const FrameList& L)
 {
     sFrozen.clear();
     static const bool fxOk = getenv("PORTE_INTERP_PASSEFX") != nullptr;
     if (fxOk) return 0;
+    static const bool retroOld = getenv("PORTE_INTERP_RETRO_ANTIGO") != nullptr;
+    if (!retroOld && FeedbackRead(L)) { sFeedbackDropped++; return 1; }
     static const bool fxOld = getenv("PORTE_INTERP_FXVETO_ANTIGO") != nullptr;
     static const bool freezeOff = getenv("PORTE_INTERP_FXCONGELA") && atoi(getenv("PORTE_INTERP_FXCONGELA")) == 0;
     static const bool fxDiag = getenv("PORTE_INTERP_FXDIAG") != nullptr;
@@ -3147,6 +3201,8 @@ void OnFrameEnd(bool newImage)
         if (sOffscreenDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: desenho em buffer fora da tela sem limpeza (efeito de brilho)\n", (unsigned long long)sOffscreenDropped);
         sOffscreenDropped = 0;
         if (sFxDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: passe de efeito novo fora da tela\n", (unsigned long long)sFxDropped);
+        if (sFeedbackDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: efeito que lê a imagem anterior (retroalimentação)\n", (unsigned long long)sFeedbackDropped);
+        sFeedbackDropped = 0;
         if (sFxFrozen) fprintf(stderr, "interp: %llu passes de efeito congelados (par misturado, efeito a 30); conferidos %llu, recusados %llu, tela devolvida %llu\n",
                                (unsigned long long)sFxFrozen, (unsigned long long)sFzChecks, (unsigned long long)sFzRefused, (unsigned long long)sFzPutBacks);
         sFxFrozen = sFzChecks = sFzRefused = sFzPutBacks = 0;
