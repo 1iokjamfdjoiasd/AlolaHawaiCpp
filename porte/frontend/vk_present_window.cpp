@@ -516,6 +516,7 @@ void PresentWindow::PresentThread(std::stop_token token)
     double acqRetryAt = 0;   // (02/12) no image of the screen: not before this time again
     int slot = 0;
     bool fresh = false;
+    uint8_t lastKind = 0;   // (02/12) kind of the newest picture ingested (Porte::FrameMeta::kind)
     std::deque<std::pair<Frame*, Porte::FrameMeta>> held;   // in-between pictures waiting for their time
     while (!token.stop_requested())
     {
@@ -583,6 +584,7 @@ void PresentWindow::PresentThread(std::stop_token token)
                 if (m.changed)
                 {
                     fresh = true;
+                    lastKind = m.kind;   // (02/12) what the newest picture is (an in-between one = "generated" in the log)
                     Porte::gIngested++;
                     // (02/12) the gap since the last new picture (held pictures come in at their time: this is when they show)
                     static double lastNew = 0;
@@ -616,10 +618,18 @@ void PresentWindow::PresentThread(std::stop_token token)
             if (gen && nextDue - Now() < 0.0012) std::this_thread::yield();
             continue;
         }
+        const bool wasFresh = fresh;   // (02/12) this present carries a new picture
         fresh = false;
         slot = (slot + 1) % kInFlight;
-        if (FGV::PairPending()) waitFence(fences[0]), waitFence(fences[1]), waitFence(fences[2]);
-        else waitFence(fences[slot]);
+        {
+            // (02/12, revisão do Astra) measured: how long the presenter waits here (3 fences at each new picture)
+            const auto tw = std::chrono::steady_clock::now();
+            if (FGV::PairPending()) waitFence(fences[0]), waitFence(fences[1]), waitFence(fences[2]);
+            else waitFence(fences[slot]);
+            const int us = (int)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - tw).count();
+            Porte::gPresWaitUs += us;
+            if (us > Porte::gPresWaitMaxUs.load()) Porte::gPresWaitMaxUs = us;
+        }
 
         const u32 W = FGV::Width(), H = FGV::Height();
         if (vsync_enabled != Porte::gVsync.load() || swapchain.GetWidth() != W || swapchain.GetHeight() != H) recreate(W, H);
@@ -722,6 +732,7 @@ void PresentWindow::PresentThread(std::stop_token token)
         cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eBottomOfPipe, {}, {}, {}, post);
         cmd.end();
 
+        bool presentedOk = true;
         static constexpr vk::PipelineStageFlags acquireStage = vk::PipelineStageFlagBits::eTransfer;
         const vk::Semaphore acquired = swapchain.GetImageAcquiredSemaphore();
         const vk::Semaphore ready = swapchain.GetPresentReadySemaphore();
@@ -745,9 +756,20 @@ void PresentWindow::PresentThread(std::stop_token token)
                 LOG_CRITICAL(Render_Vulkan, "Device lost during present submit: {}", err.what());
                 UNREACHABLE();
             }
+            // (02/12, revisão do Astra) Present() says nothing when the surface refuses it: the acquire semaphore only moves
+            // on when it went through - a refused one is not counted as shown
+            const vk::Semaphore before = swapchain.GetImageAcquiredSemaphore();
             swapchain.Present();
+            presentedOk = swapchain.GetImageCount() < 2 || swapchain.GetImageAcquiredSemaphore() != before;
         }
-        if (Porte::gHooks.onPresented) Porte::gHooks.onPresented(generated);
+        if (!presentedOk)
+        {
+            Porte::gPresentFailed++;
+            fresh = fresh || wasFresh;   // the picture still has to be shown
+            continue;
+        }
+        generated = generated || lastKind == 2;   // (02/12) an in-between picture made by the interpolation in the game
+        if (Porte::gHooks.onPresented) Porte::gHooks.onPresented(generated, wasFresh);
         if (Porte::gLatRec)   // test (PORTE_LATENCIA): when each picture went to the screen, and how much it changed
         {
             const double tp = Now();

@@ -24,6 +24,9 @@ struct FrameMeta
     bool changed = false;     // the game delivered a new picture in this emulated frame
     double time = 0;          // seconds (performance counter) when the core finished it
     double showAt = 0;        // > 0: an in-between picture of the interpolation, to be shown at this time (performance counter)
+    // (02/12, revisão do Astra) what this picture is: 0 nothing new, 1 a picture of the game, 2 an in-between picture
+    uint8_t kind = 0;
+    float phase = 1.0f;       // in-between pictures: t between the two game pictures
     std::shared_ptr<const GeoCap::Image> geo;   // its triangles (Geometric mode), else null
     float top[4] = {};                          // the top screen in the image: left, top, right, bottom (pixels, y down)
 };
@@ -47,7 +50,7 @@ struct Hooks
     // presenter thread: the menu / overlay for a w x h frame
     void (*buildUi)(int w, int h, std::vector<UiVert>& out) = nullptr;
     // presenter thread: a frame went to the screen (generated = an in-between one)
-    void (*onPresented)(bool generated) = nullptr;
+    void (*onPresented)(bool generated, bool fresh) = nullptr;   // (02/12) fresh = this one carries a new picture
     // presenter thread, after each frame: a file name = save what was just shown there
     // (raw: int w, int h, then BGRA rows, top first); empty = nothing to save
     std::string (*shotWanted)() = nullptr;
@@ -71,6 +74,13 @@ inline std::atomic<int> gAcqFailed{ 0 };
 // (02/12) stats: how long the emulation waited for a free frame of the main window (GPU still using it), since the last read
 inline std::atomic<int> gCoreWaitUs{ 0 };
 inline std::atomic<int> gCoreWaitMaxUs{ 0 };
+// (02/12) the game's own new pictures (counted once, when the game delivers them; not the in-between ones)
+inline std::atomic<int> gGameNew{ 0 };
+// (02/12) presents the swapchain refused (surface out of date / lost): not counted as shown
+inline std::atomic<int> gPresentFailed{ 0 };
+// (02/12) how long the presenter waited for its own fences before drawing a frame (since the last read)
+inline std::atomic<int> gPresWaitUs{ 0 };
+inline std::atomic<int> gPresWaitMaxUs{ 0 };
 // test (PORTE_LATENCIA): while true the presenter reads a small piece of each picture it shows and logs when
 inline std::atomic<bool> gLatRec{ false };
 

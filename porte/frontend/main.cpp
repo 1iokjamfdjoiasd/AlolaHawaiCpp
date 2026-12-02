@@ -3764,13 +3764,19 @@ static Porte::FrameMeta OnSwap()
 {
     Porte::FrameMeta m;
     PadIconsUpdate();   // (22/11) the game's button icons in the controller's style
-    m.changed = Core::PerfStats::game_frames_updated;
-    if (InterpRec::TakeExtraFlag()) m.changed = true;   // quadro do meio da interpolação: também é imagem nova
+    const bool gameNew = Core::PerfStats::game_frames_updated;
+    const bool extra60 = InterpRec::TakeExtraFlag();   // quadro do meio da interpolação (60): também é imagem nova
+    m.changed = gameNew || extra60;
     // interpolação acima de 60: os quadros do meio vêm com hora marcada; enquanto ela está ativa, os quadros
     // normais do VBlank não são mostrados (os mesmos quadros já saem na sequência com hora)
     m.showAt = InterpRec::TakeShowAt();
-    if (m.showAt > 0) m.changed = true;
+    m.phase = InterpRec::TakeShowT();
+    // (02/12, revisão do Astra) the game's own pictures are counted once, here, when the game delivers them (the VBlank
+    // swap, before any of them is hidden); the timed ones and the 60 FPS middle one are in-between pictures
+    if (m.showAt <= 0 && gameNew) Porte::gGameNew++;
+    if (m.showAt > 0) { m.changed = true; m.kind = m.phase >= 0.999f ? 1 : 2; }
     else if (InterpRec::SuppressNormal()) m.changed = false;
+    else if (m.changed) m.kind = gameNew ? 1 : 2;
     m.time = NowSec();
 #ifdef PORTE_SEM_GERADOR
     m.geo = nullptr;   // no frame generator: the triangles are not captured
@@ -3822,11 +3828,45 @@ static void BuildUi(int w, int h, std::vector<Porte::UiVert>& out)
     DrawOverlay(w, h);
     gUi.out = nullptr;
 }
-static void OnPresented(bool generated)
+static void OnPresented(bool generated, bool fresh)
 {
     PorteLog::Present(generated);
     gPresents++;
     if (generated) gGenCount++;
+    // (02/12, revisão do Astra) "ENGASGO" only when a new picture came late: the game stopped (few VBlanks in the gap)
+    // or it made pictures that did not reach the screen. A picture that stays still on purpose (the game drew nothing
+    // new while running normally) is no hitch - the raw times stay in the present stats as they were
+    if (!fresh || !PorteLog::on) return;
+    static double lastFresh = 0;
+    static unsigned long long vbAt = 0;
+    static int gameAt = 0;
+    static int gameCount = 0;
+    {
+        // (gGameNew is reset once a second by the stats: keep our own running sum)
+        const int cur = Porte::gGameNew.load();
+        gameCount += cur >= gameAt ? cur - gameAt : cur;
+        gameAt = cur;
+    }
+    static int gameLast = 0;
+    const double now = NowSec();
+    const unsigned long long vb = InterpRec::VblankCount();
+    if (lastFresh > 0)
+    {
+        const double ms = (now - lastFresh) * 1000.0;
+        const double vbExpected = ms / 16.7;
+        const unsigned long long vbs = vb - vbAt;
+        const int pics = gameCount - gameLast;
+        static int perSec = 0; static double secStart = 0;
+        if (now - secStart > 1) { secStart = now; perSec = 0; }
+        if (ms >= 50 && PorteLog::T() > 8 && !PorteLog::holdFlag && perSec < 10)
+        {
+            if (vbs < vbExpected * 0.6) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova - o jogo parou (%llu VBlanks de ~%.0f)", ms, vbs, vbExpected); }
+            else if (pics >= 2) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova - o jogo fez %d imagens que não chegaram à tela", ms, pics); }
+        }
+    }
+    lastFresh = now;
+    vbAt = vb;
+    gameLast = gameCount;
 }
 // testing aids: PORTE_SHOTEVERY=N saves the window every N seconds (shot_K.raw),
 // PORTE_SHOTAT=N once (shot.raw); raw = int w, int h, BGRA rows from the top
@@ -4874,7 +4914,9 @@ int main(int argc, char** argv)
             // Ultra Moon: the core's game_fps does not follow how this game swaps its frames (it showed
             // ~8 with 30 on screen): the game's number is the new pictures the presenter really got
             // (the core's "frame changed" flag)
-            const int fps = (int)std::lround(Porte::gIngested.exchange(0) / secs);
+            // (02/12, revisão do Astra) the game's own new pictures (the presenter's count included the in-between ones)
+            const int fps = (int)std::lround(Porte::gGameNew.exchange(0) / secs);
+            const int ingested = (int)std::lround(Porte::gIngested.exchange(0) / secs);
 #else
             const int fps = (int)std::lround(gAccGameFrames / secs);
 #endif
@@ -4936,7 +4978,7 @@ int main(int argc, char** argv)
             if (hidden || PorteLog::on)
                 fprintf(stderr, "t=%llus %s  [tela: %d/s; gerados: %d/s; imagens novas: %d/s; acumuladas: %d] [ms/s: loop %.0f espera %.0f]\n",
 #ifdef PORTE_GAME_UM
-                        (unsigned long long)((now - start) / 1000), b, shown, gen, fps,
+                        (unsigned long long)((now - start) / 1000), b, shown, gen, ingested,
 #else
                         (unsigned long long)((now - start) / 1000), b, shown, gen, (int)std::lround(Porte::gIngested.exchange(0) / secs),
 #endif
