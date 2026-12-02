@@ -322,6 +322,8 @@ static double NowS() { return (double)SDL_GetPerformanceCounter() / (double)SDL_
 static int sTargetFps = 60;
 static std::vector<std::pair<u32, u32>> sFrozen;   // (02/12) effect buffers frozen for this pair (see FreezeOk)
 static u64 sFxFrozen = 0;
+static bool sReplayBad = false;   // (02/12, Astra 5ª nº 1) a fill / copy of the last Replay was refused by the rasterizer
+static u64 sCopyRefused = 0;      // pictures / checks dropped because a copy was refused
 // (02/12, Astra 4ª nº 3) real byte ranges instead of a fixed 512 KiB window: [lo, hi), half-open, in 64 bits.
 // A frozen buffer is the exact color buffer of the effect draw; a draw is skipped only when it writes that same buffer,
 // a fill only when it lies wholly inside it (FreezeOk refuses any partial overlap)
@@ -865,6 +867,19 @@ static void CheckCut(FrameList& L);
 
 // pairs each draw of L with its previous version in W, once per pair of pictures
 // (02/12) a texture offset that went across the edge of a repeating texture by a short step (both ends in 0..1)
+// (02/12, Astra 5ª nº 6) the short way across the edge is right only for a texture that REPEATS: with clamp, border
+// or mirror the two ends are different colors. The matrix row is not tied to one sampler here, so every enabled texture
+// of the draw must repeat on both axes; else the row keeps the value of the real picture (the rule before 02/12)
+static bool AllRepeat(const Pica::RegsInternal& r)
+{
+    const auto& tx = r.texturing;
+    const auto rp = [](u32 m) { return m == 2 || m == 6 || m == 7; };   // Repeat, Repeat2, Repeat3
+    const auto both = [&](const Pica::TexturingRegs::TextureConfig& c) { return rp((u32)c.wrap_s.Value()) && rp((u32)c.wrap_t.Value()); };
+    if (tx.main_config.texture0_enable && !both(tx.texture0)) return false;
+    if (tx.main_config.texture1_enable && !both(tx.texture1)) return false;
+    if (tx.main_config.texture2_enable && !both(tx.texture2)) return false;
+    return true;
+}
 static bool ScrollWraps(float a, float b)
 {
     if (!(a >= 0.0f && a < 1.0f && b >= 0.0f && b < 1.0f)) return false;
@@ -1082,7 +1097,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 // (02/12, revisão do Astra) a scroll that wraps around (0.992 -> 0.008: a short step across the edge of a
                 // repeating texture); both ends inside 0..1, mixed by the short way (MixUniforms). PORTE_INTERP_SEMVOLTA=1: off
                 static const bool noWrap = getenv("PORTE_INTERP_SEMVOLTA") != nullptr;
-                if (!scroll && same3 && !noWrap && ScrollWraps(p.uf[r][3], d.uf[r][3])) { scroll = true; sTexWrap++; }
+                if (!scroll && same3 && !noWrap && ScrollWraps(p.uf[r][3], d.uf[r][3]) && AllRepeat(d.regs)) { scroll = true; sTexWrap++; }
                 static const bool noScroll = getenv("PORTE_INTERP_SEMROLAGEM") != nullptr;   // (test) the old rule
                 if (!scroll || noScroll) { sTexSnaps++; continue; }
                 sTexScroll++;
@@ -1402,7 +1417,7 @@ static void MixUniforms(const FrameList& L, const FrameList* with, float t, size
             const int r = c >> 2, k = c & 3;
             const float tt = stp && r < 86 ? step : t;
             // (02/12) a texture scroll across the edge (see ScrollWraps): the short way, kept inside 0..1
-            if (k == 3 && r >= 1 && r <= 9 && ScrollWraps(p.uf[r][k], d.uf[r][k]) && Gfl2Layout(d))
+            if (k == 3 && r >= 1 && r <= 9 && ScrollWraps(p.uf[r][k], d.uf[r][k]) && Gfl2Layout(d) && AllRepeat(d.regs))
             {
                 const float dv = d.uf[r][k] - p.uf[r][k];
                 float v = p.uf[r][k] + (dv - std::round(dv)) * tt;
@@ -1461,6 +1476,7 @@ static void PhotoUniforms(const OpDraw& d, Pica::Uniforms& u)
 static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const FrameList* with, float t, int memo = 0)
 {
     const unsigned long long porteSkips0 = Common::g_porte_async_skips;   // (22/11) skips made by OUR redraws (not the game's)
+    sReplayBad = false;
     const auto t0 = std::chrono::steady_clock::now();
     const u64 porteMixed0 = sMixed, porteJumps0 = sJumps;
     auto& pica = Core::System::GetInstance().GPU().PicaCore();
@@ -1493,10 +1509,11 @@ static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const Fr
         {
         case OP_FILL:
             if (&L == sCur && !sFrozen.empty() && FrozenFill(op.fill.GetStartAddress(), op.fill.GetEndAddress())) break;   // (02/12) frozen pass
-            inner->AccelerateFill(op.fill);
+            // (02/12, Astra 5ª nº 1) refused: the game's own path would have used the CPU blitter - this redraw is not faithful
+            if (!inner->AccelerateFill(op.fill)) sReplayBad = true;
             break;
-        case OP_TEXCOPY: inner->AccelerateTextureCopy(op.copy); break;
-        case OP_DT: inner->AccelerateDisplayTransfer(op.copy); break;   // intermediate copy (effects)
+        case OP_TEXCOPY: if (!inner->AccelerateTextureCopy(op.copy)) sReplayBad = true; break;
+        case OP_DT: if (!inner->AccelerateDisplayTransfer(op.copy)) sReplayBad = true; break;   // intermediate copy (effects)
         case OP_SWDRAW:   // (22/11) a CPU draw: its registers and finished triangles, as they were
         {
             const SwDraw& w = *L.sws[op.draw];
@@ -2041,17 +2058,29 @@ static void AvBuildMode(int mode)
         else if (mode >= 2) sAvMask[i] = 1;
     }
 }
+// (02/12, Astra 5ª nº 1) a copy into a framebuffer that tells whether it was done (a refused copy writes nothing).
+// test = an in-between picture: PORTE_TESTE_RECUSA=<n> makes every n-th one act as refused (test)
+static bool XferOk(VideoCore::RasterizerInterface* in, const Pica::DisplayTransferConfig& c, bool test = false)
+{
+    static const int sim = getenv("PORTE_TESTE_RECUSA") ? std::max(0, atoi(getenv("PORTE_TESTE_RECUSA"))) : 0;
+    static int k = 0;
+    if (test && sim > 0 && ++k % sim == 0) return false;
+    sReplaying = true;
+    const bool ok = in->AccelerateDisplayTransfer(c);
+    sReplaying = false;
+    return ok;
+}
 // one check: N's list at t = 0 (with the current mask) into N-1's framebuffer, compared with the reference
 static double AvTest(VideoCore::RasterizerInterface* in, u32 other, u32 w, u32 h, u32 stride, u32 fmt, u32 size, int box[4])
 {
     Replay(in, *sCur, sPrev, 0.0f, 0);
+    const bool bad = sReplayBad;
     Pica::DisplayTransferConfig dt = sCur->dt;
     dt.output_address = sPrev->dt.output_address;
-    sReplaying = true;
-    in->AccelerateDisplayTransfer(dt);
-    sReplaying = false;
+    const bool xok = !bad && XferOk(in, dt);
     sAvChecks++;
     box[0] = box[1] = box[2] = box[3] = 0;
+    if (!xok) { sCopyRefused++; return -1.0; }   // (02/12, Astra 5ª nº 1) refused: no sample
     if (!AvRead(in, other, size, sAvMix)) return -1.0;   // (02/12) no sample: not "perfect" - the caller ignores this check
     return AvCompare(sAvRef.data(), sAvMix.data(), w, h, stride, fmt, box);
 }
@@ -2094,10 +2123,9 @@ static bool FreezeCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     {
         AvBuildMode(0);
         Replay(in, *sCur, sPrev, 0.0f, 0);
-        sReplaying = true;
-        in->AccelerateDisplayTransfer(dt);
-        sReplaying = false;
-        ok = AvRead(in, other, size, sFzMix);
+        const bool xok = !sReplayBad && XferOk(in, dt);   // (02/12, Astra 5ª nº 1) refused: not checked = not used
+        if (!xok) sCopyRefused++;
+        ok = xok && AvRead(in, other, size, sFzMix);
         if (ok)
         {
             const double d0 = mean(sFzMix, sFzRef), dReal = mean(nReal, sFzRef);
@@ -2110,10 +2138,9 @@ static bool FreezeCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     if (ok)
     {
         Replay(in, *sCur, nullptr, 1.0f, 0);
-        sReplaying = true;
-        in->AccelerateDisplayTransfer(dt);
-        sReplaying = false;
-        ok = AvRead(in, other, size, sFzMix) && AvCompare(nReal.data(), sFzMix.data(), w, h, stride, fmt, box) <= sAvLimit;
+        const bool xok = !sReplayBad && XferOk(in, dt);
+        if (!xok) sCopyRefused++;
+        ok = xok && AvRead(in, other, size, sFzMix) && AvCompare(nReal.data(), sFzMix.data(), w, h, stride, fmt, box) <= sAvLimit;
     }
     if (!ok && real == sPrev)
     {
@@ -2337,51 +2364,71 @@ static Rng DepthRng(const Pica::RegsInternal& r)
     const u64 lo = fb.GetDepthBufferPhysicalAddress();
     return { lo, lo + (u64)fb.GetWidth() * fb.GetHeight() * Pica::FramebufferRegs::BytesPerDepthPixel(fb.depth_format.Value()) };
 }
-static int TexRngs(const Pica::RegsInternal& r, Rng out[3], bool mips = true)
+// (02/12, Astra 5ª nº 5) up to 8 ranges: textures 0-2 and the 5 other faces of a cube map on texture 0
+static int TexRngs(const Pica::RegsInternal& r, Rng out[8], bool mips = true)
 {
     const auto& tx = r.texturing;
     int n = 0;
-    const auto add = [&](bool on, const Pica::TexturingRegs::TextureConfig& c, Pica::TexturingRegs::TextureFormat f) {
-        if (!on) return;
-        const u64 lo = c.GetPhysicalAddress();
-        if (!lo) return;
+    const auto bytes = [&](const Pica::TexturingRegs::TextureConfig& c, Pica::TexturingRegs::TextureFormat f) -> u64 {
         // (02/12) our own table: Azahar's NibblesPerPixel has no ETC1 / ETC1A4 (the game's compressed textures) and
         // logged "Unimplemented code!" (Critical) for each of them - thousands of log writes while playing
         const u32 k = (u32)f;
         const u64 nib = k == 0 ? 8 : k == 1 ? 6 : k <= 6 ? 4 : k <= 9 ? 2 : k <= 11 ? 1 : k == 12 ? 1 : k == 13 ? 2 : 8;
         u64 len = (u64)c.width * c.height * nib / 2;   // (ETC1 = 4 bits, ETC1A4 = 8 bits per pixel; unknown: the largest)
         if (mips) len += len / 3 + 1;   // its smaller mip levels (at most a third more)
-        out[n++] = { lo, lo + len };
+        return len;
+    };
+    const auto add = [&](bool on, const Pica::TexturingRegs::TextureConfig& c, Pica::TexturingRegs::TextureFormat f) {
+        if (!on) return;
+        const u64 lo = c.GetPhysicalAddress();
+        if (lo) out[n++] = { lo, lo + bytes(c, f) };
     };
     add(tx.main_config.texture0_enable, tx.texture0, tx.texture0_format.Value());
+    const auto ty = tx.texture0.type.Value();
+    if (tx.main_config.texture0_enable &&
+        (ty == Pica::TexturingRegs::TextureConfig::TextureCube || ty == Pica::TexturingRegs::TextureConfig::ShadowCube))
+        for (u32 f = 1; f <= 5; f++)
+        {
+            const u64 lo = tx.GetCubePhysicalAddress(static_cast<Pica::TexturingRegs::CubeFace>(f));
+            if (lo) out[n++] = { lo, lo + bytes(tx.texture0, tx.texture0_format.Value()) };
+        }
     add(tx.main_config.texture1_enable, tx.texture1, tx.texture1_format.Value());
     add(tx.main_config.texture2_enable, tx.texture2, tx.texture2_format.Value());
     return n;
 }
 static bool ReadsRng(const Pica::RegsInternal& r, const Rng& R)
 {
-    Rng t[3];
+    Rng t[8];
     const int n = TexRngs(r, t);
     for (int k = 0; k < n; k++)
         if (Meets(t[k], R)) return true;
     return false;
 }
+// (02/12, Astra 5ª nº 4) the extents the rasterizer cache uses (rasterizer_cache.h): a texture copy's line becomes the
+// copy size when it is wider or has no gap, and there is no gap after the last line; a display transfer reads
+// input_width (its stride) x output_height and writes the output halved by its scaling
 static void CopyRngs(const Pica::DisplayTransferConfig& c, Rng& in, Rng& out)
 {
     const u64 il = c.GetPhysicalInputAddress(), ol = c.GetPhysicalOutputAddress();
     if (c.is_texture_copy)
     {
         const u64 size = c.texture_copy.size & ~15u;
-        if (!size) { in = { il, il + (4u << 20) }; out = { ol, ol + (4u << 20) }; return; }   // (unknown: unsure = touches)
-        const u64 iw = c.texture_copy.input_width * 16ull, ig = c.texture_copy.input_gap * 16ull;
-        const u64 ow = c.texture_copy.output_width * 16ull, og = c.texture_copy.output_gap * 16ull;
-        in = { il, il + (iw ? (size + iw - 1) / iw * (iw + ig) : size) };
-        out = { ol, ol + (ow ? (size + ow - 1) / ow * (ow + og) : size) };
+        if (!size) { in = { il, il }; out = { ol, ol }; return; }   // (nothing is copied)
+        const auto span = [&](u64 w, u64 g) -> u64 {
+            if (w == 0 && g != 0) return 4u << 20;   // (a copy the cache refuses: unsure = large)
+            if (g == 0 || w >= size) return size;
+            const u64 full = size / w, rest = size % w;
+            return full * (w + g) + rest - (rest ? 0 : g);
+        };
+        in = { il, il + span(c.texture_copy.input_width * 16ull, c.texture_copy.input_gap * 16ull) };
+        out = { ol, ol + span(c.texture_copy.output_width * 16ull, c.texture_copy.output_gap * 16ull) };
         return;
     }
     const auto bpp = [](u32 f) -> u64 { return f == 0 ? 4 : f == 1 ? 3 : 2; };
-    in = { il, il + (u64)c.input_width * c.input_height * bpp((u32)c.input_format.Value()) };
-    out = { ol, ol + (u64)c.output_width * c.output_height * bpp((u32)c.output_format.Value()) };
+    const u64 iw = c.input_width.Value(), oh0 = c.output_height.Value(), ow0 = c.output_width.Value();
+    in = { il, il + iw * oh0 * bpp((u32)c.input_format.Value()) };
+    const u64 ow = c.scaling != c.NoScale ? ow0 / 2 : ow0, oh = c.scaling == c.ScaleXY ? oh0 / 2 : oh0;
+    out = { ol, ol + ow * oh * bpp((u32)c.output_format.Value()) };
 }
 static bool FreezeOk(const FrameList& L, size_t i, u32 screen)
 {
@@ -2399,6 +2446,10 @@ static bool FreezeOk(const FrameList& L, size_t i, u32 screen)
             const Rng E = ColorRng(e.regs);
             if (Meets(E, R) && E.lo != R.lo) return false;   // (Astra 4ª nº 3) another surface over part of it
             const bool writes = E.lo == R.lo;
+            // (02/12, Astra 5ª nº 3) the same base with another size or format is another surface: refused
+            const auto& dfb = d.regs.framebuffer.framebuffer;
+            if (writes && (E.hi != R.hi || fb.GetWidth() != dfb.GetWidth() || fb.GetHeight() != dfb.GetHeight() ||
+                           fb.color_format.Value() != dfb.color_format.Value())) return false;
             if (writes && read) return false;   // written again after it was read
             if (fb.GetColorBufferPhysicalAddress() == screen && db && fb.GetDepthBufferPhysicalAddress() == db) return false;
             if (DepthUsed(e.regs) && Meets(DepthRng(e.regs), R)) return false;   // part of it used as depth / stencil
@@ -2480,6 +2531,22 @@ static bool FxUsed(const FrameList& L, size_t i, u32 screen)
 // writes, and both framebuffers of the screen (the in-between pictures go there). Exact texture sizes (no mip slack).
 // PORTE_INTERP_RETRO_ANTIGO=1: not checked (as before)
 static u64 sFeedbackDropped = 0;
+// (02/12, Astra 5ª nº 2) is ALL of t covered by the ranges in ws?
+static bool Covered(const Rng& t, const std::vector<Rng>& ws)
+{
+    std::vector<Rng> v;
+    for (const Rng& w : ws)
+        if (Meets(t, w)) v.push_back({ std::max(t.lo, w.lo), std::min(t.hi, w.hi) });
+    std::sort(v.begin(), v.end(), [](const Rng& a, const Rng& b) { return a.lo < b.lo; });
+    u64 at = t.lo;
+    for (const Rng& w : v)
+    {
+        if (w.lo > at) return false;
+        at = std::max(at, w.hi);
+        if (at >= t.hi) return true;
+    }
+    return at >= t.hi;
+}
 static bool FeedbackRead(const FrameList& L)
 {
     std::vector<Rng> all, done;
@@ -2505,15 +2572,19 @@ static bool FeedbackRead(const FrameList& L)
                                     : (op.type == OP_SWDRAW && op.draw < L.swsUsed) ? &L.sws[op.draw]->regs : nullptr;
         if (r)
         {
-            Rng t[3];
+            Rng t[8];
             const int n = TexRngs(*r, t, false);
             for (int k = 0; k < n; k++)
             {
-                bool redrawn = false, before = false;
-                for (const Rng& w : all) if (Meets(t[k], w)) { redrawn = true; break; }
-                if (!redrawn) continue;
-                for (const Rng& w : done) if (Meets(t[k], w)) { before = true; break; }
-                if (!before) return true;
+                // (02/12, Astra 5ª nº 2) every part of the texture the redraw writes must have been written before by this
+                // picture - a write over only part of it (a partial fill) leaves the rest from the last picture. The bytes
+                // the redraw never writes (a texture larger than its target) stay the game's and do not count
+                for (const Rng& w : all)
+                {
+                    if (!Meets(t[k], w)) continue;
+                    const Rng part{ std::max(t[k].lo, w.lo), std::min(t[k].hi, w.hi) };
+                    if (!Covered(part, done)) return true;
+                }
             }
         }
         Rng w;
@@ -2664,10 +2735,9 @@ static void AbcTest(VideoCore::RasterizerInterface* in)
         Replay(in, *sCur, sPrev2, 0.5f, 0);
         Pica::DisplayTransferConfig dt = sCur->dt;
         dt.output_address = sPrev->dt.output_address;
-        sReplaying = true;
-        in->AccelerateDisplayTransfer(dt);
-        sReplaying = false;
-        const bool read = AvRead(in, bAddr, size, sAbcM);
+        const bool xok = !sReplayBad && XferOk(in, dt);   // (02/12, Astra 5ª nº 1) refused = a lost sample, not a tie
+        if (!xok) sCopyRefused++;
+        const bool read = xok && AvRead(in, bAddr, size, sAbcM);
         if (read) eI = AbcMean(sAbcM.data(), sAbcB.data(), w, h, stride, fmt);
         // B put back exactly (the screen may be showing it)
         Replay(in, *sPrev, nullptr, 1.0f, 0);
@@ -2965,7 +3035,7 @@ static void BeforeSwapMix()
                 else Replay(in, *sCur, sPrev, t, memo);
                 if (capture)
                 {
-                    sCapOk = Vulkan::PorteCaptureEnd(in);
+                    sCapOk = Vulkan::PorteCaptureEnd(in) && !sReplayBad;   // (02/12) a refused copy: nothing to repeat
                     if (sCapOk) sCaptures++; else sCaptureBad++;
                 }
             }
@@ -2979,9 +3049,16 @@ static void BeforeSwapMix()
                 if (drawn == 0) { FzPutBack(in); sSeqEnd = 0; sTimedUntil = 0; return; }
                 break;
             }
-            sReplaying = true;
-            in->AccelerateDisplayTransfer(real->dt);   // into the framebuffer the screen reads
-            sReplaying = false;
+            // (02/12, Astra 5ª nº 1) a fill / copy of this redraw or the copy to the screen refused by the rasterizer (the
+            // game's own path would have used the CPU blitter): this picture is neither shown nor counted. The screen keeps
+            // what it had (a refused copy writes nothing). The first one: back to the normal path; a later one: stop here
+            if ((!repeated && sReplayBad) || !XferOk(in, real->dt, true))
+            {
+                sCopyRefused++;
+                sCapOk = false;
+                if (drawn == 0) { FzPutBack(in); sSeqEnd = 0; sTimedUntil = 0; return; }
+                break;
+            }
             SeqShot(in, real->dt.GetPhysicalOutputAddress(), t, g, t >= 0.999f ? 2 : 1);
             sShowAtPending = g;
             sShowTPending = t;
@@ -3023,9 +3100,8 @@ static void BeforeSwapMix()
     const unsigned long long asyncSkips0 = Common::g_porte_async_skips;
     Replay(in, *sCur, sPrev, 0.5f, 1);   // halfway between N-1 and N
     if (Common::g_porte_async_skips != asyncSkips0) { sAsyncDropped++; FzPutBack(in); return; }   // (22/11: a shader still compiling - see above)
-    sReplaying = true;
-    in->AccelerateDisplayTransfer(real->dt);   // into the framebuffer on the screen
-    sReplaying = false;
+    // into the framebuffer on the screen; (02/12, Astra 5ª nº 1) refused: nothing copied, the real picture stays
+    if (sReplayBad || !XferOk(in, real->dt, true)) { sCopyRefused++; FzPutBack(in); return; }
     sFzDirty = false;   // (the in-between picture is there now; AfterSwap puts the real one back)
     SeqShot(in, real->dt.GetPhysicalOutputAddress(), 0.5f, 0, 1);   // (02/12, test: also at 60)
     sRestore = real;
@@ -3203,6 +3279,8 @@ void OnFrameEnd(bool newImage)
         if (sFxDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: passe de efeito novo fora da tela\n", (unsigned long long)sFxDropped);
         if (sFeedbackDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: efeito que lê a imagem anterior (retroalimentação)\n", (unsigned long long)sFeedbackDropped);
         sFeedbackDropped = 0;
+        if (sCopyRefused) fprintf(stderr, "interp: %llu imagens do meio / conferências descartadas: cópia recusada pelo rasterizador\n", (unsigned long long)sCopyRefused);
+        sCopyRefused = 0;
         if (sFxFrozen) fprintf(stderr, "interp: %llu passes de efeito congelados (par misturado, efeito a 30); conferidos %llu, recusados %llu, tela devolvida %llu\n",
                                (unsigned long long)sFxFrozen, (unsigned long long)sFzChecks, (unsigned long long)sFzRefused, (unsigned long long)sFzPutBacks);
         sFxFrozen = sFzChecks = sFzRefused = sFzPutBacks = 0;
