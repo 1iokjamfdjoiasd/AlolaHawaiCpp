@@ -322,6 +322,7 @@ static double NowS() { return (double)SDL_GetPerformanceCounter() / (double)SDL_
 static int sTargetFps = 60;
 static std::vector<char> sPartMark;   // (02/12) per draw of the pair being built: stepped as a particle
 static double sPairMs = 0, sPairMax = 0; static u64 sPairN = 0;   // (02/12) time spent pairing the draws
+static u64 sFxFreed = 0;   // (02/12) new effect models nothing uses: no veto
 static u64 sTexWrap = 0, sSwOverflow = 0;   // (02/12) texture scrolls mixed across the edge; CPU draws too big to record
 static u64 sSkippedFree = 0;   // in-between pictures skipped: the presenter had no free frame (the game never waits)
 static u64 sSeqN = 0, sSeqEmpty = 0;   // (02/12) sequences of timed pictures, and those where not one picture went out
@@ -2189,6 +2190,50 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     }
     return true;
 }
+// (02/12) is what draw i of L drew off the screen used later in the same picture? Read as a texture by a draw or a CPU
+// draw, copied by a transfer, or its depth / stencil buffer shared with the draws on the screen. A new effect model that
+// nothing uses (the battle's extra passes) can be redrawn safely; one that is used (the Charizard flight's glow, read
+// back to light the character) cannot. When unsure: used.
+static bool FxUsed(const FrameList& L, size_t i, u32 screen)
+{
+    const OpDraw& d = *L.draws[i];
+    const u32 cb = d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
+    const auto& om = d.regs.framebuffer.output_merger;
+    const u32 db = d.regs.framebuffer.framebuffer.GetDepthBufferPhysicalAddress();
+    const bool writesDepth = db && (om.depth_write_enable || om.stencil_test.enable);
+    const auto inside = [&](u32 a) { return a && a >= cb && a < cb + 0x80000; };
+    const auto readsTex = [&](const Pica::RegsInternal& r) {
+        const auto& tx = r.texturing;
+        return (tx.main_config.texture0_enable && inside(tx.texture0.GetPhysicalAddress())) ||
+               (tx.main_config.texture1_enable && inside(tx.texture1.GetPhysicalAddress())) ||
+               (tx.main_config.texture2_enable && inside(tx.texture2.GetPhysicalAddress()));
+    };
+    bool after = false;
+    for (const Op& op : L.ops)
+    {
+        if (!after)
+        {
+            if (op.type == OP_DRAW && op.draw == i) after = true;
+            continue;
+        }
+        if (op.type == OP_DRAW)
+        {
+            const OpDraw& e = *L.draws[op.draw];
+            if (readsTex(e.regs)) return true;
+            const auto& fb = e.regs.framebuffer.framebuffer;
+            if (writesDepth && fb.GetColorBufferPhysicalAddress() == screen && fb.GetDepthBufferPhysicalAddress() == db) return true;
+        }
+        else if (op.type == OP_SWDRAW)
+        {
+            if (op.draw < L.swsUsed && readsTex(L.sws[op.draw]->regs)) return true;
+        }
+        else if (op.type == OP_TEXCOPY || op.type == OP_DT)
+        {
+            if (inside(op.copy.GetPhysicalInputAddress())) return true;
+        }
+    }
+    return !after;   // (the draw's own op not found: unsure)
+}
 
 // ---- (02/12) A/B/C test (see AbcOn) ----
 static std::vector<u8> sAbcA, sAbcB, sAbcC, sAbcM;   // A = N-2 (kept from the last test), B = N-1 real, C = N real, M = rebuilt B
@@ -2439,9 +2484,47 @@ static void BeforeSwapMix()
             for (size_t i = 0; i < sCur->drawsUsed && i < sCur->pairState.size(); i++)
             {
                 const OpDraw& d = *sCur->draws[i];
+                // (02/12) only when what it drew is used later in the picture (FxUsed); PORTE_INTERP_FXVETO_ANTIGO=1: always (old)
+                static const bool fxOld = getenv("PORTE_INTERP_FXVETO_ANTIGO") != nullptr;
+                if (!sCur->pairP[i] && !d.hud && d.regs.pipeline.num_vertices >= 300 && Gfl2Layout(d) &&
+                    d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() != screen && !fxOld && !FxUsed(*sCur, i, screen))
+                {
+                    sFxFreed++;   // a new effect model nothing uses: the pair is mixed as usual
+                    continue;
+                }
                 if (!sCur->pairP[i] && !d.hud && d.regs.pipeline.num_vertices >= 300 && Gfl2Layout(d) &&
                     d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() != screen)
-                { sFxDropped++; sSeqEnd = 0; return; }
+                {
+                    // (02/12, diagnosis) PORTE_INTERP_FXDIAG=1: what the vetoing draw is, and who reads what it drew
+                    static const bool fxDiag = getenv("PORTE_INTERP_FXDIAG") != nullptr;
+                    if (fxDiag)
+                    {
+                        const u32 cb = d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
+                        int readers = 0, toScreen = 0;
+                        size_t first = 0;
+                        for (size_t j = i + 1; j < sCur->drawsUsed; j++)
+                        {
+                            const OpDraw& e = *sCur->draws[j];
+                            const auto& tx = e.regs.texturing;
+                            const u32 a[3] = { tx.main_config.texture0_enable ? tx.texture0.GetPhysicalAddress() : 0u,
+                                               tx.main_config.texture1_enable ? tx.texture1.GetPhysicalAddress() : 0u,
+                                               tx.main_config.texture2_enable ? tx.texture2.GetPhysicalAddress() : 0u };
+                            bool reads = false;
+                            for (u32 t : a) if (t && t >= cb && t < cb + 0x80000) reads = true;
+                            if (!reads) continue;
+                            if (!readers) first = j;
+                            readers++;
+                            if (e.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() == screen) toScreen++;
+                        }
+                        int unpaired = 0, paired = 0;
+                        for (size_t j = 0; j < sCur->drawsUsed && j < sCur->pairState.size(); j++) (sCur->pairP[j] ? paired : unpaired)++;
+                        fprintf(stderr, "FXDIAG imagem %llu: d%zu nv %u prog %llX cor %08X (tela %08X) | lido por %d desenhos (%d na tela)%s | "
+                                        "desenhos %zu: %d com par, %d sem\n",
+                                (unsigned long long)sCur->gen, i, (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.prog, cb, screen,
+                                readers, toScreen, readers ? (" 1o d" + std::to_string(first)).c_str() : "", sCur->drawsUsed, paired, unpaired);
+                    }
+                    sFxDropped++; sSeqEnd = 0; return;
+                }
             }
         }
         bool moves = false;
@@ -2802,7 +2885,8 @@ void OnFrameEnd(bool newImage)
         if (sOffscreenDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: desenho em buffer fora da tela sem limpeza (efeito de brilho)\n", (unsigned long long)sOffscreenDropped);
         sOffscreenDropped = 0;
         if (sFxDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: passe de efeito novo fora da tela\n", (unsigned long long)sFxDropped);
-        sFxDropped = 0;
+        if (sFxFreed) fprintf(stderr, "interp: %llu modelos de efeito novos fora da tela sem uso: par misturado normalmente\n", (unsigned long long)sFxFreed);
+        sFxDropped = sFxFreed = 0;
         if (sTexScroll) fprintf(stderr, "interp: %llu linhas de textura rolando misturadas (%llu atravessando a borda)\n", (unsigned long long)sTexScroll, (unsigned long long)sTexWrap);
         if (sSwOverflow) fprintf(stderr, "interp: %llu desenhos pela CPU grandes demais para gravar (quadro inseguro)\n", (unsigned long long)sSwOverflow);
         sTexWrap = sSwOverflow = 0;
