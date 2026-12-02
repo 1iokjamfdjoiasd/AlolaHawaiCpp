@@ -11,6 +11,7 @@ void SetAutoBudget(bool on);       // menu: lower the extra pictures when the ga
 void Configure(int fps);           // escolha do menu: 0 = desligada, 60..400 = FPS (vale no próximo renderizador)
 void Install();                    // (re)liga o gravador no rasterizador atual
 void OnFrameEnd(bool newImage);    // fim de cada quadro apresentado (newImage = o jogo entregou imagem nova)
+float TakeShowT();                // (02/12) the t of the timed picture just sent (1 = the game's own)
 bool TakeExtraFlag();              // 60 FPS: o swap que acabou de acontecer mostrou um quadro do meio
 double TakeShowAt();               // acima de 60: > 0 = o quadro que acabou de ser apresentado é do meio, mostrar nessa hora
 bool SuppressNormal();             // acima de 60: a interpolação está ativa, o quadro normal do VBlank não aparece

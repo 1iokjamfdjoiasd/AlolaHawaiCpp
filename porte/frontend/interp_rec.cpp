@@ -329,6 +329,7 @@ static double sPeriod = 1.0 / 30, sLastPicTime = 0;   // real time between game 
 static double sPeriodEmu = 1.0 / 30;                   // emulated time between them (VBlanks / 60: for K)
 static u64 sVbCount = 0, sLastPicVb = 0;
 static double sShowAtPending = 0, sTimedUntil = 0;
+static float sShowTPending = 1.0f;   // (02/12) the t of the timed picture being sent
 static int sLastK = 0;
 static double sSeqEnd = 0;          // where the current sequence of timed pictures ends
 static bool sAutoBudget = true;      // the menu's "Ajuste automático do FPS"
@@ -2594,6 +2595,7 @@ static void BeforeSwapMix()
             sReplaying = false;
             SeqShot(in, real->dt.GetPhysicalOutputAddress(), t, g, t >= 0.999f ? 2 : 1);
             sShowAtPending = g;
+            sShowTPending = t;
             const auto tp = std::chrono::steady_clock::now();
             Vulkan::PorteExtraPresent(rv);
             sPresentMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
@@ -2644,6 +2646,13 @@ static void AfterSwap()
     in->AccelerateDisplayTransfer(sRestore->dt);
     sReplaying = false;
     sRestore = nullptr;
+}
+
+float TakeShowT()
+{
+    const float v = sShowTPending;
+    sShowTPending = 1.0f;
+    return v;
 }
 
 double TakeShowAt()
@@ -2772,6 +2781,11 @@ void OnFrameEnd(bool newImage)
         sSkippedFree = 0;
         sPresentMs = 0;
         sPresents = 0;
+        {
+            // (02/12) the presenter's wait for its own fences (3 at each new picture, 1 otherwise) and refused presents
+            const int pw = Porte::gPresWaitUs.exchange(0), pwm = Porte::gPresWaitMaxUs.exchange(0), pf = Porte::gPresentFailed.exchange(0);
+            fprintf(stderr, "interp: apresentador esperando a GPU: %.2f ms no total, maior %.2f ms; presents recusados %d\n", pw / 1000.0, pwm / 1000.0, pf);
+        }
         {
             // (02/12) a picture held on the screen: sequences with no picture out, and the biggest gap between two new pictures
             const int gapMax = Porte::gGapMaxUs.exchange(0), gapOver = Porte::gGapOver.exchange(0), gapN = Porte::gGapN.exchange(0);

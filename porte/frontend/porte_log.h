@@ -81,9 +81,7 @@ inline void Present(bool generated)
             if (ps.all.size() < 4096) ps.all.push_back((float)ms);
         }
         presRing.Push({ T(), (float)ms, 0, generated, 0, generated ? 'G' : 'P' });
-        static int perSec = 0; static double secStart = 0;
-        if (now - secStart > 1) { secStart = now; perSec = 0; }
-        if (ms >= 50 && T() > 8 && !holdFlag && perSec++ < 10) Line("ENGASGO na tela: %.0f ms sem imagem nova", ms);
+        // (02/12) the "ENGASGO" warning moved to the frontend (OnPresented): it now tells a still picture from a late one
     }
     lastPresent = now;
 }
