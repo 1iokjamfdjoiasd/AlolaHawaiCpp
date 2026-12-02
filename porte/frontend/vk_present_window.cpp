@@ -167,17 +167,56 @@ void PresentWindow::RecreateFrame(Frame* frame, u32 width, u32 height)
     frame->height = height;
 }
 
+// (02/12, revisão do Astra) the deque under the std::queue of free frames (the header is Azahar's: not changed)
+template <class Q>
+static auto& QueueItems(Q& q)
+{
+    struct Open : Q { static auto& Get(Q& q) { return q.*(&Open::c); } };
+    return Open::Get(q);
+}
+// PORTE_FILA_ESPERA_ANTIGA=1 (test): the old way - every frame in the queue counts as free, and the wait for the GPU
+// holds the queue's lock
+static bool OldFenceWay()
+{
+    static const bool old = getenv("PORTE_FILA_ESPERA_ANTIGA") != nullptr;
+    return old;
+}
+
 Frame* PresentWindow::GetRenderFrame()
 {
+    vk::Device device = instance.GetDevice();
     std::unique_lock lock{ free_mutex };
     free_cv.wait(lock, [this] { return !free_queue.empty(); });
-    Frame* frame = free_queue.front();
-    free_queue.pop();
-    vk::Device device = instance.GetDevice();
+    Frame* frame;
+    if (OldFenceWay())
+    {
+        frame = free_queue.front();
+        free_queue.pop();
+    }
+    else
+    {
+        // (02/12) a frame the GPU already finished with, if there is one (the first one may still be in use); and the
+        // wait for the GPU without the lock (the presenter needs it to give frames back)
+        auto& items = QueueItems(free_queue);
+        auto it = items.begin();
+        for (auto i = items.begin(); i != items.end(); ++i)
+            if (device.getFenceStatus((*i)->present_done) == vk::Result::eSuccess) { it = i; break; }
+        frame = *it;
+        items.erase(it);
+        lock.unlock();
+    }
+    const auto t0 = std::chrono::steady_clock::now();
     for (;;)
     {
         const vk::Result r = device.waitForFences(frame->present_done, false, std::numeric_limits<u64>::max());
         if (r == vk::Result::eSuccess) break;
+    }
+    // (02/12) stats: how long the emulation waited for the GPU here
+    const int us = (int)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+    if (this == sMain)
+    {
+        Porte::gCoreWaitUs += us;
+        if (us > Porte::gCoreWaitMaxUs.load()) Porte::gCoreWaitMaxUs = us;
     }
     device.resetFences(frame->present_done);
     return frame;
@@ -186,7 +225,13 @@ Frame* PresentWindow::GetRenderFrame()
 std::size_t PresentWindow::FreeFrameCount()
 {
     std::scoped_lock lock{ free_mutex };
-    return free_queue.size();
+    if (OldFenceWay()) return free_queue.size();
+    // (02/12) only the frames the GPU is done with: a frame still in use would make GetRenderFrame wait (the game waits)
+    const vk::Device device = instance.GetDevice();
+    std::size_t n = 0;
+    for (Frame* f : QueueItems(free_queue))
+        if (device.getFenceStatus(f->present_done) == vk::Result::eSuccess) n++;
+    return n;
 }
 
 // (interpolation above 60) how many frames the main window has free: GetRenderFrame waits when there is none,
@@ -468,6 +513,7 @@ void PresentWindow::PresentThread(std::stop_token token)
     std::vector<Porte::UiVert> ui;
     std::vector<u8> shot;
     double nextDue = 0, last = 0;
+    double acqRetryAt = 0;   // (02/12) no image of the screen: not before this time again
     int slot = 0;
     bool fresh = false;
     std::deque<std::pair<Frame*, Porte::FrameMeta>> held;   // in-between pictures waiting for their time
@@ -482,6 +528,7 @@ void PresentWindow::PresentThread(std::stop_token token)
                 const bool gen = Porte::gGenOn && !Porte::gHold;
                 double next = gen ? nextDue : last + (Porte::gMenuOpen ? 1.0 / 60 : 0.25);
                 if (!held.empty()) next = std::min(next, held.front().second.showAt);
+                if (acqRetryAt > Now()) next = std::max(next, acqRetryAt);
                 const double wait = next - Now() - 0.0012;
                 if (wait > 0)
                     frame_cv.wait_for(lock, token, std::chrono::duration<double>(wait), [this] { return !present_queue.empty(); });
@@ -533,7 +580,22 @@ void PresentWindow::PresentThread(std::stop_token token)
                     std::scoped_lock lk{ scheduler.submit_mutex };
                     graphics_queue.submit(si, f->present_done);
                 }
-                if (m.changed) { fresh = true; Porte::gIngested++; }
+                if (m.changed)
+                {
+                    fresh = true;
+                    Porte::gIngested++;
+                    // (02/12) the gap since the last new picture (held pictures come in at their time: this is when they show)
+                    static double lastNew = 0;
+                    const double tn = Now();
+                    if (lastNew > 0)
+                    {
+                        const int us = (int)std::min(1e9, (tn - lastNew) * 1e6);
+                        if (us > Porte::gGapMaxUs.load()) Porte::gGapMaxUs = us;
+                        if (us > 45000) Porte::gGapOver++;
+                        Porte::gGapN++;
+                    }
+                    lastNew = tn;
+                }
                 std::scoped_lock fl{ free_mutex };
                 free_queue.push(f);
                 free_cv.notify_one();
@@ -547,6 +609,7 @@ void PresentWindow::PresentThread(std::stop_token token)
         const bool gen = Porte::gGenOn && !hold;
         const double interval = 1.0 / std::max(1, Porte::gRate.load());
         const bool due = gen ? now >= nextDue : (fresh || now - last >= (Porte::gMenuOpen ? 1.0 / 60 : 0.25));
+        if (due && now < acqRetryAt) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }   // (02/12)
         if (!due || !FGV::Ready())
         {
             // close to the next frame: keep checking without sleeping (sleeps run late)
@@ -560,8 +623,45 @@ void PresentWindow::PresentThread(std::stop_token token)
 
         const u32 W = FGV::Width(), H = FGV::Height();
         if (vsync_enabled != Porte::gVsync.load() || swapchain.GetWidth() != W || swapchain.GetHeight() != H) recreate(W, H);
+        // (02/12, revisão do Astra) every try failed (window minimized, surface lost): NOTHING may be recorded or sent -
+        // the submit would wait on an acquire semaphore that is never signaled and use an image that is not ours (the
+        // kind of Vulkan error that resets the driver). The fence stays signaled, the frame is put off, retried a bit later.
+        // (test) PORTE_TESTE_AQUISICAO=<s>,<every s>,<attempts>: from second <s>, every <every s>, the next <attempts>
+        // attempts fail as if the surface were lost (the real acquire is not called then - nothing touches the driver)
+        static double simStart = -1, simEvery = 0, simNext = 0;
+        static int simLen = 0, simLeft = 0;
+        if (simStart < 0)
+        {
+            simStart = 0;
+            if (const char* e = getenv("PORTE_TESTE_AQUISICAO"))
+            {
+                sscanf(e, "%lf,%lf,%d", &simStart, &simEvery, &simLen);
+                simNext = Now() + simStart;
+            }
+        }
+        bool simFail = false;
+        if (simLen > 0)
+        {
+            if (simLeft == 0 && Now() >= simNext) { simLeft = simLen; simNext = Now() + simEvery; fprintf(stderr, "vulkan: (teste) aquisição falhando %d vezes seguidas\n", simLen); }
+            if (simLeft > 0) { simFail = true; simLeft--; }
+        }
         int tries = 0;
-        while (!swapchain.AcquireNextImage() && tries++ < 5) recreate(W, H);
+        bool gotImage = false;
+        if (!simFail)
+            while (!(gotImage = swapchain.AcquireNextImage()) && tries++ < 5) recreate(W, H);
+        if (!gotImage)
+        {
+            Porte::gAcqFailed++;
+            static double lastLog = 0;
+            if (Now() - lastLog > 1.0) { lastLog = Now(); fprintf(stderr, "vulkan: sem imagem da tela (%d falhas): quadro adiado, nada enviado\n", Porte::gAcqFailed.load()); }
+            fresh = true;                                  // the new picture is still waiting to be shown
+            nextDue = Now() + 0.02;                        // try again in a little while (no busy loop of recreations)
+            last = Now() - (Porte::gMenuOpen ? 1.0 / 60 : 0.25) + 0.02;
+            acqRetryAt = Now() + 0.02;
+            continue;
+        }
+        static int okAfterFail = 0;
+        if (Porte::gAcqFailed.load() > okAfterFail) { okAfterFail = Porte::gAcqFailed.load(); fprintf(stderr, "vulkan: imagem da tela de volta, apresentação retomada\n"); }
         device.resetFences(fences[slot]);
 
         ui.clear();
