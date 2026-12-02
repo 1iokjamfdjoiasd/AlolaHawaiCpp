@@ -322,10 +322,22 @@ static double NowS() { return (double)SDL_GetPerformanceCounter() / (double)SDL_
 static int sTargetFps = 60;
 static std::vector<std::pair<u32, u32>> sFrozen;   // (02/12) effect buffers frozen for this pair (see FreezeOk)
 static u64 sFxFrozen = 0;
-static bool InFrozen(u32 a)
+// (02/12, Astra 4ª nº 3) real byte ranges instead of a fixed 512 KiB window: [lo, hi), half-open, in 64 bits.
+// A frozen buffer is the exact color buffer of the effect draw; a draw is skipped only when it writes that same buffer,
+// a fill only when it lies wholly inside it (FreezeOk refuses any partial overlap)
+struct Rng { u64 lo, hi; };
+static inline bool Meets(const Rng& a, const Rng& b) { return a.lo < a.hi && b.lo < b.hi && a.lo < b.hi && b.lo < a.hi; }
+static inline bool Within(const Rng& a, const Rng& b) { return a.lo >= b.lo && a.hi <= b.hi; }
+static bool FrozenTarget(u32 cb)
 {
     for (const auto& [lo, hi] : sFrozen)
-        if (a >= lo && a < hi) return true;
+        if (cb == lo) return true;
+    return false;
+}
+static bool FrozenFill(u32 start, u32 end)
+{
+    for (const auto& [lo, hi] : sFrozen)
+        if (start >= lo && end <= hi && start < end) return true;
     return false;
 }
 static std::vector<char> sPartMark;   // (02/12) per draw of the pair being built: stepped as a particle
@@ -1480,7 +1492,7 @@ static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const Fr
         switch (op.type)
         {
         case OP_FILL:
-            if (&L == sCur && !sFrozen.empty() && InFrozen(op.fill.GetStartAddress())) break;   // (02/12) frozen pass
+            if (&L == sCur && !sFrozen.empty() && FrozenFill(op.fill.GetStartAddress(), op.fill.GetEndAddress())) break;   // (02/12) frozen pass
             inner->AccelerateFill(op.fill);
             break;
         case OP_TEXCOPY: inner->AccelerateTextureCopy(op.copy); break;
@@ -1502,7 +1514,7 @@ static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const Fr
             const OpDraw& d = *L.draws[op.draw];
             if (sPhoto.on && sPhoto.hideHud && d.hud) break;   // (modo foto: no interface)
             if (with && t < 0.5f && &L == sCur && op.draw < sAvMask.size() && sAvMask[op.draw] == 2) break;   // (lista automática: a new draw appears in the middle)
-            if (&L == sCur && !sFrozen.empty() && InFrozen(d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress())) break;   // (02/12) frozen pass
+            if (&L == sCur && !sFrozen.empty() && FrozenTarget(d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress())) break;   // (02/12) frozen pass
             pica.regs.internal = d.regs;
             MixUniforms(L, with, t, op.draw, vs.uniforms, true);
             if (sPhoto.on) PhotoUniforms(d, vs.uniforms);
@@ -2045,7 +2057,8 @@ static double AvTest(VideoCore::RasterizerInterface* in, u32 other, u32 w, u32 h
 }
 // true: the in-between pictures of this pair may be made; false: show only the real picture
 // (02/12) see the call: N redrawn (t = 1) with the frozen buffers, into N-1's framebuffer, compared with the game's N
-static u64 sFzRefused = 0, sFzChecks = 0;
+static u64 sFzRefused = 0, sFzChecks = 0, sFzPutBacks = 0;
+static bool sFzDirty = false;   // (02/12, Astra 4ª nº 2) a passed check left N redrawn in N-1's framebuffer, on the screen
 static std::vector<u8> sFzRef, sFzMix;
 static bool FreezeCheck(VideoCore::RasterizerInterface* in, FrameList* real)
 {
@@ -2053,6 +2066,7 @@ static bool FreezeCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     const u32 w = fb.width, h = fb.height, stride = fb.stride, fmt = (u32)fb.color_format.Value(), size = stride * h;
     const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
     const u32 nAddr = sCur->dt.GetPhysicalOutputAddress(), other = sPrev->dt.GetPhysicalOutputAddress();
+    sFzDirty = false;
     if (!w || !h || stride < w * bpp || size > (4u << 20) || nAddr == other) return false;   // (when unsure: not used)
     sFzChecks++;
     Pica::DisplayTransferConfig dt = sCur->dt;
@@ -2109,7 +2123,35 @@ static bool FreezeCheck(VideoCore::RasterizerInterface* in, FrameList* real)
         in->AccelerateDisplayTransfer(sPrev->dt);
         sReplaying = false;
     }
+    // (02/12, Astra 4ª nº 2) passed: N-1's framebuffer now holds N redrawn. When the screen shows it, a pair that then
+    // ends with no in-between picture must put N-1 back (FzPutBack) - not here: the next pictures overwrite it anyway
+    if (ok && real == sPrev) sFzDirty = true;
     return ok;
+}
+// (02/12, Astra 4ª nº 2) N-1 exactly back into the framebuffer on the screen after a passed FreezeCheck, when the pair
+// shows no in-between picture after all. A redraw, not the bytes read before: those are at the 3DS resolution (blurred
+// at 2x-5x). sPrev is not sCur: no frozen pass is skipped, and the effect buffer is not needed any more for this pair
+static void FzPutBack(VideoCore::RasterizerInterface* in)
+{
+    if (!sFzDirty) return;
+    sFzDirty = false;
+    Replay(in, *sPrev, nullptr, 1.0f, 0);
+    sReplaying = true;
+    in->AccelerateDisplayTransfer(sPrev->dt);
+    sReplaying = false;
+    sFzPutBacks++;
+    // (test) PORTE_INTERP_FXDIAG=1: is the screen N-1 again? (compared with N-1 read before the check, 3DS resolution)
+    static const bool fxDiag = getenv("PORTE_INTERP_FXDIAG") != nullptr;
+    if (fxDiag)
+    {
+        const auto& fb = Core::System::GetInstance().GPU().PicaCore().regs.framebuffer_config[0];
+        const u32 w = fb.width, h = fb.height, stride = fb.stride, fmt = (u32)fb.color_format.Value();
+        static std::vector<u8> back;
+        int box[4];
+        if (AvRead(in, sPrev->dt.GetPhysicalOutputAddress(), stride * h, back) && back.size() == sFzRef.size())
+            fprintf(stderr, "FZDIAG imagem %llu: tela devolvida, blocos diferentes de N-1: %.4f\n", (unsigned long long)sCur->gen,
+                    AvCompare(sFzRef.data(), back.data(), w, h, stride, fmt, box));
+    }
 }
 
 static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
@@ -2276,18 +2318,77 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
 // can the off-screen buffer draw i of L drew into be frozen? Only when it is read back as a texture by draws, nothing
 // writes into it after the first of those reads (the buffer then holds exactly what they read), no CPU draw and no copy
 // touches it, and its depth / stencil buffer is not shared with the screen
+// (02/12, Astra 4ª nº 3) the bytes a draw's color / depth buffer, its textures and a transfer really cover
+static Rng ColorRng(const Pica::RegsInternal& r)
+{
+    const auto& fb = r.framebuffer.framebuffer;
+    const u64 lo = fb.GetColorBufferPhysicalAddress();
+    return { lo, lo + (u64)fb.GetWidth() * fb.GetHeight() * Pica::FramebufferRegs::BytesPerColorPixel(fb.color_format.Value()) };
+}
+static bool DepthUsed(const Pica::RegsInternal& r)
+{
+    const auto& om = r.framebuffer.output_merger;
+    return r.framebuffer.framebuffer.GetDepthBufferPhysicalAddress() &&
+           (om.depth_test_enable || om.depth_write_enable || om.stencil_test.enable);
+}
+static Rng DepthRng(const Pica::RegsInternal& r)
+{
+    const auto& fb = r.framebuffer.framebuffer;
+    const u64 lo = fb.GetDepthBufferPhysicalAddress();
+    return { lo, lo + (u64)fb.GetWidth() * fb.GetHeight() * Pica::FramebufferRegs::BytesPerDepthPixel(fb.depth_format.Value()) };
+}
+static int TexRngs(const Pica::RegsInternal& r, Rng out[3], bool mips = true)
+{
+    const auto& tx = r.texturing;
+    int n = 0;
+    const auto add = [&](bool on, const Pica::TexturingRegs::TextureConfig& c, Pica::TexturingRegs::TextureFormat f) {
+        if (!on) return;
+        const u64 lo = c.GetPhysicalAddress();
+        if (!lo) return;
+        // (02/12) our own table: Azahar's NibblesPerPixel has no ETC1 / ETC1A4 (the game's compressed textures) and
+        // logged "Unimplemented code!" (Critical) for each of them - thousands of log writes while playing
+        const u32 k = (u32)f;
+        const u64 nib = k == 0 ? 8 : k == 1 ? 6 : k <= 6 ? 4 : k <= 9 ? 2 : k <= 11 ? 1 : k == 12 ? 1 : k == 13 ? 2 : 8;
+        u64 len = (u64)c.width * c.height * nib / 2;   // (ETC1 = 4 bits, ETC1A4 = 8 bits per pixel; unknown: the largest)
+        if (mips) len += len / 3 + 1;   // its smaller mip levels (at most a third more)
+        out[n++] = { lo, lo + len };
+    };
+    add(tx.main_config.texture0_enable, tx.texture0, tx.texture0_format.Value());
+    add(tx.main_config.texture1_enable, tx.texture1, tx.texture1_format.Value());
+    add(tx.main_config.texture2_enable, tx.texture2, tx.texture2_format.Value());
+    return n;
+}
+static bool ReadsRng(const Pica::RegsInternal& r, const Rng& R)
+{
+    Rng t[3];
+    const int n = TexRngs(r, t);
+    for (int k = 0; k < n; k++)
+        if (Meets(t[k], R)) return true;
+    return false;
+}
+static void CopyRngs(const Pica::DisplayTransferConfig& c, Rng& in, Rng& out)
+{
+    const u64 il = c.GetPhysicalInputAddress(), ol = c.GetPhysicalOutputAddress();
+    if (c.is_texture_copy)
+    {
+        const u64 size = c.texture_copy.size & ~15u;
+        if (!size) { in = { il, il + (4u << 20) }; out = { ol, ol + (4u << 20) }; return; }   // (unknown: unsure = touches)
+        const u64 iw = c.texture_copy.input_width * 16ull, ig = c.texture_copy.input_gap * 16ull;
+        const u64 ow = c.texture_copy.output_width * 16ull, og = c.texture_copy.output_gap * 16ull;
+        in = { il, il + (iw ? (size + iw - 1) / iw * (iw + ig) : size) };
+        out = { ol, ol + (ow ? (size + ow - 1) / ow * (ow + og) : size) };
+        return;
+    }
+    const auto bpp = [](u32 f) -> u64 { return f == 0 ? 4 : f == 1 ? 3 : 2; };
+    in = { il, il + (u64)c.input_width * c.input_height * bpp((u32)c.input_format.Value()) };
+    out = { ol, ol + (u64)c.output_width * c.output_height * bpp((u32)c.output_format.Value()) };
+}
 static bool FreezeOk(const FrameList& L, size_t i, u32 screen)
 {
     const OpDraw& d = *L.draws[i];
-    const u32 cb = d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
+    const Rng R = ColorRng(d.regs);
+    if (R.hi <= R.lo) return false;
     const u32 db = d.regs.framebuffer.framebuffer.GetDepthBufferPhysicalAddress();
-    const auto inside = [&](u32 a) { return a && a >= cb && a < cb + 0x80000; };
-    const auto readsTex = [&](const Pica::RegsInternal& r) {
-        const auto& tx = r.texturing;
-        return (tx.main_config.texture0_enable && inside(tx.texture0.GetPhysicalAddress())) ||
-               (tx.main_config.texture1_enable && inside(tx.texture1.GetPhysicalAddress())) ||
-               (tx.main_config.texture2_enable && inside(tx.texture2.GetPhysicalAddress()));
-    };
     bool read = false;
     for (const Op& op : L.ops)
     {
@@ -2295,24 +2396,30 @@ static bool FreezeOk(const FrameList& L, size_t i, u32 screen)
         {
             const OpDraw& e = *L.draws[op.draw];
             const auto& fb = e.regs.framebuffer.framebuffer;
-            const bool writes = inside(fb.GetColorBufferPhysicalAddress());
+            const Rng E = ColorRng(e.regs);
+            if (Meets(E, R) && E.lo != R.lo) return false;   // (Astra 4ª nº 3) another surface over part of it
+            const bool writes = E.lo == R.lo;
             if (writes && read) return false;   // written again after it was read
             if (fb.GetColorBufferPhysicalAddress() == screen && db && fb.GetDepthBufferPhysicalAddress() == db) return false;
-            if (readsTex(e.regs)) { if (writes) return false; read = true; }
+            if (DepthUsed(e.regs) && Meets(DepthRng(e.regs), R)) return false;   // part of it used as depth / stencil
+            if (ReadsRng(e.regs, R)) { if (writes) return false; read = true; }
         }
         else if (op.type == OP_SWDRAW)
         {
             if (op.draw >= L.swsUsed) return false;
             const auto& r = L.sws[op.draw]->regs;
-            if (inside(r.framebuffer.framebuffer.GetColorBufferPhysicalAddress()) || readsTex(r)) return false;
+            if (Meets(ColorRng(r), R) || ReadsRng(r, R) || (DepthUsed(r) && Meets(DepthRng(r), R))) return false;
         }
         else if (op.type == OP_FILL)
         {
-            if (inside(op.fill.GetStartAddress()) && read) return false;
+            const Rng F{ op.fill.GetStartAddress(), op.fill.GetEndAddress() };
+            if (Meets(F, R) && (read || !Within(F, R))) return false;   // (a fill crossing its border: refused)
         }
         else if (op.type == OP_TEXCOPY || op.type == OP_DT)
         {
-            if (inside(op.copy.GetPhysicalInputAddress()) || inside(op.copy.GetPhysicalOutputAddress())) return false;
+            Rng a, b;
+            CopyRngs(op.copy, a, b);
+            if (Meets(a, R) || Meets(b, R)) return false;
         }
     }
     return read;
@@ -2324,17 +2431,11 @@ static bool FreezeOk(const FrameList& L, size_t i, u32 screen)
 static bool FxUsed(const FrameList& L, size_t i, u32 screen)
 {
     const OpDraw& d = *L.draws[i];
-    const u32 cb = d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
+    const Rng R = ColorRng(d.regs);
+    if (R.hi <= R.lo) return true;   // (unsure: used)
     const auto& om = d.regs.framebuffer.output_merger;
     const u32 db = d.regs.framebuffer.framebuffer.GetDepthBufferPhysicalAddress();
     const bool writesDepth = db && (om.depth_write_enable || om.stencil_test.enable);
-    const auto inside = [&](u32 a) { return a && a >= cb && a < cb + 0x80000; };
-    const auto readsTex = [&](const Pica::RegsInternal& r) {
-        const auto& tx = r.texturing;
-        return (tx.main_config.texture0_enable && inside(tx.texture0.GetPhysicalAddress())) ||
-               (tx.main_config.texture1_enable && inside(tx.texture1.GetPhysicalAddress())) ||
-               (tx.main_config.texture2_enable && inside(tx.texture2.GetPhysicalAddress()));
-    };
     bool after = false;
     for (const Op& op : L.ops)
     {
@@ -2346,25 +2447,141 @@ static bool FxUsed(const FrameList& L, size_t i, u32 screen)
         if (op.type == OP_DRAW)
         {
             const OpDraw& e = *L.draws[op.draw];
-            if (readsTex(e.regs)) return true;
+            if (ReadsRng(e.regs, R)) return true;
             const auto& fb = e.regs.framebuffer.framebuffer;
             if (writesDepth && fb.GetColorBufferPhysicalAddress() == screen && fb.GetDepthBufferPhysicalAddress() == db) return true;
         }
         else if (op.type == OP_SWDRAW)
         {
-            if (op.draw < L.swsUsed && readsTex(L.sws[op.draw]->regs)) return true;
+            if (op.draw >= L.swsUsed || ReadsRng(L.sws[op.draw]->regs, R)) return true;
         }
         else if (op.type == OP_TEXCOPY || op.type == OP_DT)
         {
-            if (inside(op.copy.GetPhysicalInputAddress())) return true;
+            Rng a, b;
+            CopyRngs(op.copy, a, b);
+            if (Meets(a, R)) return true;
         }
     }
     return !after;   // (the draw's own op not found: unsure)
 }
 
+// (22/11) a MODEL (hundreds of vertices) with no partner in N-1, drawn into a buffer off the screen: an effect pass that
+// just started (the Charizard flight's flash: the character drawn again into a glow buffer, with another shader). Its
+// redraws do not come out like the game's (the glow lost, the character black in every in-between picture).
+// (02/12) only when what it drew is used (FxUsed); a used buffer is frozen when that is safe (FreezeOk), else the pair
+// shows the real pictures. (02/12, Astra 4ª nº 1) ONE decision for every path: above 60, at 60, the light mode and the
+// A/B/C test. L must be paired already. Returns 1: show only the real pictures; 0: mix (sFrozen = buffers kept).
+// PORTE_INTERP_PASSEFX=1: mixes it anyway (test); PORTE_INTERP_FXVETO_ANTIGO=1: always drops (old);
+// PORTE_INTERP_FXCONGELA=0: never freezes
+// (02/12) a draw that reads, as a texture, a buffer the redraw writes - before this picture writes it: it reads what
+// the LAST picture left there. A feedback effect: the wild encounter's radial blur laid over the picture before. In a
+// redraw that buffer holds our in-between pictures instead, and each one piled the flash up again: the whole transition
+// (~1 s) flashed washed out. Such a pair shows the real pictures. The buffers the redraw writes: everything this picture
+// writes, and both framebuffers of the screen (the in-between pictures go there). Exact texture sizes (no mip slack).
+// PORTE_INTERP_RETRO_ANTIGO=1: not checked (as before)
+static u64 sFeedbackDropped = 0;
+static bool FeedbackRead(const FrameList& L)
+{
+    std::vector<Rng> all, done;
+    Rng a, b;
+    const auto out = [&](const Op& op, Rng& w) {
+        const Pica::RegsInternal* r = op.type == OP_DRAW ? &L.draws[op.draw]->regs
+                                    : (op.type == OP_SWDRAW && op.draw < L.swsUsed) ? &L.sws[op.draw]->regs : nullptr;
+        if (r) { w = ColorRng(*r); return true; }
+        if (op.type == OP_FILL) { w = { op.fill.GetStartAddress(), op.fill.GetEndAddress() }; return true; }
+        if (op.type == OP_TEXCOPY || op.type == OP_DT) { CopyRngs(op.copy, a, w); return true; }
+        return false;
+    };
+    for (const Op& op : L.ops)
+    {
+        Rng w;
+        if (out(op, w)) all.push_back(w);
+    }
+    CopyRngs(L.dt, a, b); all.push_back(b);
+    if (sPrev) { CopyRngs(sPrev->dt, a, b); all.push_back(b); }
+    for (const Op& op : L.ops)
+    {
+        const Pica::RegsInternal* r = op.type == OP_DRAW ? &L.draws[op.draw]->regs
+                                    : (op.type == OP_SWDRAW && op.draw < L.swsUsed) ? &L.sws[op.draw]->regs : nullptr;
+        if (r)
+        {
+            Rng t[3];
+            const int n = TexRngs(*r, t, false);
+            for (int k = 0; k < n; k++)
+            {
+                bool redrawn = false, before = false;
+                for (const Rng& w : all) if (Meets(t[k], w)) { redrawn = true; break; }
+                if (!redrawn) continue;
+                for (const Rng& w : done) if (Meets(t[k], w)) { before = true; break; }
+                if (!before) return true;
+            }
+        }
+        Rng w;
+        if (out(op, w)) done.push_back(w);
+    }
+    return false;
+}
+static int FxDecide(const FrameList& L)
+{
+    sFrozen.clear();
+    static const bool fxOk = getenv("PORTE_INTERP_PASSEFX") != nullptr;
+    if (fxOk) return 0;
+    static const bool retroOld = getenv("PORTE_INTERP_RETRO_ANTIGO") != nullptr;
+    if (!retroOld && FeedbackRead(L)) { sFeedbackDropped++; return 1; }
+    static const bool fxOld = getenv("PORTE_INTERP_FXVETO_ANTIGO") != nullptr;
+    static const bool freezeOff = getenv("PORTE_INTERP_FXCONGELA") && atoi(getenv("PORTE_INTERP_FXCONGELA")) == 0;
+    static const bool fxDiag = getenv("PORTE_INTERP_FXDIAG") != nullptr;
+    const u32 screen = L.dt.GetPhysicalInputAddress();
+    for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
+    {
+        const OpDraw& d = *L.draws[i];
+        if (L.pairP[i] || d.hud || d.regs.pipeline.num_vertices < 300 || !Gfl2Layout(d)) continue;
+        const u32 cb = d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
+        if (cb == screen) continue;
+        if (!fxOld && !FxUsed(L, i, screen)) { sFxFreed++; continue; }   // nothing uses it: mixed as usual
+        if (!fxOld && !freezeOff && FreezeOk(L, i, screen))
+        {
+            if (!FrozenTarget(cb))
+            {
+                const Rng R = ColorRng(d.regs);
+                sFrozen.push_back({ cb, (u32)std::min<u64>(R.hi, 0xFFFFFFFFull) });
+                sFxFrozen++;
+            }
+            continue;
+        }
+        if (fxDiag)
+        {
+            const Rng R = ColorRng(d.regs);
+            int readers = 0, toScreen = 0;
+            size_t first = 0;
+            for (size_t j = i + 1; j < L.drawsUsed; j++)
+            {
+                const OpDraw& e = *L.draws[j];
+                if (!ReadsRng(e.regs, R)) continue;
+                if (!readers) first = j;
+                readers++;
+                if (e.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() == screen) toScreen++;
+            }
+            int unpaired = 0, paired = 0;
+            for (size_t j = 0; j < L.drawsUsed && j < L.pairState.size(); j++) (L.pairP[j] ? paired : unpaired)++;
+            fprintf(stderr, "FXDIAG imagem %llu: d%zu nv %u prog %llX cor %08X (tela %08X) | lido por %d desenhos (%d na tela)%s | "
+                            "desenhos %zu: %d com par, %d sem\n",
+                    (unsigned long long)L.gen, i, (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.prog, cb, screen,
+                    readers, toScreen, readers ? (" 1o d" + std::to_string(first)).c_str() : "", L.drawsUsed, paired, unpaired);
+        }
+        sFxDropped++;
+        sFrozen.clear();
+        return 1;
+    }
+    return 0;
+}
 // ---- (02/12) A/B/C test (see AbcOn) ----
 static std::vector<u8> sAbcA, sAbcB, sAbcC, sAbcM;   // A = N-2 (kept from the last test), B = N-1 real, C = N real, M = rebuilt B
-static u64 sAbcN = 0, sAbcStill = 0, sAbcVeto = 0, sAbcSkip = 0, sAbcWorse = 0;
+static u64 sAbcN = 0, sAbcStill = 0, sAbcVeto = 0, sAbcSkip = 0, sAbcWorse = 0, sAbcLost = 0, sAbcFrozen = 0;
+// (02/12, Astra 4ª nº 4) where A came from: a stale or foreign A is never compared
+static bool sAbcAOk = false;
+static u64 sAbcAGen = 0;
+static u32 sAbcAAddr = 0, sAbcAFmt = 0, sAbcAW = 0, sAbcAH = 0, sAbcAStride = 0;
 static double sAbcErrI = 0, sAbcErrHold = 0, sAbcWorst = 0;
 static u64 sAbcWorstGen = 0;
 // mean difference per channel (0..255) between two pictures of the same format
@@ -2415,27 +2632,30 @@ static void AbcTest(VideoCore::RasterizerInterface* in)
     const u32 w = fb.width, h = fb.height, stride = fb.stride, fmt = (u32)fb.color_format.Value(), size = stride * h;
     const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
     const u32 bAddr = sPrev->dt.GetPhysicalOutputAddress(), cAddr = sCur->dt.GetPhysicalOutputAddress();
-    const bool ok = w && h && stride >= w * bpp && size <= (4u << 20) && bAddr != cAddr && AvRead(in, bAddr, size, sAbcB) && AvRead(in, cAddr, size, sAbcC);
-    const bool chain = ok && sPrev2->valid && sPrev->valid && sPrev2->gen + 1 == sPrev->gen && sPrev->gen + 1 == sCur->gen && sAbcA.size() == size &&
-                       !sPrev2->unsafe && !sCur->unsafe;
-    if (!chain) { sAbcSkip++; if (ok) sAbcA = sAbcB; return; }
+    const bool shapeOk = w && h && stride >= w * bpp && size <= (4u << 20) && bAddr != cAddr;
+    if (!shapeOk || !AvRead(in, bAddr, size, sAbcB) || !AvRead(in, cAddr, size, sAbcC))
+    {
+        if (shapeOk) sAbcLost++;
+        sAbcAOk = false;   // (Astra 4ª nº 4) a lost read: A is not known any more
+        return;
+    }
+    const auto keepB = [&] {
+        sAbcA = sAbcB;
+        sAbcAOk = true; sAbcAGen = sPrev->gen; sAbcAAddr = bAddr; sAbcAFmt = fmt; sAbcAW = w; sAbcAH = h; sAbcAStride = stride;
+    };
+    const bool chain = sPrev2->valid && sPrev->valid && sPrev2->gen + 1 == sPrev->gen && sPrev->gen + 1 == sCur->gen &&
+                       sAbcAOk && sAbcAGen == sPrev2->gen && sAbcAAddr == sPrev2->dt.GetPhysicalOutputAddress() && sAbcAFmt == fmt &&
+                       sAbcAW == w && sAbcAH == h && sAbcAStride == stride && sAbcA.size() == size && !sPrev2->unsafe && !sCur->unsafe;
+    if (!chain) { sAbcSkip++; keepB(); return; }
     const double eA = AbcMean(sAbcA.data(), sAbcB.data(), w, h, stride, fmt), eC = AbcMean(sAbcC.data(), sAbcB.data(), w, h, stride, fmt);
     // what the screen shows at the middle without the in-between picture: A until C comes (the real pictures hold)
     const double eHold = eA;
-    if (eA < 0.05 && eC < 0.05) { sAbcStill++; sAbcA = sAbcB; return; }   // nothing moved
+    if (eA < 0.05 && eC < 0.05) { sAbcStill++; keepB(); return; }   // nothing moved
     EnsurePairs(*sCur, *sPrev2);
-    // the same rule that keeps a pair at its real pictures in the game (new effect pass off the screen, 300+ vertices)
-    bool veto = false;
-    if (!getenv("PORTE_INTERP_PASSEFX"))
-    {
-        const u32 screen = sCur->dt.GetPhysicalInputAddress();
-        for (size_t i = 0; i < sCur->drawsUsed && i < sCur->pairState.size() && !veto; i++)
-        {
-            const OpDraw& d = *sCur->draws[i];
-            if (!sCur->pairP[i] && !d.hud && d.regs.pipeline.num_vertices >= 300 && Gfl2Layout(d) &&
-                d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() != screen) veto = true;
-        }
-    }
+    // (02/12, Astra 4ª nº 1) the same decision as the game's pictures (FxDecide): dropped = hold A, frozen = the effect
+    // kept from C (the buffer still holds C's), mixed = as usual
+    const bool veto = FxDecide(*sCur) != 0;
+    if (!sFrozen.empty()) sAbcFrozen++;
     double eI = eHold;
     if (veto) sAbcVeto++;
     else
@@ -2447,13 +2667,16 @@ static void AbcTest(VideoCore::RasterizerInterface* in)
         sReplaying = true;
         in->AccelerateDisplayTransfer(dt);
         sReplaying = false;
-        if (AvRead(in, bAddr, size, sAbcM)) eI = AbcMean(sAbcM.data(), sAbcB.data(), w, h, stride, fmt);
+        const bool read = AvRead(in, bAddr, size, sAbcM);
+        if (read) eI = AbcMean(sAbcM.data(), sAbcB.data(), w, h, stride, fmt);
         // B put back exactly (the screen may be showing it)
         Replay(in, *sPrev, nullptr, 1.0f, 0);
         sReplaying = true;
         in->AccelerateDisplayTransfer(sPrev->dt);
         sReplaying = false;
+        if (!read) { sAbcLost++; sFrozen.clear(); keepB(); return; }   // (Astra 4ª nº 4) no sample - not a tie
     }
+    sFrozen.clear();
     sAbcN++;
     sAbcErrI += eI;
     sAbcErrHold += eHold;
@@ -2464,17 +2687,18 @@ static void AbcTest(VideoCore::RasterizerInterface* in)
         sAbcWorstGen = sPrev->gen;
         AbcSave(w, h, stride, fmt);
     }
-    sAbcA = sAbcB;
+    keepB();
 }
 static void AbcReport()
 {
     if (!AbcOn()) return;
-    if (sAbcN)
-        fprintf(stderr, "abc: %llu testes (%llu parados, %llu pulados, %llu vetados): erro médio reconstruído %.2f x segurando o anterior %.2f; "
-                        "%llu piores que segurar; pior caso +%.2f (imagem %llu)\n",
+    if (sAbcN || sAbcLost)
+        fprintf(stderr, "abc: %llu testes (%llu parados, %llu pulados, %llu vetados, %llu congelados, %llu amostras perdidas): "
+                        "erro médio reconstruído %.2f x segurando o anterior %.2f; %llu piores que segurar; pior caso +%.2f (imagem %llu)\n",
                 (unsigned long long)sAbcN, (unsigned long long)sAbcStill, (unsigned long long)sAbcSkip, (unsigned long long)sAbcVeto,
-                sAbcErrI / sAbcN, sAbcErrHold / sAbcN, (unsigned long long)sAbcWorse, sAbcWorst, (unsigned long long)sAbcWorstGen);
-    sAbcN = sAbcStill = sAbcSkip = sAbcVeto = sAbcWorse = 0;
+                (unsigned long long)sAbcFrozen, (unsigned long long)sAbcLost,
+                sAbcN ? sAbcErrI / sAbcN : 0.0, sAbcN ? sAbcErrHold / sAbcN : 0.0, (unsigned long long)sAbcWorse, sAbcWorst, (unsigned long long)sAbcWorstGen);
+    sAbcN = sAbcStill = sAbcSkip = sAbcVeto = sAbcWorse = sAbcLost = sAbcFrozen = 0;
     sAbcErrI = sAbcErrHold = 0;
 }
 // (22/11) a draw into a buffer OFF the screen that the picture never clears / fills / copies into before (the Charizard
@@ -2514,6 +2738,8 @@ static void BeforeSwapMix()
 {
     if (!sNewPicture) return;   // only the first VBlank after a new picture (the second shows the real one)
     sNewPicture = false;
+    sFrozen.clear();   // (02/12) nothing frozen / dirty left from the pair before (the 60 path did not clear it)
+    sFzDirty = false;
     // how often the game delivers pictures (normally 1/30 s)
     const double now = NowS();
     // emulated time between the two pictures (VBlanks / 60) and the real time it took
@@ -2584,7 +2810,7 @@ static void BeforeSwapMix()
     if (!real) { sNoAddr++; return; }
     VideoCore::RasterizerInterface* in = sRecorder.Inner();
     if (AbcOn()) { AbcTest(in); return; }   // (02/12) test only: A/B/C, no in-between pictures
-    if (sTargetFps > 60) SeqShot(in, shown, 1.0f, 0, 3);   // (test: the real picture N, before anything is redrawn)
+    SeqShot(in, shown, 1.0f, 0, 3);   // (test: the real picture N, before anything is redrawn; 02/12: also at 60)
 
     // above 60: K pictures per game picture, each with its time (the presenter holds them until then):
     // t = 1/K .. (K-1)/K mixed between N-1 and N, then N itself at the end of the period
@@ -2601,79 +2827,17 @@ static void BeforeSwapMix()
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tpr).count();
             sPairMs += ms; sPairMax = std::max(sPairMax, ms); sPairN++;
         }
-        // (22/11) a MODEL (hundreds of vertices) with no partner in N-1, drawn into a buffer off the screen: an effect pass
-        // that just started (the Charizard flight's flash: the character drawn again into a glow buffer, with another
-        // shader). Its redraws do not come out like the game's (the glow lost, the character black in every in-between
-        // picture) - this pair shows the real pictures. PORTE_INTERP_PASSEFX=1: mixes it anyway (test)
-        static const bool fxOk = getenv("PORTE_INTERP_PASSEFX") != nullptr;
-        sFrozen.clear();   // (02/12) frozen buffers are decided again for every pair
-        if (!fxOk)
-        {
-            const u32 screen = sCur->dt.GetPhysicalInputAddress();
-            for (size_t i = 0; i < sCur->drawsUsed && i < sCur->pairState.size(); i++)
-            {
-                const OpDraw& d = *sCur->draws[i];
-                // (02/12) only when what it drew is used later in the picture (FxUsed); PORTE_INTERP_FXVETO_ANTIGO=1: always (old)
-                static const bool fxOld = getenv("PORTE_INTERP_FXVETO_ANTIGO") != nullptr;
-                if (!sCur->pairP[i] && !d.hud && d.regs.pipeline.num_vertices >= 300 && Gfl2Layout(d) &&
-                    d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() != screen && !fxOld && !FxUsed(*sCur, i, screen))
-                {
-                    sFxFreed++;   // a new effect model nothing uses: the pair is mixed as usual
-                    continue;
-                }
-                if (!sCur->pairP[i] && !d.hud && d.regs.pipeline.num_vertices >= 300 && Gfl2Layout(d) &&
-                    d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() != screen)
-                {
-                    // (02/12) the effect is used: freeze its buffer for this pair instead of dropping the pair, when it is
-                    // safe (FreezeOk). PORTE_INTERP_FXCONGELA=0: always drop (the rule before)
-                    static const bool freezeOff = getenv("PORTE_INTERP_FXCONGELA") && atoi(getenv("PORTE_INTERP_FXCONGELA")) == 0;
-                    if (!fxOld && !freezeOff && FreezeOk(*sCur, i, screen))
-                    {
-                        const u32 cb = d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
-                        if (!InFrozen(cb)) { sFrozen.push_back({ cb, cb + 0x80000 }); sFxFrozen++; }
-                        continue;
-                    }
-                    // (02/12, diagnosis) PORTE_INTERP_FXDIAG=1: what the vetoing draw is, and who reads what it drew
-                    static const bool fxDiag = getenv("PORTE_INTERP_FXDIAG") != nullptr;
-                    if (fxDiag)
-                    {
-                        const u32 cb = d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
-                        int readers = 0, toScreen = 0;
-                        size_t first = 0;
-                        for (size_t j = i + 1; j < sCur->drawsUsed; j++)
-                        {
-                            const OpDraw& e = *sCur->draws[j];
-                            const auto& tx = e.regs.texturing;
-                            const u32 a[3] = { tx.main_config.texture0_enable ? tx.texture0.GetPhysicalAddress() : 0u,
-                                               tx.main_config.texture1_enable ? tx.texture1.GetPhysicalAddress() : 0u,
-                                               tx.main_config.texture2_enable ? tx.texture2.GetPhysicalAddress() : 0u };
-                            bool reads = false;
-                            for (u32 t : a) if (t && t >= cb && t < cb + 0x80000) reads = true;
-                            if (!reads) continue;
-                            if (!readers) first = j;
-                            readers++;
-                            if (e.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() == screen) toScreen++;
-                        }
-                        int unpaired = 0, paired = 0;
-                        for (size_t j = 0; j < sCur->drawsUsed && j < sCur->pairState.size(); j++) (sCur->pairP[j] ? paired : unpaired)++;
-                        fprintf(stderr, "FXDIAG imagem %llu: d%zu nv %u prog %llX cor %08X (tela %08X) | lido por %d desenhos (%d na tela)%s | "
-                                        "desenhos %zu: %d com par, %d sem\n",
-                                (unsigned long long)sCur->gen, i, (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.prog, cb, screen,
-                                readers, toScreen, readers ? (" 1o d" + std::to_string(first)).c_str() : "", sCur->drawsUsed, paired, unpaired);
-                    }
-                    sFxDropped++; sSeqEnd = 0; sFrozen.clear(); return;
-                }
-            }
-        }
+        // (22/11 + 02/12) a new effect model drawn off the screen: mixed, frozen or the pair dropped (FxDecide)
+        if (FxDecide(*sCur)) { sSeqEnd = 0; return; }
         // (02/12) a pair with a frozen effect is checked before it is used: N redrawn with the frozen buffers must come out
         // as the game's own picture N (the first picture of the Charizard flash does not: its glow is laid over by a
         // draw the redraw cannot reproduce) - else the pair shows the real pictures, as before
-        if (!sFrozen.empty() && !FreezeCheck(in, real)) { sFxDropped++; sFzRefused++; sSeqEnd = 0; sFrozen.clear(); return; }
         bool moves = false;
         for (size_t i = 0; i < sCur->drawsUsed && !moves; i++)
             if ((sCur->pairState[i] == 1 || sCur->pairState[i] == 3) && (!sCur->pairDiff[i].empty() || !sCur->pairRot[i].empty())) moves = true;   // (a jumped draw is shown as it is)
-        if (!moves) { sStill++; sSeqEnd = 0; return; }
-        if (!AutoCheck(in, real)) { sSeqEnd = 0; return; }   // (22/11: t = 0 is not N-1 -> only the real picture)
+        if (!moves) { sStill++; sSeqEnd = 0; return; }   // (02/12, Astra 4ª nº 2: before the check - nothing will be redrawn)
+        if (!sFrozen.empty() && !FreezeCheck(in, real)) { sFxDropped++; sFzRefused++; sSeqEnd = 0; sFrozen.clear(); return; }
+        if (!AutoCheck(in, real)) { FzPutBack(in); sSeqEnd = 0; return; }   // (22/11: t = 0 is not N-1 -> only the real picture)
         // (test) PORTE_INTERP_FIEL=1: N redrawn as it is (no mixing) and saved (seq kind 6) - is the redraw itself faithful?
         static const bool fiel = getenv("PORTE_INTERP_FIEL") != nullptr;
         if (fiel)
@@ -2812,7 +2976,7 @@ static void BeforeSwapMix()
             {
                 sAsyncDropped++;
                 sCapOk = false;
-                if (drawn == 0) { sSeqEnd = 0; sTimedUntil = 0; return; }
+                if (drawn == 0) { FzPutBack(in); sSeqEnd = 0; sTimedUntil = 0; return; }
                 break;
             }
             sReplaying = true;
@@ -2837,7 +3001,7 @@ static void BeforeSwapMix()
         if (drawn == 0)
         {
             sSeqEmpty++;
-            if (!filaAntiga) { sSeqEnd = 0; sTimedUntil = 0; sLastK = 0; return; }
+            if (!filaAntiga) { FzPutBack(in); sSeqEnd = 0; sTimedUntil = 0; sLastK = 0; return; }
         }
         // (no putting back of the real picture: while this runs the normal VBlank pictures are not shown, and
         // the game draws its next picture in the other framebuffer)
@@ -2847,13 +3011,23 @@ static void BeforeSwapMix()
     }
 
     EnsurePairs(*sCur, *sPrev);
-    if (!AutoCheck(in, real)) return;   // (22/11: t = 0 is not N-1 -> only the real picture)
+    // (02/12, Astra 4ª nº 1) the same effect rule as above 60 - the 60 FPS mode and the light mode redrew new effect
+    // passes without it. PORTE_INTERP_FX60_ANTIGO=1: as before (test)
+    static const bool fx60Old = getenv("PORTE_INTERP_FX60_ANTIGO") != nullptr;
+    if (!fx60Old)
+    {
+        if (FxDecide(*sCur)) return;
+        if (!sFrozen.empty() && !FreezeCheck(in, real)) { sFxDropped++; sFzRefused++; sFrozen.clear(); return; }
+    }
+    if (!AutoCheck(in, real)) { FzPutBack(in); return; }   // (22/11: t = 0 is not N-1 -> only the real picture)
     const unsigned long long asyncSkips0 = Common::g_porte_async_skips;
     Replay(in, *sCur, sPrev, 0.5f, 1);   // halfway between N-1 and N
-    if (Common::g_porte_async_skips != asyncSkips0) { sAsyncDropped++; return; }   // (22/11: a shader still compiling - see above)
+    if (Common::g_porte_async_skips != asyncSkips0) { sAsyncDropped++; FzPutBack(in); return; }   // (22/11: a shader still compiling - see above)
     sReplaying = true;
     in->AccelerateDisplayTransfer(real->dt);   // into the framebuffer on the screen
     sReplaying = false;
+    sFzDirty = false;   // (the in-between picture is there now; AfterSwap puts the real one back)
+    SeqShot(in, real->dt.GetPhysicalOutputAddress(), 0.5f, 0, 1);   // (02/12, test: also at 60)
     sRestore = real;
     sExtraFlag = true;
     sExtraShownThis = true;
@@ -3027,9 +3201,11 @@ void OnFrameEnd(bool newImage)
         if (sOffscreenDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: desenho em buffer fora da tela sem limpeza (efeito de brilho)\n", (unsigned long long)sOffscreenDropped);
         sOffscreenDropped = 0;
         if (sFxDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: passe de efeito novo fora da tela\n", (unsigned long long)sFxDropped);
-        if (sFxFrozen) fprintf(stderr, "interp: %llu passes de efeito congelados (par misturado, efeito a 30); conferidos %llu, recusados %llu\n",
-                               (unsigned long long)sFxFrozen, (unsigned long long)sFzChecks, (unsigned long long)sFzRefused);
-        sFxFrozen = sFzChecks = sFzRefused = 0;
+        if (sFeedbackDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: efeito que lê a imagem anterior (retroalimentação)\n", (unsigned long long)sFeedbackDropped);
+        sFeedbackDropped = 0;
+        if (sFxFrozen) fprintf(stderr, "interp: %llu passes de efeito congelados (par misturado, efeito a 30); conferidos %llu, recusados %llu, tela devolvida %llu\n",
+                               (unsigned long long)sFxFrozen, (unsigned long long)sFzChecks, (unsigned long long)sFzRefused, (unsigned long long)sFzPutBacks);
+        sFxFrozen = sFzChecks = sFzRefused = sFzPutBacks = 0;
         if (sFxFreed) fprintf(stderr, "interp: %llu modelos de efeito novos fora da tela sem uso: par misturado normalmente\n", (unsigned long long)sFxFreed);
         sFxDropped = sFxFreed = 0;
         if (sTexScroll) fprintf(stderr, "interp: %llu linhas de textura rolando misturadas (%llu atravessando a borda)\n", (unsigned long long)sTexScroll, (unsigned long long)sTexWrap);
