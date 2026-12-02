@@ -9,6 +9,7 @@
 //   No primeiro VBlank depois de N (jogo ocioso, esperando o VBlank), refaz N com as uniforms misturadas entre N-1 e N
 //   (t = 0,5) e manda para o framebuffer que está na tela; depois do SwapBuffers refaz o quadro real para restaurar.
 #include "interp_rec.h"
+#include "porte_bridge.h"   // (02/12) presenter stats (gaps between new pictures)
 
 #include <chrono>
 #include <cmath>
@@ -281,10 +282,19 @@ struct FrameList
     void Clear() { ops.clear(); drawsUsed = 0; snapsUsed = 0; swsUsed = 0; valid = false; unsafe = false; }
 };
 static u64 sGenCounter = 0;
-static FrameList sLists[3];
+static FrameList sLists[4];
 static FrameList* sBuild = &sLists[0];   // being recorded
 static FrameList* sCur = &sLists[1];     // N (last whole 3D picture)
 static FrameList* sPrev = &sLists[2];    // N-1
+static FrameList* sPrev2 = &sLists[3];   // (02/12) N-2: only kept for the A/B/C test (PORTE_INTERP_ABC=1)
+// (02/12, revisão do Astra) A/B/C TEST: the real picture B (N-1) is rebuilt from A (N-2) and C (N) at t = 0.5 and
+// compared with the real one - the error of the interpolation anywhere in the game, with no special save. Test only:
+// while on, no in-between pictures are shown
+static bool AbcOn()
+{
+    static const bool on = getenv("PORTE_INTERP_ABC") != nullptr;
+    return on;
+}
 static std::vector<u8> sAvMask;          // (22/11, AutoCheck) per draw of N in this pair: 1 = changes at once in the middle, 2 = new draw hidden before the middle
 static bool sAvAnySkip = false;
 static unsigned long long sReplaySkips = 0;   // (22/11) draws our redraws skipped (shader compiling); the rest were the game's
@@ -305,10 +315,16 @@ static FrameList* sRestore = nullptr;       // after the swap: redraw this one e
 static bool sExtraFlag = false;             // the swap that just happened showed an in-between picture
 static bool sExtraShownThis = false;
 static void BeforeSwapMix();
+static void AbcTest(VideoCore::RasterizerInterface* in);   // (02/12)
+static void AbcReport();
 // above 60 (PORTE_INTERP_FPS): pictures with a time to be shown (same clock as the presenter)
 static double NowS() { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
 static int sTargetFps = 60;
+static std::vector<char> sPartMark;   // (02/12) per draw of the pair being built: stepped as a particle
+static double sPairMs = 0, sPairMax = 0; static u64 sPairN = 0;   // (02/12) time spent pairing the draws
+static u64 sTexWrap = 0, sSwOverflow = 0;   // (02/12) texture scrolls mixed across the edge; CPU draws too big to record
 static u64 sSkippedFree = 0;   // in-between pictures skipped: the presenter had no free frame (the game never waits)
+static u64 sSeqN = 0, sSeqEmpty = 0;   // (02/12) sequences of timed pictures, and those where not one picture went out
 static double sPeriod = 1.0 / 30, sLastPicTime = 0;   // real time between game pictures (for the times)
 static double sPeriodEmu = 1.0 / 30;                   // emulated time between them (VBlanks / 60: for K)
 static u64 sVbCount = 0, sLastPicVb = 0;
@@ -826,6 +842,13 @@ static float Distance(const OpDraw& p, const OpDraw& d)
 static void CheckCut(FrameList& L);
 
 // pairs each draw of L with its previous version in W, once per pair of pictures
+// (02/12) a texture offset that went across the edge of a repeating texture by a short step (both ends in 0..1)
+static bool ScrollWraps(float a, float b)
+{
+    if (!(a >= 0.0f && a < 1.0f && b >= 0.0f && b < 1.0f)) return false;
+    const float dv = b - a;
+    return std::fabs(dv) > 0.5f && std::fabs(dv - std::round(dv)) < 0.02f;
+}
 static void EnsurePairs(FrameList& L, const FrameList& W)
 {
     if (L.pairedWith == &W && L.pairedWithGen == W.gen && L.pairedGen == L.gen) return;
@@ -1031,8 +1054,13 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 if (memcmp(p.uf[r], d.uf[r], sizeof(d.uf[r])) == 0) continue;
                 // (20/11 noite) a SCROLL (water, clouds, effects: only the offset moves, by a little) is mixed - it moved at
                 // 30 per second while the rest ran at 200; a swap of cells (eyes, mouth: a jump of 1/8, 1/4..) is not
-                const bool scroll = p.uf[r][0] == d.uf[r][0] && p.uf[r][1] == d.uf[r][1] && p.uf[r][2] == d.uf[r][2] &&
-                                    std::isfinite(p.uf[r][3]) && std::isfinite(d.uf[r][3]) && std::fabs(d.uf[r][3] - p.uf[r][3]) < 0.02f;
+                const bool same3 = p.uf[r][0] == d.uf[r][0] && p.uf[r][1] == d.uf[r][1] && p.uf[r][2] == d.uf[r][2] &&
+                                   std::isfinite(p.uf[r][3]) && std::isfinite(d.uf[r][3]);
+                bool scroll = same3 && std::fabs(d.uf[r][3] - p.uf[r][3]) < 0.02f;
+                // (02/12, revisão do Astra) a scroll that wraps around (0.992 -> 0.008: a short step across the edge of a
+                // repeating texture); both ends inside 0..1, mixed by the short way (MixUniforms). PORTE_INTERP_SEMVOLTA=1: off
+                static const bool noWrap = getenv("PORTE_INTERP_SEMVOLTA") != nullptr;
+                if (!scroll && same3 && !noWrap && ScrollWraps(p.uf[r][3], d.uf[r][3])) { scroll = true; sTexWrap++; }
                 static const bool noScroll = getenv("PORTE_INTERP_SEMROLAGEM") != nullptr;   // (test) the old rule
                 if (!scroll || noScroll) { sTexSnaps++; continue; }
                 sTexScroll++;
@@ -1109,6 +1137,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
     // look alike, so a particle was paired with ANOTHER one of the next picture and the mix drew streaks where there are
     // none. Not mixed: each changes in the middle (30 per second, always in a real place). The beach shadows (6-12
     // vertices) are not touched. PORTE_INTERP_PARTICULAS=0: the old way; PORTE_INTERP_PARTMIN=<n> copies (default 4)
+    sPartMark.assign(L.drawsUsed, 0);   // (02/12) which draws are stepped because they are particles (they do not vote on cuts)
     {
         static const bool partOn = !(getenv("PORTE_INTERP_PARTICULAS") && atoi(getenv("PORTE_INTERP_PARTICULAS")) == 0);
         static const int partMin = getenv("PORTE_INTERP_PARTMIN") ? atoi(getenv("PORTE_INTERP_PARTMIN")) : 4;
@@ -1129,6 +1158,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 const auto it = cnt.find(DrawKey(d));
                 if (it == cnt.end() || it->second < partMin) continue;
                 L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear();
+                sPartMark[i] = 1;
                 sParticles++;
             }
         }
@@ -1177,23 +1207,26 @@ static void MarkLayout(FrameList& L)
     static const bool off = getenv("PORTE_INTERP_SEMLYT") != nullptr;   // (test) the old classification
     // many small draws of one mesh with at least 3 different textures (each letter / panel its own): layout. Grass or
     // trees drawn many times repeat the SAME texture and stay 3D
-    static std::unordered_map<u32, std::vector<u32>> texOf;
-    for (auto& [m, v] : texOf) v.clear();
+    // (02/12, revisão do Astra) the count and up to 3 different textures over ALL the draws of the mesh: the old list kept
+    // only the first 64, so the same picture drawn in another order could be classified differently
+    struct TexSeen { int n = 0, nd = 0; u32 t[3] = {}; };
+    static std::unordered_map<u32, TexSeen> texOf;
+    texOf.clear();
     for (size_t i = 0; i < L.drawsUsed; i++)
     {
         const OpDraw& d = *L.draws[i];
         if (d.regs.pipeline.num_vertices > 96) continue;
-        auto& v = texOf[d.mesh];
+        TexSeen& v = texOf[d.mesh];
         const u32 tex = d.regs.texturing.texture0.GetPhysicalAddress();
-        if (v.size() < 64) v.push_back(tex);
+        v.n++;
+        if (v.nd < 3 && std::find(v.t, v.t + v.nd, tex) == v.t + v.nd) v.t[v.nd++] = tex;
     }
     static std::unordered_map<u32, bool> isLyt;
     isLyt.clear();
     for (auto& [m, v] : texOf)
     {
-        if (v.size() < 6) continue;
-        std::sort(v.begin(), v.end());
-        isLyt[m] = std::unique(v.begin(), v.end()) - v.begin() >= 3;
+        if (v.n < 6) continue;
+        isLyt[m] = v.nd >= 3;
     }
     for (size_t i = 0; i < L.drawsUsed; i++)
     {
@@ -1205,11 +1238,16 @@ static void MarkLayout(FrameList& L)
 
 static void CheckCut(FrameList& L)
 {
+    // (02/12, revisão do Astra) PORTE_INTERP_CORTE_ANTIGO=1: the old rules (particles vote as a 90-degree turn; under 4
+    // draws the camera itself is not checked)
+    static const bool oldCut = getenv("PORTE_INTERP_CORTE_ANTIGO") != nullptr;
     static std::vector<float> dots;
     dots.clear();
     for (size_t i = 0; i < L.drawsUsed; i++)
     {
         if (L.pairState[i] == 0) continue;
+        // (02/12) a particle is stepped by choice, not because it turned: it says nothing about the camera
+        if (!oldCut && i < sPartMark.size() && sPartMark[i]) continue;
         const OpDraw& d = *L.draws[i];
         if (!Gfl2Layout(d)) continue;
         float dot = 1.0f;
@@ -1220,9 +1258,14 @@ static void CheckCut(FrameList& L)
                     dot = g.q0[0] * g.q1[0] + g.q0[1] * g.q1[1] + g.q0[2] * g.q1[2] + g.q0[3] * g.q1[3];
         dots.push_back(dot);
     }
-    if (dots.size() < 4) return;
-    std::nth_element(dots.begin(), dots.begin() + dots.size() / 2, dots.end());
-    bool cut = dots[dots.size() / 2] < 0.966f;   // cos(15): the half-angle of 30 degrees
+    if (oldCut && dots.size() < 4) return;
+    bool cut = false;
+    // (02/12) the vote needs 4 draws; with fewer, the camera itself (c90-c92, below) is still checked
+    if (dots.size() >= 4)
+    {
+        std::nth_element(dots.begin(), dots.begin() + dots.size() / 2, dots.end());
+        cut = dots[dots.size() / 2] < 0.966f;   // cos(15): the half-angle of 30 degrees
+    }
     // (20/11 noite) cutscene cuts that keep the direction: the camera jumps to another place or another zoom (the
     // opening: wide shot of the corridor -> close-up of Lillie). Turning alone did not see them, and the in-between
     // pictures zoomed and slid from one shot to the other ("tremedeira" in the opening and the 3D cutscenes).
@@ -1336,6 +1379,15 @@ static void MixUniforms(const FrameList& L, const FrameList* with, float t, size
         {
             const int r = c >> 2, k = c & 3;
             const float tt = stp && r < 86 ? step : t;
+            // (02/12) a texture scroll across the edge (see ScrollWraps): the short way, kept inside 0..1
+            if (k == 3 && r >= 1 && r <= 9 && ScrollWraps(p.uf[r][k], d.uf[r][k]) && Gfl2Layout(d))
+            {
+                const float dv = d.uf[r][k] - p.uf[r][k];
+                float v = p.uf[r][k] + (dv - std::round(dv)) * tt;
+                v -= std::floor(v);
+                out.f[r][k] = Pica::f24::FromFloat32(v);
+                continue;
+            }
             out.f[r][k] = Pica::f24::FromFloat32(p.uf[r][k] + (d.uf[r][k] - p.uf[r][k]) * tt);
         }
         for (const RotGroup& g : L.pairRot[i])
@@ -1519,7 +1571,11 @@ public:
     void AddTriangle(const Pica::OutputVertex& v0, const Pica::OutputVertex& v1, const Pica::OutputVertex& v2) override
     {
         inTriangles = true;
-        if (!sReplaying && (sTest || sInterp) && swPending.size() < 3 * 65536) { swPending.push_back(v0); swPending.push_back(v1); swPending.push_back(v2); }
+        if (!sReplaying && (sTest || sInterp))
+        {
+            if (swPending.size() < 3 * 65536) { swPending.push_back(v0); swPending.push_back(v1); swPending.push_back(v2); }
+            else swOverflow = true;   // (02/12) more than the recording holds: a redraw would miss some
+        }
         Inner()->AddTriangle(v0, v1, v2);
     }
     void DrawTriangles() override
@@ -1529,7 +1585,8 @@ public:
             if (sStartAt >= 0) RecordForFile(false);
             sSkippedSw++;   // desenho pela CPU
             static const bool swOff = getenv("PORTE_INTERP_SEMCPU") != nullptr;   // (test) the old way: the picture is unsafe
-            if ((sTest || sInterp) && !swOff && !swPending.empty())
+            if (swOverflow) sSwOverflow++;
+            if ((sTest || sInterp) && !swOff && !swPending.empty() && !swOverflow)
             {
                 // kept as finished triangles, redrawn as they are (see SwDraw)
                 auto& pica = Core::System::GetInstance().GPU().PicaCore();
@@ -1551,10 +1608,12 @@ public:
             else sBuild->unsafe = true;   // the in-between picture would miss it (flicker): not mixed
         }
         swPending.clear();
+        swOverflow = false;
         inTriangles = false;
         Inner()->DrawTriangles();
     }
     std::vector<Pica::OutputVertex> swPending;   // (22/11) triangles of the CPU draw being made
+    bool swOverflow = false;                      // (02/12) the CPU draw had more triangles than recorded: the picture is unsafe
     bool AccelerateDrawBatch(bool is_indexed) override
     {
         VideoCore::RasterizerInterface* in = Inner();
@@ -1634,10 +1693,21 @@ public:
                     sBuild->valid = true;
                     sBuild->gen = ++sGenCounter;
                     MarkLayout(*sBuild);
-                    FrameList* old = sPrev;
-                    sPrev = sCur;
-                    sCur = sBuild;
-                    sBuild = old;
+                    if (AbcOn())
+                    {
+                        FrameList* old = sPrev2;   // (02/12) A/B/C test: N-2 is kept too
+                        sPrev2 = sPrev;
+                        sPrev = sCur;
+                        sCur = sBuild;
+                        sBuild = old;
+                    }
+                    else
+                    {
+                        FrameList* old = sPrev;
+                        sPrev = sCur;
+                        sCur = sBuild;
+                        sBuild = old;
+                    }
                     sNewPicture = true;
                 }
             }
@@ -1853,6 +1923,7 @@ static int sAvEvery = -1, sAvCount = 0, sAvGood = 0, sAvBlock = 16;
 static double sAvLimit = 0.02;
 static bool sAvFalling = false;
 static double sAvFallAt = 0;
+static u64 sAvNoSample = 0;   // (02/12) checks whose picture could not be read
 static u64 sAvChecks = 0, sAvFails = 0, sAvNoOther = 0, sAvPairs30 = 0, sAvFallPairs = 0;
 static double sAvMs = 0, sAvWorst = 0;
 static std::vector<u8> sAvRef, sAvMix;
@@ -1955,7 +2026,7 @@ static double AvTest(VideoCore::RasterizerInterface* in, u32 other, u32 w, u32 h
     sReplaying = false;
     sAvChecks++;
     box[0] = box[1] = box[2] = box[3] = 0;
-    if (!AvRead(in, other, size, sAvMix)) return 0.0;
+    if (!AvRead(in, other, size, sAvMix)) return -1.0;   // (02/12) no sample: not "perfect" - the caller ignores this check
     return AvCompare(sAvRef.data(), sAvMix.data(), w, h, stride, fmt, box);
 }
 // true: the in-between pictures of this pair may be made; false: show only the real picture
@@ -1987,7 +2058,8 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     const auto t0 = std::chrono::steady_clock::now();
     const auto& fb = Core::System::GetInstance().GPU().PicaCore().regs.framebuffer_config[0];
     const u32 w = fb.width, h = fb.height, stride = fb.stride, fmt = (u32)fb.color_format.Value(), size = stride * h;
-    if (!w || !h || stride < w * 2 || size > 4u << 20) return true;
+    const u32 avBpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;   // (02/12) the real bytes per pixel of the format (was always 2)
+    if (!w || !h || stride < w * avBpp || size > 4u << 20) return true;
     if (!AvRead(in, other, size, sAvRef)) return true;
     // the modes to try: one gentler than the last one first, then up the ladder
     int order[4], no = 0;
@@ -1997,12 +2069,13 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     for (int m = start; m <= maxMode; m++) order[no++] = m;
     int box[4] = { 0, 0, 0, 0 };
     double diff = 1.0, first = -1;
-    bool good = false;
+    bool good = false, noSample = false;
     for (int k = 0; k < no && !good; k++)
     {
         AvBuildMode(order[k]);
         int b[4];
         const double dk = AvTest(in, other, w, h, stride, fmt, size, b);
+        if (dk < 0) { noSample = true; break; }   // (02/12) the picture could not be read: this pair says nothing either way
         if (first < 0) { first = dk; memcpy(box, b, sizeof(box)); }
         diff = dk;
         if (dk <= sAvLimit)
@@ -2019,7 +2092,7 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     // (diagnosis) PORTE_INTERP_AVDIAG=1: on a failure, which draws must not be mixed for t = 0 to match (search inside
     // this pair, many checks: a hitch - tests only); each culprit is printed with what changes in it
     static const bool avDiag = getenv("PORTE_INTERP_AVDIAG") != nullptr;
-    if (!good && avDiag)
+    if (!good && !noSample && avDiag)
     {
         std::vector<size_t> S;
         for (size_t i = 0; i < sCur->drawsUsed; i++) { u8 k = 0; if (AvCandidate(*sCur, i, k)) S.push_back(i); }
@@ -2073,6 +2146,8 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
             }
         }
     }
+    if (noSample) { AvBuildMode(sAvMode); sAvNoSample++; }   // (02/12) nothing changes: the mode and the 30 FPS state stay
+    else {
     if (!good) { sAvMode = 0; AvBuildMode(0); diff = first; }
     else sAvModePairs[sAvMode]++;
     sAvMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -2097,6 +2172,7 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
         sAvFalling = false;
         fprintf(stderr, "interp: autoverificação: voltou a bater depois de %llu pares a 30 (%.1f s)\n", (unsigned long long)sAvFallPairs, NowS() - sAvFallAt);
     }
+    }   // (02/12: end of "a sample was read")
     if (sAvFalling)
     {
         sAvPairs30++;
@@ -2113,6 +2189,121 @@ static bool AutoCheck(VideoCore::RasterizerInterface* in, FrameList* real)
     return true;
 }
 
+// ---- (02/12) A/B/C test (see AbcOn) ----
+static std::vector<u8> sAbcA, sAbcB, sAbcC, sAbcM;   // A = N-2 (kept from the last test), B = N-1 real, C = N real, M = rebuilt B
+static u64 sAbcN = 0, sAbcStill = 0, sAbcVeto = 0, sAbcSkip = 0, sAbcWorse = 0;
+static double sAbcErrI = 0, sAbcErrHold = 0, sAbcWorst = 0;
+static u64 sAbcWorstGen = 0;
+// mean difference per channel (0..255) between two pictures of the same format
+static double AbcMean(const u8* a, const u8* b, u32 w, u32 h, u32 stride, u32 fmt)
+{
+    const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+    double sum = 0;
+    for (u32 y = 0; y < h; y += 2)
+        for (u32 x = 0; x < w; x += 2)
+        {
+            int r1, g1, b1, r2, g2, b2;
+            AvPixel(a + y * stride + x * bpp, fmt, r1, g1, b1);
+            AvPixel(b + y * stride + x * bpp, fmt, r2, g2, b2);
+            sum += std::abs(r1 - r2) + std::abs(g1 - g2) + std::abs(b1 - b2);
+        }
+    return sum / (3.0 * ((w + 1) / 2) * ((h + 1) / 2));
+}
+// PORTE_INTERP_ABC_SALVAR=<folder>: the worst test so far as a picture (A | B real | rebuilt B | C), turned like the LCD
+static void AbcSave(u32 w, u32 h, u32 stride, u32 fmt)
+{
+    const char* dir = getenv("PORTE_INTERP_ABC_SALVAR");
+    if (!dir) return;
+    const std::string path = std::string(dir) + "/abc_pior.ppm";
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return;
+    const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+    // the LCD framebuffer is stored turned: x = 0..w-1 is the screen's height, y = 0..h-1 its width
+    const std::vector<u8>* pics[4] = { &sAbcA, &sAbcB, &sAbcM, &sAbcC };
+    fprintf(f, "P6\n%u %u\n255\n", h * 4, w);
+    std::vector<u8> row(h * 4 * 3);
+    for (u32 sy = 0; sy < w; sy++)
+    {
+        for (int k = 0; k < 4; k++)
+            for (u32 sx = 0; sx < h; sx++)
+            {
+                int r, g, b;
+                AvPixel(pics[k]->data() + sx * stride + (w - 1 - sy) * bpp, fmt, r, g, b);
+                u8* o = &row[(k * h + sx) * 3];
+                o[0] = (u8)r; o[1] = (u8)g; o[2] = (u8)b;
+            }
+        fwrite(row.data(), 1, row.size(), f);
+    }
+    fclose(f);
+}
+static void AbcTest(VideoCore::RasterizerInterface* in)
+{
+    const auto& fb = Core::System::GetInstance().GPU().PicaCore().regs.framebuffer_config[0];
+    const u32 w = fb.width, h = fb.height, stride = fb.stride, fmt = (u32)fb.color_format.Value(), size = stride * h;
+    const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+    const u32 bAddr = sPrev->dt.GetPhysicalOutputAddress(), cAddr = sCur->dt.GetPhysicalOutputAddress();
+    const bool ok = w && h && stride >= w * bpp && size <= (4u << 20) && bAddr != cAddr && AvRead(in, bAddr, size, sAbcB) && AvRead(in, cAddr, size, sAbcC);
+    const bool chain = ok && sPrev2->valid && sPrev->valid && sPrev2->gen + 1 == sPrev->gen && sPrev->gen + 1 == sCur->gen && sAbcA.size() == size &&
+                       !sPrev2->unsafe && !sCur->unsafe;
+    if (!chain) { sAbcSkip++; if (ok) sAbcA = sAbcB; return; }
+    const double eA = AbcMean(sAbcA.data(), sAbcB.data(), w, h, stride, fmt), eC = AbcMean(sAbcC.data(), sAbcB.data(), w, h, stride, fmt);
+    // what the screen shows at the middle without the in-between picture: A until C comes (the real pictures hold)
+    const double eHold = eA;
+    if (eA < 0.05 && eC < 0.05) { sAbcStill++; sAbcA = sAbcB; return; }   // nothing moved
+    EnsurePairs(*sCur, *sPrev2);
+    // the same rule that keeps a pair at its real pictures in the game (new effect pass off the screen, 300+ vertices)
+    bool veto = false;
+    if (!getenv("PORTE_INTERP_PASSEFX"))
+    {
+        const u32 screen = sCur->dt.GetPhysicalInputAddress();
+        for (size_t i = 0; i < sCur->drawsUsed && i < sCur->pairState.size() && !veto; i++)
+        {
+            const OpDraw& d = *sCur->draws[i];
+            if (!sCur->pairP[i] && !d.hud && d.regs.pipeline.num_vertices >= 300 && Gfl2Layout(d) &&
+                d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() != screen) veto = true;
+        }
+    }
+    double eI = eHold;
+    if (veto) sAbcVeto++;
+    else
+    {
+        AvBuildMode(0);
+        Replay(in, *sCur, sPrev2, 0.5f, 0);
+        Pica::DisplayTransferConfig dt = sCur->dt;
+        dt.output_address = sPrev->dt.output_address;
+        sReplaying = true;
+        in->AccelerateDisplayTransfer(dt);
+        sReplaying = false;
+        if (AvRead(in, bAddr, size, sAbcM)) eI = AbcMean(sAbcM.data(), sAbcB.data(), w, h, stride, fmt);
+        // B put back exactly (the screen may be showing it)
+        Replay(in, *sPrev, nullptr, 1.0f, 0);
+        sReplaying = true;
+        in->AccelerateDisplayTransfer(sPrev->dt);
+        sReplaying = false;
+    }
+    sAbcN++;
+    sAbcErrI += eI;
+    sAbcErrHold += eHold;
+    if (eI > eHold + 0.5) sAbcWorse++;
+    if (!veto && eI - eHold > sAbcWorst)
+    {
+        sAbcWorst = eI - eHold;
+        sAbcWorstGen = sPrev->gen;
+        AbcSave(w, h, stride, fmt);
+    }
+    sAbcA = sAbcB;
+}
+static void AbcReport()
+{
+    if (!AbcOn()) return;
+    if (sAbcN)
+        fprintf(stderr, "abc: %llu testes (%llu parados, %llu pulados, %llu vetados): erro médio reconstruído %.2f x segurando o anterior %.2f; "
+                        "%llu piores que segurar; pior caso +%.2f (imagem %llu)\n",
+                (unsigned long long)sAbcN, (unsigned long long)sAbcStill, (unsigned long long)sAbcSkip, (unsigned long long)sAbcVeto,
+                sAbcErrI / sAbcN, sAbcErrHold / sAbcN, (unsigned long long)sAbcWorse, sAbcWorst, (unsigned long long)sAbcWorstGen);
+    sAbcN = sAbcStill = sAbcSkip = sAbcVeto = sAbcWorse = 0;
+    sAbcErrI = sAbcErrHold = 0;
+}
 // (22/11) a draw into a buffer OFF the screen that the picture never clears / fills / copies into before (the Charizard
 // flight's flash: the character drawn into a separate buffer for its glow, then laid over the scene): every redraw adds
 // to what the last one left there instead of starting from what the game had - the glow saturated and the character came
@@ -2218,6 +2409,7 @@ static void BeforeSwapMix()
     else if (sPrev->dt.GetPhysicalOutputAddress() == shown) real = sPrev;
     if (!real) { sNoAddr++; return; }
     VideoCore::RasterizerInterface* in = sRecorder.Inner();
+    if (AbcOn()) { AbcTest(in); return; }   // (02/12) test only: A/B/C, no in-between pictures
     if (sTargetFps > 60) SeqShot(in, shown, 1.0f, 0, 3);   // (test: the real picture N, before anything is redrawn)
 
     // above 60: K pictures per game picture, each with its time (the presenter holds them until then):
@@ -2229,7 +2421,12 @@ static void BeforeSwapMix()
         // consecutive game pictures follow each other (N-1 -> N during (T0, T0 + P]): exactly fps on average
         // nothing moves between N-1 and N (standing still, camera still): the in-between pictures would all be
         // the real one - nothing is redrawn, the normal pictures show (saves the whole cost)
-        EnsurePairs(*sCur, *sPrev);
+        {
+            const auto tpr = std::chrono::steady_clock::now();   // (02/12) the cost of pairing (many equal particles: Astra nº 5)
+            EnsurePairs(*sCur, *sPrev);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tpr).count();
+            sPairMs += ms; sPairMax = std::max(sPairMax, ms); sPairN++;
+        }
         // (22/11) a MODEL (hundreds of vertices) with no partner in N-1, drawn into a buffer off the screen: an effect pass
         // that just started (the Charizard flight's flash: the character drawn again into a glow buffer, with another
         // shader). Its redraws do not come out like the game's (the glow lost, the character black in every in-between
@@ -2341,7 +2538,10 @@ static void BeforeSwapMix()
             const float t = (float)((g - T0) / P);
             // never make the game wait for a frame: with fewer than 3 free (one stays for the real picture) the
             // in-between picture is skipped; the last one (the game's own picture N) is always shown
-            if (t < 0.999f && Vulkan::PorteFreeFrames() < 3) { sSkippedFree++; continue; }
+            // (02/12, test) PORTE_TESTE_FILA=<n>: every n-th sequence acts as if the presenter never had a free frame
+            static const int simFila = getenv("PORTE_TESTE_FILA") ? std::max(0, atoi(getenv("PORTE_TESTE_FILA"))) : 0;
+            const bool forceFull = simFila > 0 && (sSeqN + 1) % simFila == 0;
+            if (t < 0.999f && (forceFull || Vulkan::PorteFreeFrames() < 3)) { sSkippedFree++; continue; }
             const int memo = drawn == 0 ? 1 : 2;   // the first one notes the texture lookups, the others reuse them
             // "gravar e repetir" (on; PORTE_INTERP_REPETIR=0 turns it off): the 1st picture of the sequence is recorded; the others
             // send the same commands again with their own uniforms (no work of the Azahar per draw)
@@ -2402,10 +2602,20 @@ static void BeforeSwapMix()
             drawn++;
             if (t < 0.999f) sExtraShown++;
         }
+        // (02/12, revisão do Astra) NOT ONE picture went out (the presenter had no free frame for any of them): the
+        // normal pictures must not stay hidden - else the screen keeps the picture before for up to 2.5 game frames.
+        // Back to the normal path, as when a shader is still compiling (above). PORTE_INTERP_FILA_ANTIGA=1: the old way (test)
+        static const bool filaAntiga = getenv("PORTE_INTERP_FILA_ANTIGA") != nullptr;
+        sSeqN++;
+        if (drawn == 0)
+        {
+            sSeqEmpty++;
+            if (!filaAntiga) { sSeqEnd = 0; sTimedUntil = 0; sLastK = 0; return; }
+        }
         // (no putting back of the real picture: while this runs the normal VBlank pictures are not shown, and
         // the game draws its next picture in the other framebuffer)
         sTimedUntil = now + 2.5 * P;
-        sLastK = made;
+        sLastK = drawn;
         return;
     }
 
@@ -2562,6 +2772,15 @@ void OnFrameEnd(bool newImage)
         sSkippedFree = 0;
         sPresentMs = 0;
         sPresents = 0;
+        {
+            // (02/12) a picture held on the screen: sequences with no picture out, and the biggest gap between two new pictures
+            const int gapMax = Porte::gGapMaxUs.exchange(0), gapOver = Porte::gGapOver.exchange(0), gapN = Porte::gGapN.exchange(0);
+            fprintf(stderr, "interp: fila: %llu sequências, %llu sem nenhuma imagem (fila cheia); maior intervalo entre imagens novas %.1f ms, %d acima de 45 ms (de %d)\n",
+                    (unsigned long long)sSeqN, (unsigned long long)sSeqEmpty, gapMax / 1000.0, gapOver, gapN);
+            sSeqN = sSeqEmpty = 0;
+            const int waitUs = Porte::gCoreWaitUs.exchange(0), waitMax = Porte::gCoreWaitMaxUs.exchange(0);
+            fprintf(stderr, "interp: espera do jogo pela GPU (quadro livre): %.2f ms no total, maior %.2f ms\n", waitUs / 1000.0, waitMax / 1000.0);
+        }
         if (sCutRot || sCutMove || sCutScale || sCutRow || sCamCuts || sTurnArounds) fprintf(stderr, "interp: motivos de salto: giro %llu, translação %llu, escala %llu, linhas que ficam no valor novo %llu, cortes de câmera %llu (%llu por zoom, %llu por salto, câmera: %llu giro, %llu salto), viradas bruscas %llu\n", (unsigned long long)sCutRot, (unsigned long long)sCutMove, (unsigned long long)sCutScale, (unsigned long long)sCutRow, (unsigned long long)sCamCuts, (unsigned long long)sCutZoom, (unsigned long long)sCutJump, (unsigned long long)sCutCamRot, (unsigned long long)sCutCamJump, (unsigned long long)sTurnArounds);
         sCutZoom = sCutJump = sCutCamRot = sCutCamJump = 0;
         if (sAsyncDropped) fprintf(stderr, "interp: %llu imagens do meio não feitas: shader de um efeito novo ainda compilando\n", (unsigned long long)sAsyncDropped);
@@ -2570,7 +2789,12 @@ void OnFrameEnd(bool newImage)
         sOffscreenDropped = 0;
         if (sFxDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: passe de efeito novo fora da tela\n", (unsigned long long)sFxDropped);
         sFxDropped = 0;
-        if (sTexScroll) fprintf(stderr, "interp: %llu linhas de textura rolando misturadas\n", (unsigned long long)sTexScroll);
+        if (sTexScroll) fprintf(stderr, "interp: %llu linhas de textura rolando misturadas (%llu atravessando a borda)\n", (unsigned long long)sTexScroll, (unsigned long long)sTexWrap);
+        if (sSwOverflow) fprintf(stderr, "interp: %llu desenhos pela CPU grandes demais para gravar (quadro inseguro)\n", (unsigned long long)sSwOverflow);
+        sTexWrap = sSwOverflow = 0;
+        AbcReport();   // (02/12)
+        if (sPairN) fprintf(stderr, "interp: pareamento: %.3f ms em média, maior %.3f ms (%llu pares)\n", sPairMs / sPairN, sPairMax, (unsigned long long)sPairN);
+        sPairMs = sPairMax = 0; sPairN = 0;
         sTexScroll = 0;
         if (sCutWild) fprintf(stderr, "interp: %llu desenhos com movimento violento mostrados como estao\n", (unsigned long long)sCutWild);
         sCutWild = 0;

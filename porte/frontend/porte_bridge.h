@@ -62,6 +62,15 @@ extern std::atomic<bool> gHold;        // menu open with "pause": keep showing t
 extern std::atomic<bool> gMenuOpen;    // redraw at least 60 times a second
 extern std::atomic<int> gFrameSkip;    // stats: frames the presenter dropped (more than one waiting)
 extern std::atomic<int> gIngested;     // stats: new pictures the presenter got
+// (02/12) stats: time between two new pictures reaching the presenter (a picture held on the screen = a big gap)
+inline std::atomic<int> gGapMaxUs{ 0 };   // the biggest gap since the last read, in microseconds
+inline std::atomic<int> gGapOver{ 0 };    // gaps over 45 ms (more than a whole game frame with no new picture)
+inline std::atomic<int> gGapN{ 0 };       // gaps measured
+// (02/12) stats: the main window could not get an image of the screen (the frame was put off, nothing sent)
+inline std::atomic<int> gAcqFailed{ 0 };
+// (02/12) stats: how long the emulation waited for a free frame of the main window (GPU still using it), since the last read
+inline std::atomic<int> gCoreWaitUs{ 0 };
+inline std::atomic<int> gCoreWaitMaxUs{ 0 };
 // test (PORTE_LATENCIA): while true the presenter reads a small piece of each picture it shows and logs when
 inline std::atomic<bool> gLatRec{ false };
 
