@@ -56,7 +56,9 @@ More is planned as the port becomes fully native.
 - Vulkan renderer, true 16:9 layout, upscaling, FXAA
 - Full in-game menu (Esc / Guide button): graphics, screen layouts, sound, controls, save states, achievements
 - Controller support with Xbox / PlayStation button icons inside the game's own menus
-- One launcher for the four supported titles
+- Gyroscope: the 3DS motion sensor (e.g. the Poké Finder) from a PS4 / PS5 / Switch controller's own gyro, or the right stick
+- One launcher for the four supported titles, with one-click updates, save backup restore, installation check and crash reports
+- Discord Rich Presence (shows what you are playing; can be turned off in System)
 - English by default (Portuguese available in the menu)
 
 ## Using it (Windows 10/11, 64-bit)
@@ -71,6 +73,10 @@ Requirements: a GPU with Vulkan support and an up-to-date driver; a CPU with SSE
 ### Anonymous data (optional)
 
 The launcher asks once whether you want to send anonymous data, and nothing is sent unless you answer **Yes**. With Yes, starting a game sends only the port's version and which of the four games, at most once a day. No ID, name, hardware details, ROM or save data are ever sent. You can change your answer at the top right of the launcher.
+
+### Updates
+
+From v0.2 on, the launcher and the game check this project's GitHub releases when they open, only to see whether a newer version exists (nothing about you is sent). When one does, the launcher shows an **update** button: it downloads the update, backs up your saves, replaces the files and opens again. The game shows a notice and an **Update** item in System that closes it and opens the launcher.
 
 ## Building from source
 

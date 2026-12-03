@@ -83,6 +83,11 @@ static const int kDefaultTheme = 6;                  // the "Ultra Moon" theme
 #include "recomp_host.h"
 #endif
 #include "jogos.h"   // the four Alola games in one exe (Ultra Moon, Ultra Sun, Sun, Moon)
+#include "versao.h"     // (03/12) the port's version (shared with the launcher)
+#include "common/quaternion.h"
+#include "core/frontend/input.h"
+#include "atualiza.h"   // (03/12) a newer release on GitHub?
+#include <winhttp.h>
 #elif defined(PORTE_GAME_Y)
 #define PORTE_GAME_LETTER "Y"
 #define PORTE_GAME_WLETTER L"Y"
@@ -203,6 +208,7 @@ struct Config
     bool menuAnim = true;        // menu animations
     bool shotHiRes = false;      // screenshots: the top screen at the internal resolution
     bool padTouch = true;        // the PS4 / PS5 controller's touchpad touches the bottom screen
+    int gyro = 0;                // (03/12) Controles > Giroscópio: 0 sensor of the controller (when it has one), 1 right stick, 2 off
     int dynScreen = 0;           // Tela dinâmica: 0 off, 1 battles with the top screen large, 2 battles with the top screen only
     bool discord = true;         // Sistema > Discord: shows the game / scene on the Discord profile
     std::string discordId;       // config.ini "discord_id" (Application ID of the Discord developer portal)
@@ -296,7 +302,9 @@ static void LoadConfig()
 {
     // defaults that differ from Azahar's
     Settings::values.resolution_factor.SetValue(0);   // automatic: only what the window needs
-    Settings::values.async_shader_compilation.SetValue(true);   // no stutter the first time an effect shows up
+    // (03/12) shaders compiled BEFORE drawing (Astra's choice B): the first time an effect shows up there is a short
+    // stutter instead of half a second of wrong textures (the async mode skips the draws whose shader is not ready)
+    Settings::values.async_shader_compilation.SetValue(false);
     Settings::values.graphics_api.SetValue(Settings::GraphicsAPI::Vulkan);
     gCfg.fgRate = 200;   // the frame generator's default: 200 FPS
     gCfg.frameGen = true;
@@ -340,6 +348,7 @@ static void LoadConfig()
     gCfg.menuAnim = num("animacoes_menu", gCfg.menuAnim) != 0;
     gCfg.shotHiRes = num("captura_alta", gCfg.shotHiRes) != 0;
     gCfg.padTouch = num("touchpad_toque", gCfg.padTouch) != 0;
+    gCfg.gyro = std::clamp(num("giroscopio", gCfg.gyro), 0, 2);
     gCfg.dynScreen = std::clamp(num("tela_dinamica", gCfg.dynScreen), 0, 2);
     gCfg.rewindOn = num("rewind", gCfg.rewindOn) != 0;
     gCfg.logAdv = num("log_avancado", gCfg.logAdv) != 0;
@@ -376,6 +385,9 @@ static void LoadConfig()
     gCfg.padNames = std::clamp(num("nomes_botoes", gCfg.padNames), 0, 3);
     for (auto& s : AzaharSettings())
         if (kv.count(s.key)) s.set(atoi(kv[s.key].c_str()));
+    // (03/12) the new default (no async shaders) once for configs written before it - they all saved shaders_async=1,
+    // chosen or not; after this the player's own choice is kept (SaveConfig writes shaders_padrao_v2=1)
+    if (num("shaders_padrao_v2", 0) == 0) Settings::values.async_shader_compilation.SetValue(false);
 }
 
 static void SaveConfig()
@@ -398,14 +410,14 @@ static void SaveConfig()
       << "orcamento_auto=" << gCfg.autoBudget << "\n" << "salvar_ao_sair=" << gCfg.autoSaveExit << "\n"
       << "continuar_ao_abrir=" << gCfg.autoLoadStart << "\n" << "backup_save=" << gCfg.saveBackup << "\n"
       << "escala_menu=" << gCfg.uiScale << "\n" << "cor_destaque=" << gCfg.accent << "\n" << "animacoes_menu=" << gCfg.menuAnim << "\n"
-      << "captura_alta=" << gCfg.shotHiRes << "\n";
+      << "captura_alta=" << gCfg.shotHiRes << "\n" << "shaders_padrao_v2=1\n";
     for (int i = 0; i < H_Count; i++) f << "atalho_" << i << "=" << gCfg.hot[i] << "\n";
     f << "saida_som=" << Settings::values.output_device.GetValue() << "\n";
     f << "log_avancado=" << gCfg.logAdv << "\n";
     f << "discord=" << gCfg.discord << "\n" << "discord_id=" << gCfg.discordId << "\n";
     f << "rewind=" << gCfg.rewindOn << "\n" << "rewind_intervalo=" << gCfg.rewindEvery << "\n" << "rewind_segundos=" << gCfg.rewindKeep << "\n";
     f << "tela_dinamica=" << gCfg.dynScreen << "\n" << "acelerar_batalhas=" << gCfg.turboBattle << "\n" << "acelerar_so_batalha=" << gCfg.turboOnlyBattle << "\n";
-    f << "touchpad_toque=" << gCfg.padTouch << "\n" << "microfone=" << (int)Settings::values.input_type.GetValue() << "\n"
+    f << "touchpad_toque=" << gCfg.padTouch << "\n" << "giroscopio=" << gCfg.gyro << "\n" << "microfone=" << (int)Settings::values.input_type.GetValue() << "\n"
       << "microfone_aparelho=" << Settings::values.input_device.GetValue() << "\n";
     for (int i = 0; i < B_Count; i++) f << "tecla_" << i << "=" << gCfg.keys[i] << "\n";
     for (int i = 0; i < kPadBtns; i++) f << "controle_" << i << "=" << gCfg.pad[i] << "\n";
@@ -430,6 +442,7 @@ static void ApplyKeys()
     p.buttons[Start] = key(B_Start); p.buttons[Select] = key(B_Select);
     p.buttons[Home] = key(B_Home);
     p.touch_device = "engine:emu_window";   // mouse on the bottom screen (empty = no touch at all)
+    p.motion_device = "engine:porte_motion";   // (03/12) the controller's gyro / the right stick (PorteMotion)
     p.analogs[Settings::NativeAnalog::CirclePad] = InputCommon::GenerateAnalogParamFromKeys(
         gCfg.keys[B_CUp], gCfg.keys[B_CDown], gCfg.keys[B_CLeft], gCfg.keys[B_CRight], gCfg.keys[B_CSlow], 0.5f);
 }
@@ -1121,12 +1134,92 @@ static Menu gMenu;
 static std::recursive_mutex gUiMutex;
 static std::string gToast;
 static Uint64 gToastUntil = 0;
-static void Toast(const std::string& s)
+static void Toast(const std::string& s, Uint64 ms = 2500)
 {
     std::lock_guard<std::recursive_mutex> lk(gUiMutex);
     gToast = s;
-    gToastUntil = SDL_GetTicks64() + 2500;
+    gToastUntil = SDL_GetTicks64() + ms;
 }
+
+// (03/12) a newer version on GitHub: checked once, in the background, 15 s after the game starts. Found: a notice
+// (9 s) and "Atualizar para ..." at the top of Sistema, which quits the game and opens the launcher (it updates)
+static std::mutex gNovaMutex;
+static std::string gNovaVersaoJogo;          // "v0.2-alpha" (empty: none, or not checked yet)
+static std::atomic<bool> gNovaAvisar{ false };
+static bool gAbrirLauncher = false;          // Sistema > Atualizar: open the launcher after quitting
+static std::string NovaVersao() { std::lock_guard<std::mutex> l(gNovaMutex); return gNovaVersaoJogo; }
+static bool HttpGetTexto(const std::wstring& url, std::string& out)
+{
+    URL_COMPONENTS u { sizeof(u) };
+    wchar_t host[256] = L"", path[2048] = L"";
+    u.lpszHostName = host; u.dwHostNameLength = 256;
+    u.lpszUrlPath = path; u.dwUrlPathLength = 2048;
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u)) return false;
+    HINTERNET s = WinHttpOpen(L"AlolaHawaiCpp-jogo", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!s) return false;
+    WinHttpSetTimeouts(s, 5000, 5000, 10000, 10000);
+    bool ok = false;
+    HINTERNET c = WinHttpConnect(s, host, u.nPort, 0);
+    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                         u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
+    if (r && WinHttpSendRequest(r, L"Accept: application/vnd.github+json\r\n", (DWORD)-1, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr))
+    {
+        DWORD st = 0, n = sizeof(st);
+        WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &st, &n, WINHTTP_NO_HEADER_INDEX);
+        if (st == 200)
+        {
+            ok = true;
+            char buf[16384];
+            for (DWORD rd = 0; WinHttpReadData(r, buf, sizeof(buf), &rd) && rd; rd = 0) out.append(buf, rd);
+        }
+    }
+    if (r) WinHttpCloseHandle(r);
+    if (c) WinHttpCloseHandle(c);
+    WinHttpCloseHandle(s);
+    return ok;
+}
+static void ChecaAtualizacaoJogo()
+{
+    std::thread([] {
+        std::this_thread::sleep_for(std::chrono::seconds(getenv("PORTE_TESTE_ATUALIZA") ? 2 : 15));
+        std::wstring api = Atualiza::kApi;
+        const char* teste = getenv("PORTE_ATUALIZA_API");   // (test aid: a local server)
+        if (teste) api.assign(teste, teste + strlen(teste));
+        std::string js, tag, url;
+        if (!HttpGetTexto(api, js)) return;
+        const std::string atual = getenv("PORTE_VERSAO_TESTE") ? getenv("PORTE_VERSAO_TESTE") : PORTE_VERSAO;   // (test aid)
+        if (!Atualiza::AchaNova(js, atual, teste != nullptr, tag, url)) return;
+        { std::lock_guard<std::mutex> l(gNovaMutex); gNovaVersaoJogo = tag; }
+        fprintf(stderr, "atualização: %s disponível (esta é %s)\n", tag.c_str(), PORTE_VERSAO);
+        gNovaAvisar = true;
+    }).detach();
+}
+
+static SDL_GameController* gPad = nullptr;
+
+// (03/12) the 3DS's motion sensor (the game parts that use it: the Poké Finder...) from the controller's own gyro /
+// accelerometer (PS4 / PS5 / Switch) - Controles > Giroscópio. Right stick mode: the stick tilts the 3DS (for
+// controllers without a sensor). HID reads it through the input device "engine:porte_motion" (ApplyKeys)
+namespace PorteMotion
+{
+std::mutex m;
+Common::Vec3<float> accel { 0.f, -1.f, 0.f }, gyro { 0.f, 0.f, 0.f };   // in g / degrees per second, 3DS axes
+bool temSensor = false;   // the connected controller has a gyro and an accelerometer
+class Device final : public Input::MotionDevice
+{
+public:
+    std::tuple<Common::Vec3<float>, Common::Vec3<float>> GetStatus() const override
+    {
+        std::lock_guard<std::mutex> l(m);
+        return { accel, gyro };
+    }
+};
+class Factory final : public Input::Factory<Input::MotionDevice>
+{
+public:
+    std::unique_ptr<Input::MotionDevice> Create(const Common::ParamPackage&) override { return std::make_unique<Device>(); }
+};
+}   // namespace PorteMotion
 
 static std::string PageName(int p)
 {
@@ -2418,7 +2511,10 @@ static std::vector<MenuItem> BuildItems(int page)
                        Toggle([&] { return v.use_disk_shader_cache.GetValue(); }, [&](bool b) { v.use_disk_shader_cache.SetValue(b); }), nullptr, true });
         it.push_back({ T("Compilar shaders em paralelo", "Async shader compilation"), OnOff(v.async_shader_compilation.GetValue()),
                        Toggle([&] { return v.async_shader_compilation.GetValue(); }, [&](bool b) { v.async_shader_compilation.SetValue(b); }), nullptr, true,
-                       T("Menos travadas na primeira vez que um efeito aparece", "Fewer stutters the first time an effect shows up") });
+                       T("Desligado (padrão): na 1ª vez de um efeito o jogo espera o shader (travadinha curta, imagem certa). "
+                         "Ligado: não trava, mas o efeito sai com textura errada por meio segundo",
+                         "Off (default): the first time an effect shows up the game waits for its shader (a short stutter, "
+                         "right picture). On: no stutter, but the effect shows wrong textures for half a second") });
         break;
     }
 
@@ -2582,6 +2678,10 @@ static std::vector<MenuItem> BuildItems(int page)
 
     case P_System:
     {
+        if (!NovaVersao().empty())   // (03/12) a newer version on GitHub: quit and update with the launcher
+            it.push_back({ T("Atualizar para ", "Update to ") + NovaVersao(), "", nullptr, [] { gAbrirLauncher = true; gRunning = false; }, false,
+                           T("Fecha o jogo (como o Sair: salva o estado automático se essa opção estiver ligada) e abre o launcher, que atualiza com um clique e faz backup dos saves antes",
+                             "Closes the game (like Quit: saves the automatic state if that option is on) and opens the launcher, which updates with one click and backs up the saves first") });
         auto pct = [](double x) { return x <= 0 ? T("Sem limite", "Unlimited") : std::to_string((int)std::lround(x)) + "%"; };
         it.push_back({ T("Limite de velocidade", "Speed limit"), pct(v.frame_limit.GetValue()),
                        [&](int d) { double x = v.frame_limit.GetValue() + d * 25; v.frame_limit.SetValue(x > 500 ? 0 : x < 0 ? 500 : x); } }); it.back().bar = v.frame_limit.GetValue() <= 0 ? 1.f : (float)std::min(1.0, v.frame_limit.GetValue() / 500.0); it.back().def = "100%";
@@ -2731,6 +2831,19 @@ static std::vector<MenuItem> BuildItems(int page)
                        T("O touchpad do DualShock 4 / DualSense toca a tela de baixo: a posição do dedo no touchpad = o ponto na tela",
                          "The DualShock 4 / DualSense touchpad touches the bottom screen: the finger's place on the pad = the point on the screen") });
         it.back().def = T("Ligado", "On");
+        {   // (03/12) Controles > Giroscópio: the game parts that use the 3DS's motion sensor (the Poké Finder...)
+            static const char* gp[] = { "Sensor do controle", "Analógico direito", "Desligado" };
+            static const char* ge[] = { "Controller sensor", "Right stick", "Off" };
+            std::string val = (EN() ? ge : gp)[gCfg.gyro];
+            if (gCfg.gyro == 0 && gPad) val += PorteMotion::temSensor ? T("  (encontrado)", "  (found)") : T("  (este controle não tem)", "  (this controller has none)");
+            it.push_back({ T("Giroscópio", "Gyroscope"), val, [](int d) { gCfg.gyro = (gCfg.gyro + d + 3) % 3; }, nullptr, false,
+                           T("Para as partes do jogo que usam o giroscópio do 3DS (como o Poké Finder). Sensor do controle: mexer o controle = mexer o 3DS "
+                             "(PS4, PS5, Switch). Analógico direito: o analógico inclina o 3DS (para controles sem sensor, como o de Xbox)",
+                             "For the game parts that use the 3DS gyroscope (like the Poké Finder). Controller sensor: moving the controller = moving the 3DS "
+                             "(PS4, PS5, Switch). Right stick: the stick tilts the 3DS (for controllers without a sensor, like Xbox ones)") });
+            OptsArr(it.back(), EN() ? ge : gp, 3, gCfg.gyro);
+            it.back().def = T("Sensor do controle", "Controller sensor");
+        }
         it.push_back({ T("Zona morta do analógico", "Stick dead zone"), std::to_string(gCfg.deadzone) + "%",
                        [](int d) { gCfg.deadzone = std::clamp(gCfg.deadzone + d * 5, 10, 90); }, nullptr, false,
                        T("Quanto o analógico precisa inclinar para o personagem andar. Menor = responde mais cedo; maior = ignora controle gasto (drift)",
@@ -2984,7 +3097,7 @@ static void DrawMenu(int w, int h)
         const std::string title = "POKÉMON " + up + "  ·  PC RECOMP";
         const float ts = u * 1.02f;
         Text(title, H.x + u * 2.75f, H.y + (H.h - ts) / 2 - u * 0.1f, Fit(title, ts, H.w * 0.62f), th.accent);
-        const std::string ver = "Alola PC Recomp 0.2";
+        const std::string ver = "Alola PC Recomp " PORTE_VERSAO;   // (03/12) versao.h
         Text(ver, H.x + H.w - u * 0.7f, H.y + (H.h - u * 0.72f) / 2 - u * 0.05f, u * 0.72f, th.dim, 2);
     }
 
@@ -3487,7 +3600,68 @@ static void OpenMenu()
 }
 
 // game controller -> the keys bound to the 3DS buttons (so remapping covers both)
-static SDL_GameController* gPad = nullptr;
+
+// a controller was opened: its sensors on (when it has them)
+static void PadSensores()
+{
+    PorteMotion::temSensor = gPad && SDL_GameControllerHasSensor(gPad, SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(gPad, SDL_SENSOR_ACCEL);
+    if (PorteMotion::temSensor)
+    {
+        SDL_GameControllerSetSensorEnabled(gPad, SDL_SENSOR_GYRO, SDL_TRUE);
+        SDL_GameControllerSetSensorEnabled(gPad, SDL_SENSOR_ACCEL, SDL_TRUE);
+    }
+    fprintf(stderr, "giroscópio: controle %s %s\n", gPad && SDL_GameControllerName(gPad) ? SDL_GameControllerName(gPad) : "?",
+            PorteMotion::temSensor ? "TEM sensor de movimento" : "sem sensor de movimento");
+    LOG_INFO(Frontend, "porte: giroscópio: controle {} {}", gPad && SDL_GameControllerName(gPad) ? SDL_GameControllerName(gPad) : "?",
+             PorteMotion::temSensor ? "tem sensor de movimento" : "sem sensor");
+    if (PorteMotion::temSensor && gCfg.gyro == 0) Toast(T("Controle com giroscópio: mexer o controle = mexer o 3DS", "Controller with a gyro: moving it = moving the 3DS"), 4000);
+}
+
+// every loop: the motion the game reads. Sensor: the controller's gyro / accelerometer turned into 3DS axes (the same
+// conversion as Azahar's own SDL input). Right stick: the stick tilts the 3DS up to 45 degrees (like Azahar's mouse
+// motion emulation). Nothing: lying still (gravity straight down, no rotation)
+static void MotionUpdate()
+{
+    Common::Vec3<float> a { 0.f, -1.f, 0.f }, g { 0.f, 0.f, 0.f };
+    static Common::Quaternion<float> oldQ { { 0.f, 0.f, 0.f }, 1.f };
+    static Uint64 oldT = 0;
+    const Uint64 now = SDL_GetTicks64();
+    const float dt = oldT ? std::clamp((now - oldT) / 1000.f, 0.001f, 0.1f) : 0.016f;
+    oldT = now;
+    const bool menu = gMenu.open;
+    if (gCfg.gyro == 0 && gPad && PorteMotion::temSensor && !menu)
+    {
+        float ac[3], gy[3];
+        if (SDL_GameControllerGetSensorData(gPad, SDL_SENSOR_ACCEL, ac, 3) == 0 && SDL_GameControllerGetSensorData(gPad, SDL_SENSOR_GYRO, gy, 3) == 0)
+        {
+            const float rad = 180.f / Common::PI;
+            a = { ac[0] / SDL_STANDARD_GRAVITY, -ac[1] / SDL_STANDARD_GRAVITY, ac[2] / SDL_STANDARD_GRAVITY };
+            g = { -gy[0] * rad, gy[1] * rad, -gy[2] * rad };
+        }
+    }
+    else if (gCfg.gyro == 1 && gPad && !menu)
+    {
+        float x = SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.f, y = SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.f;
+        float len = std::sqrt(x * x + y * y);
+        Common::Quaternion<float> q { { 0.f, 0.f, 0.f }, 1.f };
+        if (len > 0.15f)
+        {
+            x /= len;
+            y /= len;
+            const float ang = std::min((len - 0.15f) / 0.85f, 1.f) * Common::PI / 4.f;   // up to 45 degrees
+            q = Common::MakeQuaternion(Common::MakeVec(-y, 0.f, x), ang);
+        }
+        const auto inv = q.Inverse();
+        auto rate = ((q - oldQ) * inv).xyz * 2.f;
+        rate *= 1.f / dt / Common::PI * 180.f;
+        a = Common::QuaternionRotate(inv, Common::MakeVec(0.f, -1.f, 0.f));
+        g = Common::QuaternionRotate(inv, rate);
+        oldQ = q;
+    }
+    std::lock_guard<std::mutex> l(PorteMotion::m);
+    PorteMotion::accel = a;
+    PorteMotion::gyro = g;
+}
 static void StopPhoto();
 // Modo foto with a controller: left stick moves, right stick looks, LT / RT down / up, LB / RB zoom, Y interface, B leaves
 // (the screenshot is the controller button mapped to it? no: F12 / the keyboard shortcut)
@@ -3765,6 +3939,8 @@ static Porte::FrameMeta OnSwap()
 {
     Porte::FrameMeta m;
     PadIconsUpdate();   // (22/11) the game's button icons in the controller's style
+    if (gNovaAvisar.exchange(false))   // (03/12) a newer version was found
+        Toast(T("Nova versão ", "New version ") + NovaVersao() + T(" disponível: Esc > Sistema > Atualizar", " available: Esc > System > Update"), 9000);
     const bool gameNew = Core::PerfStats::game_frames_updated;
     const bool extra60 = InterpRec::TakeExtraFlag();   // quadro do meio da interpolação (60): também é imagem nova
     m.changed = gameNew || extra60;
@@ -3951,8 +4127,24 @@ static LONG WINAPI CrashLog(EXCEPTION_POINTERS* e)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 namespace PorteLog { void ReplayHook(float t, double ms, int mixed, int jumped) { Replay(t, ms, mixed, jumped); } }
+// (03/12) <dados>\sessao.txt for the launcher's crash report: "aberta" while the game runs, "fechada" after a normal
+// exit, "queda" (with the code) when it crashes. Left at "aberta" (killed, power cut) also counts as not closed well
+static int gEmuParou = 0;   // (03/12) "A emulação parou": its status code
+static void Sessao(const char* estado, unsigned long codigo = 0)
+{
+    if (FILE* f = _wfopen(Widen(gDataDir + "sessao.txt").c_str(), L"w"))
+    {
+        char quando[32];
+        const time_t t = time(nullptr);
+        strftime(quando, sizeof(quando), "%Y-%m-%d %H:%M:%S", localtime(&t));
+        fprintf(f, "estado=%s\ncodigo=%08lX\nquando=%s\njogo=%s\nversao=%s\n", estado, codigo, quando, kGameName, kVersion);
+        fclose(f);
+    }
+}
+
 static LONG WINAPI CrashFinal(EXCEPTION_POINTERS* e)
 {
+    if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TESTE_SESSAO")) Sessao("queda", e->ExceptionRecord->ExceptionCode);
     CrashLog(e);
     PorteLog::Line("QUEDA: o jogo vai fechar (código %08lX)", e->ExceptionRecord->ExceptionCode);
     PorteLog::CrashDump(e);
@@ -3994,6 +4186,8 @@ int main(int argc, char** argv)
             return 4;
         }
     }
+    if (!hidden || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");   // (03/12) the launcher's crash report
+    if (!hidden || getenv("PORTE_TESTE_ATUALIZA")) ChecaAtualizacaoJogo();   // (03/12) a newer version? (background)
     if (getenv("PORTE_SCALE")) Settings::values.resolution_factor.SetValue(atoi(getenv("PORTE_SCALE")));
     // (testing aid, 22/11) PORTE_API=software|opengl: another renderer, to compare the picture (e.g. the gray skin)
     if (const char* api = getenv("PORTE_API"))
@@ -4069,6 +4263,7 @@ int main(int argc, char** argv)
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) { Error(std::string("SDL: ") + SDL_GetError()); return 1; }
     for (const auto& m : Service::service_module_map) Settings::values.lle_modules.emplace(m.name, false);
     InputCommon::Init();   // after SDL_Init: it then leaves the event loop to us
+    Input::RegisterFactory<Input::MotionDevice>("porte_motion", std::make_shared<PorteMotion::Factory>());   // (03/12) Controles > Giroscópio
     ApplyKeys();
     ApplyBgColor();
 
@@ -4076,6 +4271,7 @@ int main(int argc, char** argv)
     if (!gWindow.Create(gCfg.winW, gCfg.winH, hidden))
     {
         Error(T("Não consegui criar a janela: ", "Could not create the window: ") + SDL_GetError());
+        if (!hidden) Sessao("fechada");   // (an error already explained on screen, not a crash)
         return 1;
     }
     gHiddenRun = hidden;
@@ -4083,6 +4279,7 @@ int main(int argc, char** argv)
     if (!CreateWindow2())
     {
         Error(T("Não consegui criar a janela: ", "Could not create the window: ") + SDL_GetError());
+        if (!hidden) Sessao("fechada");
         return 1;
     }
     SyncDual();
@@ -4133,6 +4330,7 @@ int main(int argc, char** argv)
         else
             Error(T("Não consegui carregar a ROM (erro ", "Could not load the ROM (error ") + std::to_string((int)result) + ").");
         DeleteFileW(Widen(RomPathFile()).c_str());   // ask again next time
+        if (!hidden) Sessao("fechada");
         return 3;
     }
     system.GetAppLoader().ReadProgramId(gProgramId);
@@ -4190,11 +4388,13 @@ int main(int argc, char** argv)
                     if (SDL_IsGameController(i) && (gPad = SDL_GameControllerOpen(i)) != nullptr)
                     {
                         gPadType = (int)SDL_GameControllerGetType(gPad);
+                        PadSensores();
                         LOG_INFO(Frontend, "porte: controle aberto pela busca: {} (tipo {})", SDL_GameControllerName(gPad) ? SDL_GameControllerName(gPad) : "?", gPadType.load());
                         break;
                     }
             }
         }
+        MotionUpdate();   // (03/12) the 3DS motion sensor
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
@@ -4311,7 +4511,7 @@ int main(int argc, char** argv)
                 if (!gPad)
                 {
                     gPad = SDL_GameControllerOpen(e.cdevice.which);
-                    if (gPad) gPadType = (int)SDL_GameControllerGetType(gPad);
+                    if (gPad) { gPadType = (int)SDL_GameControllerGetType(gPad); PadSensores(); }
                 }
                 break;
             case SDL_CONTROLLERDEVICEREMOVED:
@@ -4319,6 +4519,7 @@ int main(int argc, char** argv)
                 {
                     SDL_GameControllerClose(gPad);
                     gPad = nullptr;
+                    PorteMotion::temSensor = false;
                     gPadType = (int)SDL_CONTROLLER_TYPE_UNKNOWN;
                     for (int b = 0; b < B_Count; b++) PadSet(b, false);
                 }
@@ -4869,6 +5070,7 @@ int main(int argc, char** argv)
             else if (status != Core::System::ResultStatus::Success)
             {
                 Error(T("A emulação parou (erro ", "Emulation stopped (error ") + std::to_string((int)status) + "): " + system.GetStatusDetails());
+                gEmuParou = (int)status;   // (03/12) the session ends as "erro": the launcher offers the report
                 break;
             }
         }
@@ -5031,5 +5233,15 @@ int main(int argc, char** argv)
     // stop the core's log thread now; left to the exit-time destructors it throws
     // (the thread is already gone by then) and the program ends with an error
     Common::Log::Stop();
+    if (!gHiddenRun || getenv("PORTE_TESTE_SESSAO")) Sessao(gEmuParou ? "erro" : "fechada", (unsigned long)gEmuParou);   // (03/12) a normal exit
+    if (gAbrirLauncher)   // (03/12) Sistema > Atualizar: the launcher (next to this exe) shows the update button
+    {
+        wchar_t exe[MAX_PATH * 2] = L"";
+        GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
+        std::wstring dir = exe;
+        dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);
+        if (!gHiddenRun) ShellExecuteW(nullptr, L"open", (dir + L"Pokemon Alola PC.exe").c_str(), nullptr, dir.c_str(), SW_SHOWNORMAL);
+        fprintf(stderr, "atualização: abrindo o launcher\n");
+    }
     return 0;
 }
