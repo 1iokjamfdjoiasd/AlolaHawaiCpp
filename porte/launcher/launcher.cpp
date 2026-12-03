@@ -59,12 +59,13 @@ const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return gEN ? en : pt; }
 const wchar_t* kBtPt[BT_N] = { L"Jogar", L"Abrir ROM…", L"Instalar jogo…", L"Pasta do jogo" };
 const wchar_t* kBtEn[BT_N] = { L"Play", L"Open ROM…", L"Install game…", L"Game folder" };
 
-// (02/12) anonymous count, ONLY with consent: when a game is started (at most once a day) the launcher downloads a tiny
-// file of the project's "contador" release on GitHub, one per version and game (v0.1.3.1-ultramoon.txt); GitHub counts
-// the downloads. Nothing is sent: no number, no name, no hardware, nothing from the ROM or the saves. Asked once in the
-// launcher; changed any time (top right). A new version needs its files added to that release.
+// (02/12) anonymous count, ONLY with consent: when a game is started (at most once a day) the launcher fills, in the
+// background, the project's Google Form with two answers - the version and which game. Nothing else: no ID, no name,
+// no hardware, nothing from the ROM or the saves. Asked once in the launcher; changed any time (top right).
 const wchar_t* kVersao = L"0.1.3.1";
-const wchar_t* kContador = L"https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases/download/contador/";
+const wchar_t* kFormUrl = L"https://docs.google.com/forms/d/e/1FAIpQLScbcFpuaVoFVPO8xEZPCNEhJaxjqgdH2bAhaduGyH1B4rqAjQ/formResponse";
+const char* kCampoVersao = "entry.1530753237";
+const char* kCampoJogo = "entry.1605608381";
 int gTele = -1;                  // -1 not asked yet, 0 no, 1 yes
 std::string gTeleDia;            // the day of the last count
 bool gPergunta = false;          // the question is on the screen
@@ -151,7 +152,7 @@ void TeleSalvar()
     if (p.empty()) return;
     std::ofstream f(p.c_str());
     if (!f) return;
-    f << "# contagem anonima do launcher: consentimento=1 conta (versao e jogo, 1 vez por dia), 0 nao conta.\n";
+    f << "# dados anonimos do launcher: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n";
     f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
     if (!gTeleDia.empty()) f << "dia=" << gTeleDia << "\n";
 }
@@ -165,10 +166,21 @@ std::string TeleHoje()
     return b;
 }
 
-struct TeleEnvio { std::wstring url; };
+std::string UrlEnc(const std::string& s)
+{
+    std::string o;
+    for (unsigned char c : s)
+    {
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c;
+        else { char b[4]; snprintf(b, sizeof(b), "%%%02X", c); o += b; }
+    }
+    return o;
+}
 
-// one GET of the tiny file (GitHub answers with a redirect to its storage: WinHTTP follows it), short timeouts; it runs
-// after the game was started (the launcher waits at most 5 s for it on closing)
+struct TeleEnvio { std::wstring url; std::string corpo; };
+
+// one POST of the two answers, short timeouts; it runs after the game was started (the launcher waits at most 5 s for
+// it on closing)
 DWORD WINAPI TeleThread(void* arg)
 {
     TeleEnvio* e = (TeleEnvio*)arg;
@@ -183,10 +195,11 @@ DWORD WINAPI TeleThread(void* arg)
             WinHttpSetTimeouts(s, 3000, 3000, 3000, 3000);
             if (HINTERNET c = WinHttpConnect(s, host, u.nPort, 0))
             {
-                if (HINTERNET r = WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                if (HINTERNET r = WinHttpOpenRequest(c, L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                                      u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0))
                 {
-                    if (WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                    const wchar_t* h = L"Content-Type: application/x-www-form-urlencoded\r\n";
+                    if (WinHttpSendRequest(r, h, (DWORD)-1, (void*)e->corpo.data(), (DWORD)e->corpo.size(), (DWORD)e->corpo.size(), 0) &&
                         WinHttpReceiveResponse(r, nullptr))
                     {
                         DWORD n = sizeof(status);
@@ -199,7 +212,7 @@ DWORD WINAPI TeleThread(void* arg)
             WinHttpCloseHandle(s);
         }
     if (const char* lg = getenv("LAUNCHER_TELE_LOG"))   // test aid: what happened
-        if (FILE* f = fopen(lg, "a")) { fprintf(f, "status %lu url %s\n", (unsigned long)status, Utf8(e->url).c_str()); fclose(f); }
+        if (FILE* f = fopen(lg, "a")) { fprintf(f, "status %lu corpo %s\n", (unsigned long)status, e->corpo.c_str()); fclose(f); }
     delete e;
     return 0;
 }
@@ -207,19 +220,16 @@ DWORD WINAPI TeleThread(void* arg)
 // a game is being started: with consent, at most once a day, the count of this version and game, in the background
 void TeleTalvez(const Card& c)
 {
-    std::wstring base = kContador;
-    if (const char* t = getenv("LAUNCHER_TELE_URL")) base = Wide(t);   // test aid (another place for the files)
-    if (gTele != 1 || base.empty()) return;
+    std::wstring url = kFormUrl;
+    if (const char* t = getenv("LAUNCHER_TELE_URL")) url = Wide(t);   // test aid (another place to send to)
+    if (gTele != 1 || url.empty()) return;
     const std::string hoje = TeleHoje();
     if (gTeleDia == hoje && !getenv("LAUNCHER_TELE_URL")) return;
     gTeleDia = hoje;
     TeleSalvar();
-    // the file: v<version>-<game>.txt (sun, moon, ultrasun, ultramoon)
-    std::wstring jogo = c.nome;
+    std::wstring jogo = c.nome;   // "Ultra Moon"
     if (jogo.rfind(L"Pokémon ", 0) == 0) jogo = jogo.substr(8);
-    jogo.erase(std::remove(jogo.begin(), jogo.end(), L' '), jogo.end());
-    for (auto& ch : jogo) ch = (wchar_t)towlower(ch);
-    TeleEnvio* e = new TeleEnvio { base + L"v" + kVersao + L"-" + jogo + L".txt" };
+    TeleEnvio* e = new TeleEnvio { url, std::string(kCampoVersao) + "=" + UrlEnc(Utf8(kVersao)) + "&" + kCampoJogo + "=" + UrlEnc(Utf8(jogo)) };
     gTeleThread = CreateThread(nullptr, 0, TeleThread, e, 0, nullptr);
     if (!gTeleThread) delete e;
 }
@@ -483,10 +493,10 @@ void Pintar(HWND w, HDC dc0)
                     L"Would you like to send anonymous data? It helps find out whether everything is working as planned. "
                     L"This only happens with your consent."),
               { ix, py + S(62), ix + iw, py + S(136) }, fTexto, kTexto, DT_LEFT | DT_TOP | DT_WORDBREAK);
-        Texto(dc, T(L"Ao abrir um jogo, no máximo uma vez por dia, conta +1 para a versão e o jogo (no contador de downloads do "
-                    L"GitHub do projeto). Nada pessoal é enviado. Dá para mudar depois no canto de cima.",
-                    L"When a game starts, at most once a day, it adds 1 to that version and game (on the download counter of the "
-                    L"project's GitHub). Nothing personal is sent. You can change it later at the top right."),
+        Texto(dc, T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão e qual dos quatro jogos. "
+                    L"Nada pessoal. Dá para mudar depois no canto de cima.",
+                    L"Sent when a game starts, at most once a day: only the version and which of the four games. "
+                    L"Nothing personal. You can change it later at the top right."),
               { ix, py + S(140), ix + iw, py + S(196) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
         const int bw = S(150), bh = S(44), by = py + ph - S(24) - bh;
         gTeleSim = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
