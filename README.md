@@ -68,6 +68,10 @@ More is planned as the port becomes fully native.
 
 Requirements: a GPU with Vulkan support and an up-to-date driver; a CPU with SSE4.2.
 
+### Anonymous data (optional)
+
+The launcher asks once whether you want to send anonymous data, and nothing is sent unless you answer **Yes**. With Yes, starting a game sends only the port's version and which of the four games, at most once a day. No ID, name, hardware details, ROM or save data are ever sent. You can change your answer at the top right of the launcher.
+
 ## Building from source
 
 Toolchain: MSYS2 UCRT64 (GCC, CMake, Ninja), Python 3 with `capstone` and `pyinstaller`.

@@ -13,10 +13,12 @@
 #include <windowsx.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <winhttp.h>
 
 #include <algorithm>
 #include <fstream>
 #include <map>
+#include <cwctype>
 #include <string>
 
 #include "../jogos.h"
@@ -56,6 +58,19 @@ bool gEN = true;
 const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return gEN ? en : pt; }
 const wchar_t* kBtPt[BT_N] = { L"Jogar", L"Abrir ROM…", L"Instalar jogo…", L"Pasta do jogo" };
 const wchar_t* kBtEn[BT_N] = { L"Play", L"Open ROM…", L"Install game…", L"Game folder" };
+
+// (02/12) anonymous count, ONLY with consent: when a game is started (at most once a day) the launcher fills, in the
+// background, the project's Google Form with two answers - the version and which game. Nothing else: no ID, no name,
+// no hardware, nothing from the ROM or the saves. Asked once in the launcher; changed any time (top right).
+const wchar_t* kVersao = L"0.1.3.1";
+const wchar_t* kFormUrl = L"https://docs.google.com/forms/d/e/1FAIpQLScbcFpuaVoFVPO8xEZPCNEhJaxjqgdH2bAhaduGyH1B4rqAjQ/formResponse";
+const char* kCampoVersao = "entry.1530753237";
+const char* kCampoJogo = "entry.1605608381";
+int gTele = -1;                  // -1 not asked yet, 0 no, 1 yes
+std::string gTeleDia;            // the day of the last count
+bool gPergunta = false;          // the question is on the screen
+RECT gTeleSim {}, gTeleNao {}, gTeleLink {};
+HANDLE gTeleThread = nullptr;
 
 const COLORREF kFundo = RGB(20, 15, 38), kCartao = RGB(34, 27, 60), kCartaoSel = RGB(46, 37, 82),
                kTexto = RGB(242, 238, 252), kFraco = RGB(170, 160, 205), kBotao = RGB(52, 43, 90);
@@ -108,6 +123,117 @@ void Salvar()
         if (!c.rom.empty()) f << "rom" << Utf8(c.jogo->sufixo[0] ? c.jogo->sufixo : L"_ultramoon") << "=" << Utf8(c.rom) << "\n";
 }
 
+// ---------------------------------------------------------------- anonymous data (02/12)
+std::wstring TelePath()
+{
+    wchar_t ad[MAX_PATH * 2] = L"";
+    if (!GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2)) return {};
+    const std::wstring dir = std::wstring(ad) + L"\\Pokemon Ultra Moon";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\telemetria.txt";
+}
+
+void TeleCarregar()
+{
+    const std::wstring p = TelePath();
+    if (p.empty()) return;
+    std::ifstream f(p.c_str());
+    for (std::string l; std::getline(f, l);)
+    {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.rfind("consentimento=", 0) == 0) gTele = l.substr(14) == "1" ? 1 : 0;
+        else if (l.rfind("dia=", 0) == 0) gTeleDia = l.substr(4);
+    }
+}
+
+void TeleSalvar()
+{
+    const std::wstring p = TelePath();
+    if (p.empty()) return;
+    std::ofstream f(p.c_str());
+    if (!f) return;
+    f << "# dados anonimos do launcher: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n";
+    f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
+    if (!gTeleDia.empty()) f << "dia=" << gTeleDia << "\n";
+}
+
+std::string TeleHoje()
+{
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char b[16];
+    snprintf(b, sizeof(b), "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
+    return b;
+}
+
+std::string UrlEnc(const std::string& s)
+{
+    std::string o;
+    for (unsigned char c : s)
+    {
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c;
+        else { char b[4]; snprintf(b, sizeof(b), "%%%02X", c); o += b; }
+    }
+    return o;
+}
+
+struct TeleEnvio { std::wstring url; std::string corpo; };
+
+// one POST of the two answers, short timeouts; it runs after the game was started (the launcher waits at most 5 s for
+// it on closing)
+DWORD WINAPI TeleThread(void* arg)
+{
+    TeleEnvio* e = (TeleEnvio*)arg;
+    DWORD status = 0;
+    URL_COMPONENTS u { sizeof(u) };
+    wchar_t host[256] = L"", path[2048] = L"";
+    u.lpszHostName = host; u.dwHostNameLength = 256;
+    u.lpszUrlPath = path; u.dwUrlPathLength = 2048;
+    if (WinHttpCrackUrl(e->url.c_str(), 0, 0, &u))
+        if (HINTERNET s = WinHttpOpen(L"AlolaHawaiCpp-launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0))
+        {
+            WinHttpSetTimeouts(s, 3000, 3000, 3000, 3000);
+            if (HINTERNET c = WinHttpConnect(s, host, u.nPort, 0))
+            {
+                if (HINTERNET r = WinHttpOpenRequest(c, L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                     u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0))
+                {
+                    const wchar_t* h = L"Content-Type: application/x-www-form-urlencoded\r\n";
+                    if (WinHttpSendRequest(r, h, (DWORD)-1, (void*)e->corpo.data(), (DWORD)e->corpo.size(), (DWORD)e->corpo.size(), 0) &&
+                        WinHttpReceiveResponse(r, nullptr))
+                    {
+                        DWORD n = sizeof(status);
+                        WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &n, WINHTTP_NO_HEADER_INDEX);
+                    }
+                    WinHttpCloseHandle(r);
+                }
+                WinHttpCloseHandle(c);
+            }
+            WinHttpCloseHandle(s);
+        }
+    if (const char* lg = getenv("LAUNCHER_TELE_LOG"))   // test aid: what happened
+        if (FILE* f = fopen(lg, "a")) { fprintf(f, "status %lu corpo %s\n", (unsigned long)status, e->corpo.c_str()); fclose(f); }
+    delete e;
+    return 0;
+}
+
+// a game is being started: with consent, at most once a day, the count of this version and game, in the background
+void TeleTalvez(const Card& c)
+{
+    std::wstring url = kFormUrl;
+    if (const char* t = getenv("LAUNCHER_TELE_URL")) url = Wide(t);   // test aid (another place to send to)
+    if (gTele != 1 || url.empty()) return;
+    const std::string hoje = TeleHoje();
+    if (gTeleDia == hoje && !getenv("LAUNCHER_TELE_URL")) return;
+    gTeleDia = hoje;
+    TeleSalvar();
+    std::wstring jogo = c.nome;   // "Ultra Moon"
+    if (jogo.rfind(L"Pokémon ", 0) == 0) jogo = jogo.substr(8);
+    TeleEnvio* e = new TeleEnvio { url, std::string(kCampoVersao) + "=" + UrlEnc(Utf8(kVersao)) + "&" + kCampoJogo + "=" + UrlEnc(Utf8(jogo)) };
+    gTeleThread = CreateThread(nullptr, 0, TeleThread, e, 0, nullptr);
+    if (!gTeleThread) delete e;
+}
+
 void Atualizar()
 {
     for (Card& c : gCards)
@@ -146,6 +272,7 @@ bool Abrir(HWND w, const std::wstring& arquivo)
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     Salvar();
+    TeleTalvez(gCards[gSel]);   // (02/12) only with consent; in the background
     DestroyWindow(w);
     return true;
 }
@@ -344,6 +471,45 @@ void Pintar(HWND w, HDC dc0)
     Texto(dc, dica, { S(28), cr.bottom - S(40), cr.right - S(28), cr.bottom - S(14) }, fPeq, gStatus.empty() ? kFraco : kTexto,
           DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
 
+    // (02/12) anonymous data: the current choice, top right (a click asks again)
+    gTeleLink = { cr.right - S(300), S(30), cr.right - S(28), S(52) };
+    if (gTele >= 0 && !gPergunta)
+        Texto(dc, gTele == 1 ? T(L"Dados anônimos: sim", L"Anonymous data: yes") : T(L"Dados anônimos: não", L"Anonymous data: no"),
+              gTeleLink, fPeq, gHover == 30 ? kTexto : kFraco, DT_RIGHT | DT_TOP | DT_SINGLELINE);
+
+    // (02/12) the question, over everything, until it is answered
+    if (gPergunta)
+    {
+        HBRUSH vel = CreateSolidBrush(Mistura(kFundo, RGB(0, 0, 0), 0.35f));
+        FillRect(dc, &cr, vel);
+        DeleteObject(vel);
+        const int pw = std::min<int>(S(600), cr.right - S(56)), ph = S(270);
+        const int px = (cr.right - pw) / 2, py = (cr.bottom - ph) / 2;
+        Caixa(dc, { px, py, px + pw, py + ph }, S(20), kCartaoSel, sel.cor, S(2));
+        const int ix = px + S(28), iw = pw - S(56);
+        Texto(dc, T(L"Dados anônimos", L"Anonymous data"), { ix, py + S(22), ix + iw, py + S(54) }, fNome, kTexto);
+        Texto(dc, T(L"Gostaria de mandar dados anônimos? Isso ajuda a descobrir se tudo está funcionando conforme planejado. "
+                    L"Isso ocorre apenas com seu consentimento.",
+                    L"Would you like to send anonymous data? It helps find out whether everything is working as planned. "
+                    L"This only happens with your consent."),
+              { ix, py + S(62), ix + iw, py + S(136) }, fTexto, kTexto, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        Texto(dc, T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão e qual dos quatro jogos. "
+                    L"Nada pessoal. Dá para mudar depois no canto de cima.",
+                    L"Sent when a game starts, at most once a day: only the version and which of the four games. "
+                    L"Nothing personal. You can change it later at the top right."),
+              { ix, py + S(140), ix + iw, py + S(196) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        const int bw = S(150), bh = S(44), by = py + ph - S(24) - bh;
+        gTeleSim = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
+        gTeleNao = { gTeleSim.left - S(12) - bw, by, gTeleSim.left - S(12), by + bh };
+        COLORREF fs = sel.cor, fn = kBotao;
+        if (gHover == 20) fs = Mistura(fs, RGB(255, 255, 255), 0.15f);
+        if (gHover == 21) fn = Mistura(fn, RGB(255, 255, 255), 0.15f);
+        Caixa(dc, gTeleSim, S(14), fs);
+        Caixa(dc, gTeleNao, S(14), fn);
+        Texto(dc, T(L"Sim", L"Yes"), gTeleSim, fBotao, RGB(18, 12, 30), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        Texto(dc, T(L"Não", L"No"), gTeleNao, fBotao, kTexto, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+
     BitBlt(dc0, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, ob);
     DeleteObject(bmp);
@@ -353,6 +519,13 @@ void Pintar(HWND w, HDC dc0)
 int Acerto(int x, int y)
 {
     const POINT p { x, y };
+    if (gPergunta)   // (02/12) only the question's buttons while it is open
+    {
+        if (PtInRect(&gTeleSim, p)) return 20;
+        if (PtInRect(&gTeleNao, p)) return 21;
+        return -1;
+    }
+    if (gTele >= 0 && PtInRect(&gTeleLink, p)) return 30;
     for (int i = 0; i < 4; i++) if (PtInRect(&gCards[i].r, p)) return i;
     for (int b = 0; b < BT_N; b++) if (PtInRect(&gBt[b], p)) return 10 + b;
     return -1;
@@ -420,16 +593,28 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     {
         const int h = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         if (h >= 0 && h < 4) { gSel = h; gStatus.clear(); InvalidateRect(w, nullptr, FALSE); }
-        else if (h >= 10) Acao(w, h - 10);
+        else if (h == 20 || h == 21)   // (02/12) the answer
+        {
+            gTele = h == 20 ? 1 : 0;
+            gPergunta = false;
+            gHover = -1;
+            TeleSalvar();
+            Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar no canto de cima).", L"Thank you! Anonymous data on (you can change it at the top right).")
+                                 : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
+        }
+        else if (h == 30) { gPergunta = true; gHover = -1; InvalidateRect(w, nullptr, FALSE); }
+        else if (h >= 10 && h < 20) Acao(w, h - 10);
         return 0;
     }
     case WM_LBUTTONDBLCLK:
     {
+        if (gPergunta) return 0;
         const int h = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         if (h >= 0 && h < 4) { gSel = h; Jogar(w); }
         return 0;
     }
     case WM_KEYDOWN:
+        if (gPergunta) return 0;   // (02/12) answered with the buttons only
         switch (wp)
         {
         case VK_LEFT: case VK_RIGHT: gSel ^= 1; break;
@@ -508,6 +693,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     }
     Carregar();
     Atualizar();
+    TeleCarregar();
+    gPergunta = gTele < 0 || getenv("LAUNCHER_PERGUNTA") != nullptr;   // (02/12) asked once (test aid: always)
+    if (getenv("LAUNCHER_TELE_TESTE"))   // test aid: only the sending (with the saved choice), then quit
+    {
+        TeleTalvez(gCards[3]);   // (Ultra Moon)
+        if (gTeleThread) { WaitForSingleObject(gTeleThread, 5000); CloseHandle(gTeleThread); }
+        return 0;
+    }
 
     WNDCLASSEXW wc { sizeof(wc) };
     wc.style = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
@@ -580,5 +773,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    if (gTeleThread) { WaitForSingleObject(gTeleThread, 5000); CloseHandle(gTeleThread); }   // (02/12) the game is already open
     return 0;
 }
