@@ -68,6 +68,16 @@ More is planned as the port becomes fully native.
 
 Requirements: a GPU with Vulkan support and an up-to-date driver; a CPU with SSE4.2.
 
+### Anonymous play counter (optional)
+
+The first time the launcher opens, it asks whether you want to send anonymous data. Nothing happens unless you answer **Yes**. You can change your answer any time with the "Anonymous data" text at the top right of the launcher.
+
+With **Yes**, starting a game downloads one 1-byte file from this project's [`contador`](../../releases/tag/contador) release, at most once a day, for example `v0.1.3.1-ultramoon.txt`. GitHub's own download counter then shows how many days each version and game was played. That is the whole mechanism:
+
+- nothing is sent: no name, no ID, no hardware details, and nothing from your ROM or saves;
+- no server or third-party service is involved, only an ordinary file download from GitHub;
+- the choice is stored in `%APPDATA%\Pokemon Ultra Moon\telemetria.txt`.
+
 ## Building from source
 
 Toolchain: MSYS2 UCRT64 (GCC, CMake, Ninja), Python 3 with `capstone` and `pyinstaller`.
