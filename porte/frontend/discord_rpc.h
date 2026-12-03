@@ -15,7 +15,7 @@
 namespace DiscordRpc
 {
 // o ID embutido no exe (público, como nos emuladores); vazio até o aplicativo ser criado - o config.ini tem prioridade
-inline const char* kDiscordIdPadrao = "";
+inline const char* kDiscordIdPadrao = "1578149888468844715";   // (03/12) the project's Discord app
 
 enum class Status { Off, NoId, NoDiscord, Connecting, Connected, BadId };
 inline std::atomic<Status> status{Status::Off};

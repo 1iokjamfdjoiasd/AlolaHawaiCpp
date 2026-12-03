@@ -14,14 +14,18 @@
 #include <commdlg.h>
 #include <shellapi.h>
 #include <winhttp.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <fstream>
 #include <map>
 #include <cwctype>
+#include <vector>
 #include <string>
 
 #include "../jogos.h"
+#include "../versao.h"     // (03/12) the port's version
+#include "../atualiza.h"   // (03/12) a newer release on GitHub?
 
 namespace
 {
@@ -62,7 +66,7 @@ const wchar_t* kBtEn[BT_N] = { L"Play", L"Open ROM…", L"Install game…", L"Ga
 // (02/12) anonymous count, ONLY with consent: when a game is started (at most once a day) the launcher fills, in the
 // background, the project's Google Form with two answers - the version and which game. Nothing else: no ID, no name,
 // no hardware, nothing from the ROM or the saves. Asked once in the launcher; changed any time (top right).
-const wchar_t* kVersao = L"0.1.3.1";
+const wchar_t* kVersao = L"" PORTE_VERSAO;   // (03/12) versao.h: one number for the launcher and the game
 const wchar_t* kFormUrl = L"https://docs.google.com/forms/d/e/1FAIpQLScbcFpuaVoFVPO8xEZPCNEhJaxjqgdH2bAhaduGyH1B4rqAjQ/formResponse";
 const char* kCampoVersao = "entry.1530753237";
 const char* kCampoJogo = "entry.1605608381";
@@ -246,10 +250,393 @@ void Atualizar()
     }
 }
 
+void TesteSaida(const std::wstring& s);
 void Status(HWND w, const std::wstring& s)
 {
     gStatus = s;
+    TesteSaida(L"[status] " + s);   // (03/12 test aid)
     InvalidateRect(w, nullptr, FALSE);
+}
+
+// ---------------------------------------------------------------- v0.2 (03/12): update, saves, crash report, check
+enum { WM_ATUALIZACAO = WM_APP + 1, WM_BAIXANDO, WM_BAIXOU };
+std::wstring gNovaVersao, gNovaUrl, gZipTemp;   // a newer release and its update zip (empty: none)
+RECT gUpd {};                                     // the "new version" button (footer)
+bool gBaixando = false;
+int gPainel = 0;                                  // 1 restore a save backup, 2 crash report
+bool gQuedaPendente = false;                      // the last session did not end well (shown after the data question)
+RECT gLinkRest {}, gLinkVerif {}, gItens[8] {}, gFechar {}, gPSim {}, gPNao {};
+std::vector<std::wstring> gBackups;               // the files listed in the restore panel
+std::string gSessaoEstado, gSessaoQuando;
+
+std::wstring AppData()
+{
+    wchar_t ad[MAX_PATH * 2] = L"";
+    GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2);
+    return std::wstring(ad) + L"\\Pokemon Ultra Moon\\";
+}
+// the game holds this mutex while it runs (main.cpp): nothing of its files is touched then
+bool JogoAberto()
+{
+    if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\PokemonAlolaPC_jogo")) { CloseHandle(m); return true; }
+    return false;
+}
+std::wstring SemBarra(std::wstring d) { while (!d.empty() && (d.back() == L'\\' || d.back() == L'/')) d.pop_back(); return d; }
+// (03/12) test aid: LAUNCHER_TESTE_SAIDA=<file> gets every message and status; LAUNCHER_SIM answers Yes by itself
+void TesteSaida(const std::wstring& s)
+{
+    if (const char* p = getenv("LAUNCHER_TESTE_SAIDA"))
+        if (FILE* f = _wfopen(Wide(p).c_str(), L"ab")) { const std::string u = Utf8(s) + "\n"; fwrite(u.data(), 1, u.size(), f); fclose(f); }
+}
+int Mensagem(HWND w, const std::wstring& txt, const wchar_t* titulo, UINT tipo)
+{
+    if (getenv("LAUNCHER_SIM")) { TesteSaida(std::wstring(L"[") + titulo + L"] " + txt); return IDYES; }
+    return MessageBoxW(w, txt.c_str(), titulo, tipo);
+}
+
+// one GET (WinHTTP follows GitHub's redirects) into a string or a file; progress 0..100 posted to a window
+bool HttpGet(const std::wstring& url, std::string* out, const std::wstring& file, HWND prog)
+{
+    URL_COMPONENTS u { sizeof(u) };
+    wchar_t host[256] = L"", path[4096] = L"";
+    u.lpszHostName = host; u.dwHostNameLength = 256;
+    u.lpszUrlPath = path; u.dwUrlPathLength = 4096;
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u)) return false;
+    HINTERNET s = WinHttpOpen(L"AlolaHawaiCpp-launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!s) return false;
+    WinHttpSetTimeouts(s, 5000, 5000, 10000, 30000);
+    bool ok = false;
+    HINTERNET c = WinHttpConnect(s, host, u.nPort, 0);
+    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                         u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
+    const wchar_t* h = out ? L"Accept: application/vnd.github+json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
+    if (r && WinHttpSendRequest(r, h, out ? (DWORD)-1 : 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr))
+    {
+        DWORD st = 0, n = sizeof(st);
+        WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &st, &n, WINHTTP_NO_HEADER_INDEX);
+        wchar_t lb[32] = L"";
+        DWORD ln = sizeof(lb);
+        unsigned long long total = 0;
+        if (WinHttpQueryHeaders(r, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, lb, &ln, WINHTTP_NO_HEADER_INDEX)) total = _wcstoui64(lb, nullptr, 10);
+        FILE* f = (st == 200 && !out) ? _wfopen(file.c_str(), L"wb") : nullptr;
+        if (st == 200 && (out || f))
+        {
+            ok = true;
+            unsigned long long got = 0;
+            int last = -1;
+            std::vector<char> buf(65536);
+            for (;;)
+            {
+                DWORD rd = 0;
+                if (!WinHttpReadData(r, buf.data(), (DWORD)buf.size(), &rd)) { ok = false; break; }
+                if (rd == 0) break;
+                if (f) { if (fwrite(buf.data(), 1, rd, f) != rd) { ok = false; break; } }
+                else out->append(buf.data(), rd);
+                got += rd;
+                if (prog && total) { const int pc = (int)(got * 100 / total); if (pc != last) { last = pc; PostMessageW(prog, WM_BAIXANDO, pc, 0); } }
+            }
+            if (total && got != total) ok = false;
+        }
+        if (f) fclose(f);
+    }
+    if (r) WinHttpCloseHandle(r);
+    if (c) WinHttpCloseHandle(c);
+    WinHttpCloseHandle(s);
+    return ok;
+}
+
+// the project's releases on GitHub (atualiza.h): the newest one above this version that has an update zip. In the
+// background; nothing happens without network
+DWORD WINAPI ChecaAtualizacao(void* w)
+{
+    std::string js;
+    std::wstring api = Atualiza::kApi;
+    if (const char* t = getenv("LAUNCHER_ATUALIZA_API")) api = Wide(t);   // test aid
+    if (!HttpGet(api, &js, L"", nullptr)) return 0;
+    std::string tag, url;
+    const std::string atual = getenv("LAUNCHER_VERSAO_TESTE") ? getenv("LAUNCHER_VERSAO_TESTE") : Utf8(kVersao);   // (test aid: an older version)
+    if (!Atualiza::AchaNova(js, atual, getenv("LAUNCHER_ATUALIZA_API") != nullptr, tag, url)) return 0;
+    gNovaVersao = Wide(tag);
+    gNovaUrl = Wide(url);
+    PostMessageW((HWND)w, WM_ATUALIZACAO, 0, 0);
+    return 0;
+}
+
+DWORD WINAPI BaixaAtualizacao(void* w)
+{
+    wchar_t tmp[MAX_PATH] = L"";
+    GetTempPathW(MAX_PATH, tmp);
+    gZipTemp = std::wstring(tmp) + L"AlolaPC_atualizacao.zip";
+    const bool ok = HttpGet(gNovaUrl, nullptr, gZipTemp, (HWND)w);
+    PostMessageW((HWND)w, WM_BAIXOU, ok, 0);
+    return 0;
+}
+
+// saves: <APPDATA>\Pokemon Ultra Moon\sdmc\...\title\00040000\<id>\data\00000001\main; backups as the game makes them
+std::wstring SavePath(const Jogos::Jogo* j)
+{
+    wchar_t b[256];
+    swprintf(b, 256, L"sdmc\\Nintendo 3DS\\00000000000000000000000000000000\\00000000000000000000000000000000\\title\\00040000\\%08x\\data\\00000001\\main", j->tidLow);
+    return AppData() + b;
+}
+std::wstring BackupDir(const Jogos::Jogo* j) { return AppData() + L"backups\\" + Wide(j->nome) + L"\\"; }
+std::wstring Agora(bool legivel = false)
+{
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t b[40];
+    if (legivel) swprintf(b, 40, L"%04u-%02u-%02u %02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+    else swprintf(b, 40, L"%04u%02u%02u_%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return b;
+}
+// a copy of the current save into the game's backup folder (main_<date>_<why>.bin); false: no save
+bool CopiaSave(const Jogos::Jogo* j, const wchar_t* motivo)
+{
+    const std::wstring s = SavePath(j);
+    if (!Existe(s)) return false;
+    const std::wstring d = BackupDir(j);
+    SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
+    return CopyFileW(s.c_str(), (d + L"main_" + Agora() + L"_" + motivo + L".bin").c_str(), FALSE) != 0;
+}
+
+void AplicaAtualizacao(HWND w)
+{
+    if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
+    for (const auto& j : Jogos::kJogos) CopiaSave(&j, L"antes_atualizar");
+    wchar_t self[MAX_PATH * 2] = L"";
+    GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+    const std::wstring old = gDir + L"Pokemon Alola PC.old.exe";
+    DeleteFileW(old.c_str());
+    // a running exe cannot be overwritten, but it can be renamed: the zip's new launcher takes its name
+    if (!MoveFileW(self, old.c_str()))
+    {
+        Status(w, T(L"Não consegui atualizar: esta pasta não deixa trocar arquivos (copie o zip de atualização à mão).",
+                    L"Could not update: this folder does not allow replacing files (copy the update zip by hand)."));
+        return;
+    }
+    wchar_t sys[MAX_PATH] = L"";
+    GetSystemDirectoryW(sys, MAX_PATH);
+    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -xf \"" + gZipTemp + L"\" -C \"" + SemBarra(gDir) + L"\"";
+    STARTUPINFOW si { sizeof(si) };
+    PROCESS_INFORMATION pi {};
+    DWORD code = 1;
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, gDir.c_str(), &si, &pi))
+    {
+        WaitForSingleObject(pi.hProcess, 180000);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    if (code != 0 || !Existe(self))
+    {
+        DeleteFileW(self);
+        MoveFileW(old.c_str(), self);
+        Status(w, T(L"A atualização falhou (o zip não abriu). Tente de novo ou copie o zip de atualização à mão.",
+                    L"The update failed (the zip did not open). Try again or copy the update zip by hand."));
+        return;
+    }
+    DeleteFileW(gZipTemp.c_str());
+    STARTUPINFOW s2 { sizeof(s2) };
+    PROCESS_INFORMATION p2 {};
+    std::wstring c2 = L"\"" + std::wstring(self) + L"\"";
+    if (!getenv("LAUNCHER_ATUALIZA_SEM_REABRIR"))   // (test aid)
+        if (CreateProcessW(self, c2.data(), nullptr, nullptr, FALSE, 0, nullptr, gDir.c_str(), &s2, &p2)) { CloseHandle(p2.hThread); CloseHandle(p2.hProcess); }
+    DestroyWindow(w);
+}
+
+void PedeAtualizacao(HWND w)
+{
+    if (gBaixando || gNovaUrl.empty()) return;
+    if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
+    const std::wstring q = std::wstring(T(L"Atualizar para a ", L"Update to ")) + gNovaVersao +
+        T(L"?\n\nO launcher vai baixar a atualização (uns 16 MB), fazer um backup dos seus saves, trocar os arquivos e abrir de novo. "
+          L"Os saves continuam.",
+          L"?\n\nThe launcher will download the update (about 16 MB), back up your saves, replace the files and open again. "
+          L"Your saves stay.");
+    if (Mensagem(w, q, T(L"Atualizar", L"Update"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+    gBaixando = true;
+    Status(w, T(L"Baixando a atualização…", L"Downloading the update…"));
+    if (HANDLE t = CreateThread(nullptr, 0, BaixaAtualizacao, w, 0, nullptr)) CloseHandle(t);
+    else { gBaixando = false; Status(w, T(L"Não consegui começar o download.", L"Could not start the download.")); }
+}
+
+// ---- restore a save backup
+void AbrePainelBackups(HWND w)
+{
+    const Card& c = gCards[gSel];
+    gBackups.clear();
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((BackupDir(c.jogo) + L"main_*.bin").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do gBackups.push_back(fd.cFileName); while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    std::sort(gBackups.rbegin(), gBackups.rend());   // newest first (the names are dates)
+    if (gBackups.size() > 8) gBackups.resize(8);
+    if (gBackups.empty())
+    {
+        Status(w, std::wstring(T(L"Ainda não há backups do ", L"No backups of ")) + c.nome +
+                  T(L" (o jogo faz um sempre que abre, com Saves > Backup automático).", L" yet (the game makes one every time it opens, with Saves > Automatic backup)."));
+        return;
+    }
+    gPainel = 1;
+    gHover = -1;
+    InvalidateRect(w, nullptr, FALSE);
+}
+// main_20261123_175037_antes_atualizar.bin -> "23/11/2026  17:50:37  ·  antes de atualizar"
+std::wstring NomeBackup(const std::wstring& f)
+{
+    if (f.size() < 20) return f;
+    std::wstring s = f.substr(11, 2) + L"/" + f.substr(9, 2) + L"/" + f.substr(5, 4) + L"   " + f.substr(14, 2) + L":" + f.substr(16, 2) + L":" + f.substr(18, 2);
+    if (f.find(L"antes_atualizar") != std::wstring::npos) s += T(L"   ·   antes de atualizar", L"   ·   before an update");
+    else if (f.find(L"antes_restaurar") != std::wstring::npos) s += T(L"   ·   antes de restaurar", L"   ·   before a restore");
+    return s;
+}
+void RestauraBackup(HWND w, int i)
+{
+    if (i < 0 || i >= (int)gBackups.size()) return;
+    const Card& c = gCards[gSel];
+    if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de restaurar um save.", L"Close the game before restoring a save.")); return; }
+    const std::wstring q = std::wstring(T(L"Restaurar o save do ", L"Restore the save of ")) + c.nome + T(L" de ", L" from ") + NomeBackup(gBackups[i]) +
+        T(L"?\n\nO save atual será guardado como backup antes (dá para voltar).", L"?\n\nThe current save is backed up first (you can go back).");
+    if (Mensagem(w, q, T(L"Restaurar save", L"Restore save"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+    CopiaSave(c.jogo, L"antes_restaurar");
+    const std::wstring dst = SavePath(c.jogo);
+    SHCreateDirectoryExW(nullptr, dst.substr(0, dst.find_last_of(L'\\')).c_str(), nullptr);
+    const bool ok = CopyFileW((BackupDir(c.jogo) + gBackups[i]).c_str(), dst.c_str(), FALSE) != 0;
+    gPainel = 0;
+    Status(w, ok ? std::wstring(T(L"Save restaurado: ", L"Save restored: ")) + c.nome + L" (" + NomeBackup(gBackups[i]) + L")"
+                 : std::wstring(T(L"Não consegui restaurar o save.", L"Could not restore the save.")));
+}
+
+// ---- crash report: <APPDATA>\Pokemon Ultra Moon\sessao.txt (written by the game: aberta / fechada / queda / erro)
+void LeSessao()
+{
+    std::ifstream f((AppData() + L"sessao.txt").c_str());
+    for (std::string l; std::getline(f, l);)
+    {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.rfind("estado=", 0) == 0) gSessaoEstado = l.substr(7);
+        else if (l.rfind("quando=", 0) == 0) gSessaoQuando = l.substr(7);
+    }
+    gQuedaPendente = (gSessaoEstado == "aberta" || gSessaoEstado == "queda" || gSessaoEstado == "erro") && !JogoAberto();
+}
+void MarcaSessaoVista()
+{
+    const std::wstring p = AppData() + L"sessao.txt";
+    std::ifstream f(p.c_str());
+    std::string all, l;
+    while (std::getline(f, l)) all += (l.rfind("estado=", 0) == 0 ? "estado=visto_" + l.substr(7) : l) + "\n";
+    f.close();
+    std::ofstream(p.c_str()) << all;
+    gQuedaPendente = false;
+}
+void GeraRelatorio(HWND w)
+{
+    const std::wstring base = AppData();
+    std::vector<std::wstring> arqs;
+    auto add = [&](const std::wstring& rel) { if (Existe(base + rel)) arqs.push_back(rel); };
+    auto maisNovo = [&](const wchar_t* padrao, unsigned long long limite) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((base + L"log\\" + padrao).c_str(), &fd);
+        std::wstring melhor;
+        FILETIME t {};
+        if (h == INVALID_HANDLE_VALUE) return;
+        do {
+            const unsigned long long sz = ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+            if (sz <= limite && CompareFileTime(&fd.ftLastWriteTime, &t) > 0) { t = fd.ftLastWriteTime; melhor = fd.cFileName; }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+        if (!melhor.empty()) arqs.push_back(L"log\\" + melhor);
+    };
+    add(L"log\\azahar_log.txt");
+    add(L"log\\azahar_log.old.txt");
+    maisNovo(L"porte_*.txt", 200ull << 20);
+    maisNovo(L"queda_*.dmp", 100ull << 20);
+    add(L"config.ini");
+    add(L"sessao.txt");
+    wchar_t desk[MAX_PATH] = L"";
+    SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, desk);
+    if (const char* d = getenv("LAUNCHER_DESKTOP")) wcsncpy(desk, Wide(d).c_str(), MAX_PATH - 1);   // (test aid)
+    const std::wstring zip = std::wstring(desk) + L"\\" + T(L"Relatorio Alola PC ", L"Alola PC report ") + Agora(true) + L".zip";
+    wchar_t sys[MAX_PATH] = L"";
+    GetSystemDirectoryW(sys, MAX_PATH);
+    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -a -c -f \"" + zip + L"\" -C \"" + SemBarra(base) + L"\"";
+    for (const auto& a : arqs) cmd += L" \"" + a + L"\"";
+    STARTUPINFOW si { sizeof(si) };
+    PROCESS_INFORMATION pi {};
+    DWORD code = 1;
+    if (!arqs.empty() && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, base.c_str(), &si, &pi))
+    {
+        WaitForSingleObject(pi.hProcess, 60000);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    if (code == 0 && Existe(zip))
+    {
+        if (!getenv("LAUNCHER_OCULTO")) ShellExecuteW(w, L"open", L"explorer.exe", (L"/select,\"" + zip + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+        Status(w, T(L"Relatório salvo na Área de Trabalho. Mande para o desenvolvedor (GitHub > Issues).",
+                    L"Report saved on the Desktop. Send it to the developer (GitHub > Issues)."));
+    }
+    else Status(w, T(L"Não consegui criar o relatório.", L"Could not create the report."));
+}
+
+// ---- check the installation
+void Verificar(HWND w)
+{
+    std::wstring ok, prob;
+    auto bom = [&](const std::wstring& s) { ok += L"✓  " + s + L"\n"; };
+    auto mal = [&](const std::wstring& s) { prob += L"✗  " + s + L"\n"; };
+    if (Existe(gDir + kExe)) bom(T(L"Programa do jogo", L"Game program"));
+    else mal(T(L"Falta o PokemonUltraMoon-Recomp.exe nesta pasta: reinstale ou copie a atualização de novo. O antivírus pode ter apagado.",
+               L"PokemonUltraMoon-Recomp.exe is missing in this folder: reinstall or copy the update again. An antivirus may have removed it."));
+    bool algum = false;
+    for (const Card& c : gCards)
+    {
+        if (c.instalado)
+        {
+            algum = true;
+            if (c.incompleto) mal(std::wstring(c.nome) + T(L": falta o código nativo (a instalação parou no meio). Instale esse jogo de novo.", L": its native code is missing (the install stopped midway). Install this game again."));
+            else if (c.gb < 0.5) mal(std::wstring(c.nome) + T(L": o arquivo do jogo está pequeno demais. Instale esse jogo de novo.", L": the game file is too small. Install this game again."));
+            else bom(std::wstring(c.nome) + T(L": instalado", L": installed"));
+        }
+        else if (!c.rom.empty())
+        {
+            algum = true;
+            if (Existe(c.rom)) bom(std::wstring(c.nome) + T(L": pela ROM", L": from the ROM"));
+            else mal(std::wstring(c.nome) + T(L": a ROM lembrada não existe mais (foi movida?). Use \"Abrir ROM…\".", L": the remembered ROM is gone (moved?). Use \"Open ROM…\"."));
+        }
+    }
+    if (!algum) mal(T(L"Nenhum jogo instalado: use \"Instalar jogo…\".", L"No game installed: use \"Install game…\"."));
+    if (Existe(gDir + L"icones_controle")) bom(T(L"Ícones do controle", L"Controller icons"));
+    else mal(T(L"Faltam os ícones do controle (pasta icones_controle): o jogo mostra os botões do 3DS. Reinstale para tê-los.",
+               L"The controller icons are missing (icones_controle folder): the game shows the 3DS buttons. Reinstall to get them."));
+    if (HMODULE vk = LoadLibraryW(L"vulkan-1.dll")) { bom(T(L"Vulkan (placa de vídeo)", L"Vulkan (graphics card)")); FreeLibrary(vk); }
+    else mal(T(L"Sem Vulkan: atualize o driver da placa de vídeo (NVIDIA, AMD ou Intel).", L"No Vulkan: update the graphics driver (NVIDIA, AMD or Intel)."));
+    const std::wstring tst = gDir + L"verificar_escrita.tmp";
+    if (FILE* f = _wfopen(tst.c_str(), L"w")) { fclose(f); DeleteFileW(tst.c_str()); bom(T(L"A pasta deixa gravar", L"The folder can be written")); }
+    else mal(T(L"Esta pasta não deixa gravar (Arquivos de Programas?): instale em outra, por exemplo C:\\Users\\<você>\\Pokemon Alola PC.",
+               L"This folder cannot be written (Program Files?): install elsewhere, e.g. C:\\Users\\<you>\\Pokemon Alola PC."));
+    ULARGE_INTEGER livre {};
+    if (GetDiskFreeSpaceExW(gDir.c_str(), &livre, nullptr, nullptr))
+    {
+        wchar_t b[96];
+        swprintf(b, 96, T(L"Espaço livre no disco: %.1f GB", L"Free disk space: %.1f GB"), livre.QuadPart / 1073741824.0);
+        if (!gEN) for (wchar_t* q = b; *q; q++) if (*q == L'.') *q = L',';   // 359,1 GB
+        if (livre.QuadPart < (1ull << 30)) mal(std::wstring(b) + T(L" (pouco: libere espaço)", L" (low: free some space)"));
+        else bom(b);
+    }
+    wchar_t sys[MAX_PATH] = L"";
+    GetSystemDirectoryW(sys, MAX_PATH);
+    if (!Existe(std::wstring(sys) + L"\\tar.exe"))
+        mal(T(L"Sem o tar.exe do Windows: atualização automática e relatório não funcionam (precisa do Windows 10 1803 ou mais novo).",
+              L"No Windows tar.exe: automatic update and report do not work (needs Windows 10 1803 or newer)."));
+    const std::wstring msg = (prob.empty() ? std::wstring(T(L"Tudo certo!\n\n", L"All good!\n\n")) + ok
+                                           : std::wstring(T(L"Problemas encontrados:\n\n", L"Problems found:\n\n")) + prob + T(L"\nO resto está certo:\n\n", L"\nThe rest is fine:\n\n") + ok) +
+                             T(L"\nVersão do launcher: ", L"\nLauncher version: ") + kVersao;
+    Mensagem(w, msg, T(L"Verificar instalação", L"Check installation"), prob.empty() ? MB_ICONINFORMATION : MB_ICONWARNING);
 }
 
 // opens the port with this file (installed cxi or ROM); the launcher closes when it starts
@@ -468,14 +855,43 @@ void Pintar(HWND w, HDC dc0)
 
     std::wstring dica = gStatus.empty() ? std::wstring(T(L"Enter joga  ·  setas escolhem  ·  duplo clique no cartão joga  ·  Esc no jogo abre o menu", L"Enter plays  ·  arrows choose  ·  double-click a card to play  ·  Esc in game opens the menu"))
                                         : gStatus;
-    Texto(dc, dica, { S(28), cr.bottom - S(40), cr.right - S(28), cr.bottom - S(14) }, fPeq, gStatus.empty() ? kFraco : kTexto,
+    // (03/12) a newer version on GitHub: a button at the left of the footer
+    int xDica = S(28);
+    gUpd = {};
+    if (!gNovaVersao.empty())
+    {
+        const std::wstring t = std::wstring(T(L"⬆  Nova versão ", L"⬆  New version ")) + gNovaVersao + T(L"  —  atualizar", L"  —  update");
+        SelectObject(dc, fPeq);
+        SIZE sz {};
+        GetTextExtentPoint32W(dc, t.c_str(), (int)t.size(), &sz);
+        gUpd = { S(28), cr.bottom - S(46), S(28) + sz.cx + S(32), cr.bottom - S(10) };
+        Caixa(dc, gUpd, S(12), gHover == 33 ? Mistura(sel.cor, RGB(255, 255, 255), 0.18f) : sel.cor);
+        Texto(dc, t, gUpd, fPeq, RGB(18, 12, 30), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        xDica = gUpd.right + S(16);
+    }
+    Texto(dc, dica, { xDica, cr.bottom - S(40), cr.right - S(28), cr.bottom - S(14) }, fPeq, gStatus.empty() ? kFraco : kTexto,
           DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     // (02/12) anonymous data: the current choice, top right (a click asks again)
-    gTeleLink = { cr.right - S(300), S(30), cr.right - S(28), S(52) };
+    gTeleLink = { cr.right - S(300), S(16), cr.right - S(28), S(36) };
     if (gTele >= 0 && !gPergunta)
         Texto(dc, gTele == 1 ? T(L"Dados anônimos: sim", L"Anonymous data: yes") : T(L"Dados anônimos: não", L"Anonymous data: no"),
               gTeleLink, fPeq, gHover == 30 ? kTexto : kFraco, DT_RIGHT | DT_TOP | DT_SINGLELINE);
+    // (03/12) restore a save backup · check the installation (under it)
+    {
+        SelectObject(dc, fPeq);
+        const std::wstring lv = T(L"Verificar instalação", L"Check installation"), lr = T(L"Restaurar save", L"Restore save"), sep = L"   ·   ";
+        SIZE a {}, b {}, c {};
+        GetTextExtentPoint32W(dc, lv.c_str(), (int)lv.size(), &a);
+        GetTextExtentPoint32W(dc, sep.c_str(), (int)sep.size(), &b);
+        GetTextExtentPoint32W(dc, lr.c_str(), (int)lr.size(), &c);
+        const int y0 = S(38), y1 = S(58), xr = cr.right - S(28);
+        gLinkVerif = { xr - a.cx, y0, xr, y1 };
+        gLinkRest = { gLinkVerif.left - b.cx - c.cx, y0, gLinkVerif.left - b.cx, y1 };
+        Texto(dc, lv, gLinkVerif, fPeq, gHover == 32 ? kTexto : kFraco);
+        Texto(dc, sep, { gLinkVerif.left - b.cx, y0, gLinkVerif.left, y1 }, fPeq, kFraco);
+        Texto(dc, lr, gLinkRest, fPeq, gHover == 31 ? kTexto : kFraco);
+    }
 
     // (02/12) the question, over everything, until it is answered
     if (gPergunta)
@@ -510,6 +926,60 @@ void Pintar(HWND w, HDC dc0)
         Texto(dc, T(L"Não", L"No"), gTeleNao, fBotao, kTexto, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
+    // (03/12) the restore panel (1) and the crash report (2), over everything
+    if (gPainel && !gPergunta)
+    {
+        HBRUSH vel = CreateSolidBrush(Mistura(kFundo, RGB(0, 0, 0), 0.35f));
+        FillRect(dc, &cr, vel);
+        DeleteObject(vel);
+        const int n = gPainel == 1 ? (int)gBackups.size() : 0;
+        const int pw = std::min<int>(S(600), cr.right - S(56)), ph = gPainel == 1 ? S(128) + n * S(40) + S(64) : S(290);
+        const int px = (cr.right - pw) / 2, py = std::max<int>(S(10), (cr.bottom - ph) / 2);
+        Caixa(dc, { px, py, px + pw, py + ph }, S(20), kCartaoSel, sel.cor, S(2));
+        const int ix = px + S(28), iw = pw - S(56);
+        const int bw = S(170), bh = S(44), by = py + ph - S(24) - bh;
+        if (gPainel == 1)
+        {
+            Texto(dc, std::wstring(T(L"Restaurar save  —  ", L"Restore save  —  ")) + sel.nome, { ix, py + S(22), ix + iw, py + S(54) }, fNome, kTexto,
+                  DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+            Texto(dc, T(L"Escolha um backup. O save atual é guardado como backup antes de restaurar.",
+                        L"Pick a backup. The current save is backed up before restoring."),
+                  { ix, py + S(60), ix + iw, py + S(100) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
+            for (int i = 0; i < n && i < 8; i++)
+            {
+                gItens[i] = { ix, py + S(104) + i * S(40), ix + iw, py + S(104) + i * S(40) + S(34) };
+                Caixa(dc, gItens[i], S(10), gHover == 40 + i ? Mistura(kCartao, sel.cor, 0.35f) : kCartao);
+                Texto(dc, NomeBackup(gBackups[i]), { gItens[i].left + S(14), gItens[i].top, gItens[i].right - S(14), gItens[i].bottom }, fTexto, kTexto,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            }
+            gFechar = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
+            Caixa(dc, gFechar, S(14), gHover == 48 ? Mistura(kBotao, RGB(255, 255, 255), 0.15f) : kBotao);
+            Texto(dc, T(L"Fechar", L"Close"), gFechar, fBotao, kTexto, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        else
+        {
+            const bool erro = gSessaoEstado == "erro";
+            Texto(dc, erro ? T(L"O jogo parou com um erro", L"The game stopped with an error") : T(L"O jogo fechou sozinho", L"The game closed by itself"),
+                  { ix, py + S(22), ix + iw, py + S(54) }, fNome, kTexto);
+            std::wstring quando = Wide(gSessaoQuando);
+            Texto(dc, std::wstring(T(L"Da última vez (", L"Last time (")) + quando +
+                      T(L") o jogo não fechou normalmente. Quer salvar um relatório para mandar ao desenvolvedor? Isso ajuda a achar e corrigir o problema.",
+                        L") the game did not close normally. Would you like to save a report to send to the developer? It helps find and fix the problem."),
+                  { ix, py + S(62), ix + iw, py + S(140) }, fTexto, kTexto, DT_LEFT | DT_TOP | DT_WORDBREAK);
+            Texto(dc, T(L"O relatório é um .zip na Área de Trabalho, só com os logs e as configurações (nada do seu save). "
+                        L"Os logs podem ter nomes de pastas do seu PC. Nada é enviado sozinho.",
+                        L"The report is a .zip on your Desktop with only the logs and settings (nothing from your save). "
+                        L"The logs may contain folder names from your PC. Nothing is sent by itself."),
+                  { ix, py + S(146), ix + iw, py + S(206) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
+            gPSim = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
+            gPNao = { gPSim.left - S(12) - bw, by, gPSim.left - S(12), by + bh };
+            Caixa(dc, gPSim, S(14), gHover == 50 ? Mistura(sel.cor, RGB(255, 255, 255), 0.15f) : sel.cor);
+            Caixa(dc, gPNao, S(14), gHover == 51 ? Mistura(kBotao, RGB(255, 255, 255), 0.15f) : kBotao);
+            Texto(dc, T(L"Salvar relatório", L"Save report"), gPSim, fBotao, RGB(18, 12, 30), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            Texto(dc, T(L"Agora não", L"Not now"), gPNao, fBotao, kTexto, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+    }
+
     BitBlt(dc0, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, ob);
     DeleteObject(bmp);
@@ -525,6 +995,19 @@ int Acerto(int x, int y)
         if (PtInRect(&gTeleNao, p)) return 21;
         return -1;
     }
+    if (gPainel == 1)   // (03/12) the restore panel
+    {
+        for (int i = 0; i < (int)gBackups.size() && i < 8; i++) if (PtInRect(&gItens[i], p)) return 40 + i;
+        return PtInRect(&gFechar, p) ? 48 : -1;
+    }
+    if (gPainel == 2)   // (03/12) the crash report
+    {
+        if (PtInRect(&gPSim, p)) return 50;
+        return PtInRect(&gPNao, p) ? 51 : -1;
+    }
+    if (!gNovaVersao.empty() && PtInRect(&gUpd, p)) return 33;
+    if (PtInRect(&gLinkRest, p)) return 31;
+    if (PtInRect(&gLinkVerif, p)) return 32;
     if (gTele >= 0 && PtInRect(&gTeleLink, p)) return 30;
     for (int i = 0; i < 4; i++) if (PtInRect(&gCards[i].r, p)) return i;
     for (int b = 0; b < BT_N; b++) if (PtInRect(&gBt[b], p)) return 10 + b;
@@ -601,20 +1084,50 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             TeleSalvar();
             Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar no canto de cima).", L"Thank you! Anonymous data on (you can change it at the top right).")
                                  : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
+            if (gQuedaPendente) gPainel = 2;   // (03/12) then the crash report, if the last session did not end well
         }
         else if (h == 30) { gPergunta = true; gHover = -1; InvalidateRect(w, nullptr, FALSE); }
+        else if (h == 31) AbrePainelBackups(w);
+        else if (h == 32) Verificar(w);
+        else if (h == 33) PedeAtualizacao(w);
+        else if (h >= 40 && h < 48) { gHover = -1; RestauraBackup(w, h - 40); }
+        else if (h == 48) { gPainel = 0; gHover = -1; InvalidateRect(w, nullptr, FALSE); }
+        else if (h == 50 || h == 51)
+        {
+            gPainel = 0;
+            gHover = -1;
+            MarcaSessaoVista();
+            if (h == 50) GeraRelatorio(w);
+            InvalidateRect(w, nullptr, FALSE);
+        }
         else if (h >= 10 && h < 20) Acao(w, h - 10);
         return 0;
     }
+    case WM_ATUALIZACAO:   // (03/12) a newer version was found
+        InvalidateRect(w, nullptr, FALSE);
+        if (getenv("LAUNCHER_ATUALIZA_AUTO") && !gNovaUrl.empty())   // test aid: no question, straight to the download
+        {
+            gBaixando = true;
+            if (HANDLE t = CreateThread(nullptr, 0, BaixaAtualizacao, w, 0, nullptr)) CloseHandle(t);
+        }
+        return 0;
+    case WM_BAIXANDO:
+        Status(w, std::wstring(T(L"Baixando a atualização… ", L"Downloading the update… ")) + std::to_wstring((int)wp) + L"%");
+        return 0;
+    case WM_BAIXOU:
+        gBaixando = false;
+        if (wp) { Status(w, T(L"Instalando a atualização…", L"Installing the update…")); UpdateWindow(w); AplicaAtualizacao(w); }
+        else Status(w, T(L"O download da atualização falhou. Confira a internet e tente de novo.", L"The update download failed. Check your connection and try again."));
+        return 0;
     case WM_LBUTTONDBLCLK:
     {
-        if (gPergunta) return 0;
+        if (gPergunta || gPainel) return 0;
         const int h = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         if (h >= 0 && h < 4) { gSel = h; Jogar(w); }
         return 0;
     }
     case WM_KEYDOWN:
-        if (gPergunta) return 0;   // (02/12) answered with the buttons only
+        if (gPergunta || gPainel) return 0;   // (02/12) answered with the buttons only
         switch (wp)
         {
         case VK_LEFT: case VK_RIGHT: gSel ^= 1; break;
@@ -695,6 +1208,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     Atualizar();
     TeleCarregar();
     gPergunta = gTele < 0 || getenv("LAUNCHER_PERGUNTA") != nullptr;   // (02/12) asked once (test aid: always)
+    DeleteFileW((gDir + L"Pokemon Alola PC.old.exe").c_str());   // (03/12) the launcher an update replaced
+    LeSessao();   // (03/12) did the last session end well?
+    if (gQuedaPendente && !gPergunta) gPainel = 2;
+    if (getenv("LAUNCHER_QUEDA")) { gSessaoEstado = getenv("LAUNCHER_QUEDA"); gSessaoQuando = "2026-12-03 14:00:00"; gQuedaPendente = true; gPainel = 2; }   // test aid
+    if (const char* nv = getenv("LAUNCHER_NOVA")) gNovaVersao = Wide(nv);   // test aid: the button only
     if (getenv("LAUNCHER_TELE_TESTE"))   // test aid: only the sending (with the saved choice), then quit
     {
         TeleTalvez(gCards[3]);   // (Ultra Moon)
@@ -734,6 +1252,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     {
         if (getenv("LAUNCHER_SEL")) gSel = std::clamp(atoi(getenv("LAUNCHER_SEL")), 0, 3);
         if (getenv("LAUNCHER_HOVER")) gHover = atoi(getenv("LAUNCHER_HOVER"));
+        if (getenv("LAUNCHER_BACKUPS")) AbrePainelBackups(w);   // (03/12) test aid: the restore panel
         RECT cr;
         GetClientRect(w, &cr);
         HDC sdc2 = GetDC(nullptr);
@@ -763,8 +1282,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     }
     else
     {
-        ShowWindow(w, show);
-        UpdateWindow(w);
+        if (!getenv("LAUNCHER_OCULTO")) { ShowWindow(w, show); UpdateWindow(w); }   // (test aid: no window on the screen)
+        if (const char* a = getenv("LAUNCHER_TESTE_ACAO"))   // (03/12) test aid: one action, then quit
+        {
+            const std::string ac = a;
+            if (ac == "verificar") Verificar(w);
+            else if (ac.rfind("restaurar:", 0) == 0) { AbrePainelBackups(w); RestauraBackup(w, atoi(ac.c_str() + 10)); }
+            else if (ac == "relatorio") GeraRelatorio(w);
+            DestroyWindow(w);
+        }
+        // (03/12) a newer version on GitHub? (in the background; nothing happens without network)
+        if (!getenv("LAUNCHER_SEM_ATUALIZA"))
+            if (HANDLE t = CreateThread(nullptr, 0, ChecaAtualizacao, w, 0, nullptr)) CloseHandle(t);
     }
 
     MSG msg;
