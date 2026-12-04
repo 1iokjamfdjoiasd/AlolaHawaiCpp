@@ -17,6 +17,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <cwctype>
@@ -238,6 +239,28 @@ void TeleTalvez(const Card& c)
     if (!gTeleThread) delete e;
 }
 
+// (04/12, v0.3, Astra 6ª #40) the native code: a real Windows DLL (at least 1 MB, starting with "MZ"), not an empty file
+bool DllBoa(const std::wstring& p)
+{
+    FILE* f = _wfopen(p.c_str(), L"rb");
+    if (!f) return false;
+    char mz[2] = {};
+    const bool cab = fread(mz, 1, 2, f) == 2 && mz[0] == 'M' && mz[1] == 'Z';
+    _fseeki64(f, 0, SEEK_END);
+    const long long sz = _ftelli64(f);
+    fclose(f);
+    return cab && sz >= (1 << 20);
+}
+int ContaArquivos(const std::wstring& dir)
+{
+    int n = 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (fd.nFileSizeLow || fd.nFileSizeHigh)) n++; while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+}
 void Atualizar()
 {
     for (Card& c : gCards)
@@ -246,7 +269,7 @@ void Atualizar()
         WIN32_FILE_ATTRIBUTE_DATA a;
         c.instalado = GetFileAttributesExW(cxi.c_str(), GetFileExInfoStandard, &a) != 0;
         c.gb = c.instalado ? (((unsigned long long)a.nFileSizeHigh << 32) | a.nFileSizeLow) / 1073741824.0 : 0;
-        c.incompleto = c.instalado && !Existe(gDir + c.jogo->dll);
+        c.incompleto = c.instalado && !DllBoa(gDir + c.jogo->dll);
     }
 }
 
@@ -259,7 +282,10 @@ void Status(HWND w, const std::wstring& s)
 }
 
 // ---------------------------------------------------------------- v0.2 (03/12): update, saves, crash report, check
-enum { WM_ATUALIZACAO = WM_APP + 1, WM_BAIXANDO, WM_BAIXOU };
+enum { WM_ATUALIZACAO = WM_APP + 1, WM_BAIXANDO, WM_BAIXOU, WM_APLICOU };
+// (04/12, v0.3, Astra 6ª #26) the background check hands its result to the window thread in one piece; only the
+// window thread writes gNovaVersao / gNovaUrl
+struct NovaVersao { std::wstring tag, url; };
 std::wstring gNovaVersao, gNovaUrl, gZipTemp;   // a newer release and its update zip (empty: none)
 RECT gUpd {};                                     // the "new version" button (footer)
 bool gBaixando = false;
@@ -356,9 +382,8 @@ DWORD WINAPI ChecaAtualizacao(void* w)
     std::string tag, url;
     const std::string atual = getenv("LAUNCHER_VERSAO_TESTE") ? getenv("LAUNCHER_VERSAO_TESTE") : Utf8(kVersao);   // (test aid: an older version)
     if (!Atualiza::AchaNova(js, atual, getenv("LAUNCHER_ATUALIZA_API") != nullptr, tag, url)) return 0;
-    gNovaVersao = Wide(tag);
-    gNovaUrl = Wide(url);
-    PostMessageW((HWND)w, WM_ATUALIZACAO, 0, 0);
+    NovaVersao* n = new NovaVersao { Wide(tag), Wide(url) };
+    if (!PostMessageW((HWND)w, WM_ATUALIZACAO, 0, (LPARAM)n)) delete n;
     return 0;
 }
 
@@ -366,7 +391,8 @@ DWORD WINAPI BaixaAtualizacao(void* w)
 {
     wchar_t tmp[MAX_PATH] = L"";
     GetTempPathW(MAX_PATH, tmp);
-    gZipTemp = std::wstring(tmp) + L"AlolaPC_atualizacao.zip";
+    // (04/12, v0.3, Astra 6ª #25) a name of its own: two launchers (two installs) never share the download
+    gZipTemp = std::wstring(tmp) + L"AlolaPC_atualizacao_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64()) + L".zip";
     const bool ok = HttpGet(gNovaUrl, nullptr, gZipTemp, (HWND)w);
     PostMessageW((HWND)w, WM_BAIXOU, ok, 0);
     return 0;
@@ -389,59 +415,169 @@ std::wstring Agora(bool legivel = false)
     else swprintf(b, 40, L"%04u%02u%02u_%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     return b;
 }
-// a copy of the current save into the game's backup folder (main_<date>_<why>.bin); false: no save
-bool CopiaSave(const Jogos::Jogo* j, const wchar_t* motivo)
+// (04/12, v0.3, Astra 6ª #18) a save file the game can use: a regular file of the exact size of that game's save
+// (Ultra Sun/Ultra Moon 0x6CC00, Sun/Moon 0x6BE00) and not all zeros. An empty or cut file is never restored
+bool SaveValido(const std::wstring& p, const Jogos::Jogo* j)
+{
+    const DWORD a = GetFileAttributesW(p.c_str());
+    if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    const size_t esperado = (j->tidLow == 0x1B5000 || j->tidLow == 0x1B5100) ? 0x6CC00 : 0x6BE00;
+    FILE* f = _wfopen(p.c_str(), L"rb");
+    if (!f) return false;
+    std::vector<unsigned char> b(0x80000);
+    const size_t n = fread(b.data(), 1, b.size(), f);
+    fclose(f);
+    if (n != esperado) return false;
+    for (size_t i = 0; i < n; i++) if (b[i]) return true;
+    return false;
+}
+bool MesmoConteudo(const std::wstring& a, const std::wstring& b)
+{
+    FILE* fa = _wfopen(a.c_str(), L"rb");
+    FILE* fb = _wfopen(b.c_str(), L"rb");
+    bool igual = fa && fb;
+    std::vector<char> x(65536), y(65536);
+    while (igual)
+    {
+        const size_t na = fread(x.data(), 1, x.size(), fa), nb = fread(y.data(), 1, y.size(), fb);
+        if (na != nb || memcmp(x.data(), y.data(), na)) igual = false;
+        if (na < x.size()) break;
+    }
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    return igual;
+}
+// (04/12, v0.3, Astra 6ª #17/#19) copy a -> b through a temporary next to b, checked byte by byte, then put in place
+bool CopiaConferida(const std::wstring& a, const std::wstring& b)
+{
+    const std::wstring tmp = b + L".parcial";
+    DeleteFileW(tmp.c_str());
+    if (!CopyFileW(a.c_str(), tmp.c_str(), FALSE) || !MesmoConteudo(a, tmp)) { DeleteFileW(tmp.c_str()); return false; }
+    if (!MoveFileExW(tmp.c_str(), b.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { DeleteFileW(tmp.c_str()); return false; }
+    return true;
+}
+// a copy of the current save into the game's backup folder (main_<date>_<why>.bin)
+enum class Copia { SemSave, Ok, Falhou };
+Copia CopiaSave(const Jogos::Jogo* j, const wchar_t* motivo)
 {
     const std::wstring s = SavePath(j);
-    if (!Existe(s)) return false;
+    if (!Existe(s)) return Copia::SemSave;
     const std::wstring d = BackupDir(j);
     SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
-    return CopyFileW(s.c_str(), (d + L"main_" + Agora() + L"_" + motivo + L".bin").c_str(), FALSE) != 0;
+    std::wstring nome = d + L"main_" + Agora() + L"_" + motivo + L".bin";
+    for (int i = 2; Existe(nome) && i < 100; i++)   // never over another backup (two in the same second)
+        nome = d + L"main_" + Agora() + L"_" + motivo + L"_" + std::to_wstring(i) + L".bin";
+    if (Existe(nome)) return Copia::Falhou;
+    return CopiaConferida(s, nome) ? Copia::Ok : Copia::Falhou;
 }
 
-void AplicaAtualizacao(HWND w)
+// ---- (04/12, v0.3) applying an update safely
+const wchar_t* kPastaNova = L"atualizacao_nova";          // the zip opened here first
+const wchar_t* kPastaAnterior = L"atualizacao_anterior";  // the replaced files (removed at the next start)
+const wchar_t* kTravaAtualizacao = L"Local\\PokemonAlolaPC_atualizando";
+enum { APL_OK, APL_ZIP, APL_INCOMPLETO, APL_TROCA, APL_TEMPO };
+DWORD WINAPI AplicaThread(void* pw)
 {
-    if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
-    for (const auto& j : Jogos::kJogos) CopiaSave(&j, L"antes_atualizar");
-    wchar_t self[MAX_PATH * 2] = L"";
-    GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
-    const std::wstring old = gDir + L"Pokemon Alola PC.old.exe";
-    DeleteFileW(old.c_str());
-    // a running exe cannot be overwritten, but it can be renamed: the zip's new launcher takes its name
-    if (!MoveFileW(self, old.c_str()))
-    {
-        Status(w, T(L"Não consegui atualizar: esta pasta não deixa trocar arquivos (copie o zip de atualização à mão).",
-                    L"Could not update: this folder does not allow replacing files (copy the update zip by hand)."));
-        return;
-    }
+    namespace fs = std::filesystem;
+    const HWND w = (HWND)pw;
+    // (Astra 6ª #25) one update at a time in this install (a second launcher does not clean what this one uses)
+    HANDLE trava = CreateMutexW(nullptr, TRUE, kTravaAtualizacao);
+    auto fim = [&](int r) { if (trava) { ReleaseMutex(trava); CloseHandle(trava); } PostMessageW(w, WM_APLICOU, r, 0); return (DWORD)0; };
+    std::error_code ec;
+    const fs::path dir(gDir), nova = dir / kPastaNova, ant = dir / kPastaAnterior;
+    fs::remove_all(nova, ec);
+    fs::remove_all(ant, ec);
+    fs::create_directories(nova, ec);
     wchar_t sys[MAX_PATH] = L"";
     GetSystemDirectoryW(sys, MAX_PATH);
-    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -xf \"" + gZipTemp + L"\" -C \"" + SemBarra(gDir) + L"\"";
+    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -xf \"" + gZipTemp + L"\" -C \"" + nova.wstring() + L"\"";
     STARTUPINFOW si { sizeof(si) };
     PROCESS_INFORMATION pi {};
     DWORD code = 1;
     if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, gDir.c_str(), &si, &pi))
     {
-        WaitForSingleObject(pi.hProcess, 180000);
-        GetExitCodeProcess(pi.hProcess, &code);
+        // (Astra 6ª #24) a timeout ends tar and WAITS for it to really end before anything is removed
+        const int limite = getenv("LAUNCHER_TESTE_TAR_MS") ? atoi(getenv("LAUNCHER_TESTE_TAR_MS")) : 180000;   // (test aid)
+        if (WaitForSingleObject(pi.hProcess, limite) == WAIT_TIMEOUT)
+        {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, INFINITE);
+            code = 0x7FFFFFFF;
+        }
+        else GetExitCodeProcess(pi.hProcess, &code);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
-    if (code != 0 || !Existe(self))
+    if (code != 0) { fs::remove_all(nova, ec); return fim(code == 0x7FFFFFFF ? APL_TEMPO : APL_ZIP); }
+    // the files that every update zip has (else it is not a whole update: nothing is touched)
+    if (!fs::is_regular_file(nova / L"Pokemon Alola PC.exe", ec) || !fs::is_regular_file(nova / kExe, ec) ||
+        fs::file_size(nova / kExe, ec) < (1u << 20))
     {
-        DeleteFileW(self);
-        MoveFileW(old.c_str(), self);
-        Status(w, T(L"A atualização falhou (o zip não abriu). Tente de novo ou copie o zip de atualização à mão.",
-                    L"The update failed (the zip did not open). Try again or copy the update zip by hand."));
-        return;
+        fs::remove_all(nova, ec);
+        return fim(APL_INCOMPLETO);
     }
+    std::vector<fs::path> arqs;   // relative paths, files only
+    for (auto it = fs::recursive_directory_iterator(nova, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        if (it->is_regular_file(ec)) arqs.push_back(fs::relative(it->path(), nova, ec));
+    // the swap: old file -> atualizacao_anterior\<path>, new file -> its place. A running exe (this launcher) cannot
+    // be overwritten, but it can be renamed (moved within the disk)
+    struct Feito { fs::path rel; bool tinhaVelho; };
+    std::vector<Feito> feitos;
+    bool ok = true;
+    const int falharEm = getenv("LAUNCHER_TESTE_FALHA_TROCA") ? atoi(getenv("LAUNCHER_TESTE_FALHA_TROCA")) : -1;   // (test aid)
+    for (size_t i = 0; i < arqs.size() && ok; i++)
+    {
+        const fs::path& rel = arqs[i];
+        const fs::path alvo = dir / rel;
+        bool velho = fs::exists(alvo, ec);
+        if (velho)
+        {
+            fs::create_directories((ant / rel).parent_path(), ec);
+            if (!MoveFileExW(alvo.c_str(), (ant / rel).c_str(), MOVEFILE_REPLACE_EXISTING)) { ok = false; break; }
+        }
+        fs::create_directories(alvo.parent_path(), ec);
+        if ((int)i == falharEm || !MoveFileExW((nova / rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING))
+        {
+            if (velho) MoveFileExW((ant / rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING);
+            ok = false;
+            break;
+        }
+        feitos.push_back({ rel, velho });
+    }
+    if (!ok)   // every file already swapped goes back
+    {
+        for (auto f = feitos.rbegin(); f != feitos.rend(); ++f)
+        {
+            const fs::path alvo = dir / f->rel;
+            if (f->tinhaVelho) MoveFileExW((ant / f->rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING);
+            else DeleteFileW(alvo.c_str());
+        }
+        fs::remove_all(nova, ec);
+        return fim(APL_TROCA);
+    }
+    fs::remove_all(nova, ec);
     DeleteFileW(gZipTemp.c_str());
-    STARTUPINFOW s2 { sizeof(s2) };
-    PROCESS_INFORMATION p2 {};
-    std::wstring c2 = L"\"" + std::wstring(self) + L"\"";
-    if (!getenv("LAUNCHER_ATUALIZA_SEM_REABRIR"))   // (test aid)
-        if (CreateProcessW(self, c2.data(), nullptr, nullptr, FALSE, 0, nullptr, gDir.c_str(), &s2, &p2)) { CloseHandle(p2.hThread); CloseHandle(p2.hProcess); }
-    DestroyWindow(w);
+    return fim(APL_OK);   // atualizacao_anterior (with the old launcher in use) goes at the next start
+}
+
+void AplicaAtualizacao(HWND w)
+{
+    if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
+    // (04/12, v0.3, Astra 6ª #17) the saves are backed up first; a backup that fails stops the update
+    for (const auto& j : Jogos::kJogos)
+        if (CopiaSave(&j, L"antes_atualizar") == Copia::Falhou)
+        {
+            Status(w, std::wstring(T(L"Atualização cancelada: não consegui fazer o backup do save do ", L"Update cancelled: could not back up the save of ")) +
+                      Wide(j.nome) + T(L" (disco cheio ou pasta sem permissão?).", L" (disk full or folder without permission?)."));
+            return;
+        }
+    // (04/12, v0.3, Astra 6ª #23/#24) the zip is opened in a folder of its own, checked, and only then the files are
+    // swapped one by one, each old one kept aside; any failure puts every old file back (never a mix of two
+    // versions). All of it in a thread: the window keeps painting (and is disabled meanwhile)
+    gBaixando = true;
+    EnableWindow(w, FALSE);
+    if (HANDLE t = CreateThread(nullptr, 0, AplicaThread, w, 0, nullptr)) CloseHandle(t);
+    else { gBaixando = false; EnableWindow(w, TRUE); Status(w, T(L"Não consegui começar a atualização.", L"Could not start the update.")); }
 }
 
 void PedeAtualizacao(HWND w)
@@ -501,10 +637,31 @@ void RestauraBackup(HWND w, int i)
     const std::wstring q = std::wstring(T(L"Restaurar o save do ", L"Restore the save of ")) + c.nome + T(L" de ", L" from ") + NomeBackup(gBackups[i]) +
         T(L"?\n\nO save atual será guardado como backup antes (dá para voltar).", L"?\n\nThe current save is backed up first (you can go back).");
     if (Mensagem(w, q, T(L"Restaurar save", L"Restore save"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
-    CopiaSave(c.jogo, L"antes_restaurar");
+    const std::wstring src = BackupDir(c.jogo) + gBackups[i];
+    // (04/12, v0.3, Astra 6ª #18) an empty / cut / wrong backup is refused before the save is touched
+    if (!SaveValido(src, c.jogo))
+    {
+        Status(w, T(L"Esse backup está vazio ou danificado: o save atual não foi mexido.", L"That backup is empty or damaged: the current save was not touched."));
+        return;
+    }
+    // (04/12, v0.3, Astra 6ª #17) the promised backup of the current save: if it fails, nothing is replaced
+    if (CopiaSave(c.jogo, L"antes_restaurar") == Copia::Falhou)
+    {
+        Status(w, T(L"Não consegui guardar o save atual (disco cheio ou pasta sem permissão?): nada foi restaurado.",
+                    L"Could not keep the current save (disk full or folder without permission?): nothing was restored."));
+        return;
+    }
     const std::wstring dst = SavePath(c.jogo);
     SHCreateDirectoryExW(nullptr, dst.substr(0, dst.find_last_of(L'\\')).c_str(), nullptr);
-    const bool ok = CopyFileW((BackupDir(c.jogo) + gBackups[i]).c_str(), dst.c_str(), FALSE) != 0;
+    const bool ok = CopiaConferida(src, dst);
+    // (04/12, v0.3, Astra 6ª #20) the game skips "continue where you left off" once for this game: the automatic
+    // state (slot 11) is from before the restore. The game deletes the mark after reading it
+    if (ok)
+    {
+        wchar_t b[64];
+        swprintf(b, 64, L"sem_retomar_%08x.txt", c.jogo->tidLow);
+        if (FILE* f = _wfopen((AppData() + b).c_str(), L"w")) { fputs("restaurado pelo launcher\n", f); fclose(f); }
+    }
     gPainel = 0;
     Status(w, ok ? std::wstring(T(L"Save restaurado: ", L"Save restored: ")) + c.nome + L" (" + NomeBackup(gBackups[i]) + L")"
                  : std::wstring(T(L"Não consegui restaurar o save.", L"Could not restore the save.")));
@@ -532,34 +689,67 @@ void MarcaSessaoVista()
     std::ofstream(p.c_str()) << all;
     gQuedaPendente = false;
 }
-void GeraRelatorio(HWND w)
+// (04/12, v0.3, Astra 6ª #38) "quando=" of sessao.txt (local time) -> FILETIME (UTC); false: unreadable
+bool QuandoSessao(FILETIME& ft)
+{
+    SYSTEMTIME st {};
+    int a, mo, d, h, mi, s;
+    if (sscanf(gSessaoQuando.c_str(), "%d-%d-%d %d:%d:%d", &a, &mo, &d, &h, &mi, &s) != 6) return false;
+    st.wYear = (WORD)a; st.wMonth = (WORD)mo; st.wDay = (WORD)d; st.wHour = (WORD)h; st.wMinute = (WORD)mi; st.wSecond = (WORD)s;
+    SYSTEMTIME utc;
+    if (!TzSpecificLocalTimeToSystemTime(nullptr, &st, &utc)) return false;
+    return SystemTimeToFileTime(&utc, &ft) != 0;
+}
+// true: the zip was made (the crash notice is consumed only then: Astra 6ª #39)
+bool GeraRelatorio(HWND w)
 {
     const std::wstring base = AppData();
     std::vector<std::wstring> arqs;
     auto add = [&](const std::wstring& rel) { if (Existe(base + rel)) arqs.push_back(rel); };
-    auto maisNovo = [&](const wchar_t* padrao, unsigned long long limite) {
+    // (04/12, v0.3, Astra 6ª #38) only a log / dump of THAT session: written at most 10 min before its time in
+    // sessao.txt (the crash, or the opening when it was killed) - an older one from another session is left out
+    FILETIME desde {};
+    const bool temQuando = QuandoSessao(desde);
+    if (temQuando)
+    {
+        ULARGE_INTEGER u { { desde.dwLowDateTime, desde.dwHighDateTime } };
+        u.QuadPart -= 10ull * 60 * 10000000;
+        desde.dwLowDateTime = u.LowPart; desde.dwHighDateTime = u.HighPart;
+    }
+    auto maisNovo = [&](const wchar_t* padrao, unsigned long long limite) -> std::wstring {
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW((base + L"log\\" + padrao).c_str(), &fd);
         std::wstring melhor;
-        FILETIME t {};
-        if (h == INVALID_HANDLE_VALUE) return;
+        FILETIME t = desde;
+        if (h == INVALID_HANDLE_VALUE) return melhor;
         do {
             const unsigned long long sz = ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-            if (sz <= limite && CompareFileTime(&fd.ftLastWriteTime, &t) > 0) { t = fd.ftLastWriteTime; melhor = fd.cFileName; }
+            if (sz <= limite && CompareFileTime(&fd.ftLastWriteTime, &t) >= 0) { t = fd.ftLastWriteTime; melhor = fd.cFileName; }
         } while (FindNextFileW(h, &fd));
         FindClose(h);
-        if (!melhor.empty()) arqs.push_back(L"log\\" + melhor);
+        return melhor.empty() ? melhor : L"log\\" + melhor;
     };
     add(L"log\\azahar_log.txt");
     add(L"log\\azahar_log.old.txt");
-    maisNovo(L"porte_*.txt", 200ull << 20);
-    maisNovo(L"queda_*.dmp", 100ull << 20);
+    const std::wstring log = maisNovo(L"porte_*.txt", 200ull << 20);
+    if (!log.empty()) arqs.push_back(log);
+    // (04/12, v0.3, Astra 6ª #37) the memory dump is optional and explained: it may hold pieces of the game's memory
+    const std::wstring dmp = maisNovo(L"queda_*.dmp", 100ull << 20);
+    if (!dmp.empty() &&
+        Mensagem(w, T(L"Incluir também o arquivo de memória da queda (.dmp)?\n\nEle ajuda muito a achar o erro, mas guarda pedaços da memória do jogo "
+                      L"naquele momento (pode ter nomes de pastas e outros dados do seu PC). Sem ele, o relatório leva só os logs e as configurações.",
+                      L"Also include the crash memory file (.dmp)?\n\nIt helps a lot to find the error, but it holds pieces of the game's memory at that "
+                      L"moment (it may contain folder names and other data from your PC). Without it, the report has only the logs and the settings."),
+                 T(L"Relatório", L"Report"), MB_YESNO | MB_ICONQUESTION) == IDYES)
+        arqs.push_back(dmp);
     add(L"config.ini");
     add(L"sessao.txt");
     wchar_t desk[MAX_PATH] = L"";
     SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, desk);
     if (const char* d = getenv("LAUNCHER_DESKTOP")) wcsncpy(desk, Wide(d).c_str(), MAX_PATH - 1);   // (test aid)
-    const std::wstring zip = std::wstring(desk) + L"\\" + T(L"Relatorio Alola PC ", L"Alola PC report ") + Agora(true) + L".zip";
+    std::wstring zip = std::wstring(desk) + L"\\" + T(L"Relatorio Alola PC ", L"Alola PC report ") + Agora() + L".zip";
+    for (int i = 2; Existe(zip) && i < 100; i++)   // (Astra 6ª #39) never over another report
+        zip = std::wstring(desk) + L"\\" + T(L"Relatorio Alola PC ", L"Alola PC report ") + Agora() + L"_" + std::to_wstring(i) + L".zip";
     wchar_t sys[MAX_PATH] = L"";
     GetSystemDirectoryW(sys, MAX_PATH);
     std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -a -c -f \"" + zip + L"\" -C \"" + SemBarra(base) + L"\"";
@@ -577,10 +767,16 @@ void GeraRelatorio(HWND w)
     if (code == 0 && Existe(zip))
     {
         if (!getenv("LAUNCHER_OCULTO")) ShellExecuteW(w, L"open", L"explorer.exe", (L"/select,\"" + zip + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
-        Status(w, T(L"Relatório salvo na Área de Trabalho. Mande para o desenvolvedor (GitHub > Issues).",
-                    L"Report saved on the Desktop. Send it to the developer (GitHub > Issues)."));
+        std::wstring lista;   // (Astra 6ª #37) what is inside
+        for (const auto& a : arqs) lista += (lista.empty() ? L"" : L", ") + a.substr(a.find_last_of(L'\\') + 1);
+        Status(w, std::wstring(T(L"Relatório salvo na Área de Trabalho (", L"Report saved on the Desktop (")) + lista +
+                  T(L"). Mande para o desenvolvedor (GitHub > Issues).", L"). Send it to the developer (GitHub > Issues)."));
+        return true;
     }
-    else Status(w, T(L"Não consegui criar o relatório.", L"Could not create the report."));
+    DeleteFileW(zip.c_str());
+    Status(w, T(L"Não consegui criar o relatório (a Área de Trabalho deixa gravar?). O aviso continua: tente de novo depois.",
+                L"Could not create the report (can the Desktop be written?). The notice stays: try again later."));
+    return false;
 }
 
 // ---- check the installation
@@ -610,13 +806,16 @@ void Verificar(HWND w)
         }
     }
     if (!algum) mal(T(L"Nenhum jogo instalado: use \"Instalar jogo…\".", L"No game installed: use \"Install game…\"."));
-    if (Existe(gDir + L"icones_controle")) bom(T(L"Ícones do controle", L"Controller icons"));
+    if (ContaArquivos(gDir + L"icones_controle") >= 100) bom(T(L"Ícones do controle", L"Controller icons"));   // (v0.3: 168 in the package)
     else mal(T(L"Faltam os ícones do controle (pasta icones_controle): o jogo mostra os botões do 3DS. Reinstale para tê-los.",
                L"The controller icons are missing (icones_controle folder): the game shows the 3DS buttons. Reinstall to get them."));
-    if (HMODULE vk = LoadLibraryW(L"vulkan-1.dll")) { bom(T(L"Vulkan (placa de vídeo)", L"Vulkan (graphics card)")); FreeLibrary(vk); }
+    // (Astra 6ª #40) only the Vulkan loader is checked here (the graphics card itself is tested when the game opens)
+    if (HMODULE vk = LoadLibraryW(L"vulkan-1.dll")) { bom(T(L"Vulkan instalado no Windows", L"Vulkan installed in Windows")); FreeLibrary(vk); }
     else mal(T(L"Sem Vulkan: atualize o driver da placa de vídeo (NVIDIA, AMD ou Intel).", L"No Vulkan: update the graphics driver (NVIDIA, AMD or Intel)."));
-    const std::wstring tst = gDir + L"verificar_escrita.tmp";
-    if (FILE* f = _wfopen(tst.c_str(), L"w")) { fclose(f); DeleteFileW(tst.c_str()); bom(T(L"A pasta deixa gravar", L"The folder can be written")); }
+    // (04/12, v0.3, Astra 6ª #41) a name of its own, created only if it does not exist: no file of the folder is touched
+    const std::wstring tst = gDir + L"verificar_escrita_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64()) + L".tmp";
+    const HANDLE ht = CreateFileW(tst.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (ht != INVALID_HANDLE_VALUE) { CloseHandle(ht); bom(T(L"A pasta deixa gravar", L"The folder can be written")); }
     else mal(T(L"Esta pasta não deixa gravar (Arquivos de Programas?): instale em outra, por exemplo C:\\Users\\<você>\\Pokemon Alola PC.",
                L"This folder cannot be written (Program Files?): install elsewhere, e.g. C:\\Users\\<you>\\Pokemon Alola PC."));
     ULARGE_INTEGER livre {};
@@ -966,10 +1165,10 @@ void Pintar(HWND w, HDC dc0)
                       T(L") o jogo não fechou normalmente. Quer salvar um relatório para mandar ao desenvolvedor? Isso ajuda a achar e corrigir o problema.",
                         L") the game did not close normally. Would you like to save a report to send to the developer? It helps find and fix the problem."),
                   { ix, py + S(62), ix + iw, py + S(140) }, fTexto, kTexto, DT_LEFT | DT_TOP | DT_WORDBREAK);
-            Texto(dc, T(L"O relatório é um .zip na Área de Trabalho, só com os logs e as configurações (nada do seu save). "
-                        L"Os logs podem ter nomes de pastas do seu PC. Nada é enviado sozinho.",
-                        L"The report is a .zip on your Desktop with only the logs and settings (nothing from your save). "
-                        L"The logs may contain folder names from your PC. Nothing is sent by itself."),
+            Texto(dc, T(L"O relatório é um .zip na Área de Trabalho com os logs e as configurações (nada do seu save); se houver, você escolhe "
+                        L"incluir o arquivo de memória da queda. Os logs podem ter nomes de pastas do seu PC. Nada é enviado sozinho.",
+                        L"The report is a .zip on your Desktop with the logs and settings (nothing from your save); if there is one, you choose "
+                        L"whether to include the crash memory file. The logs may contain folder names from your PC. Nothing is sent by itself."),
                   { ix, py + S(146), ix + iw, py + S(206) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
             gPSim = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
             gPNao = { gPSim.left - S(12) - bw, by, gPSim.left - S(12), by + bh };
@@ -1096,14 +1295,15 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         {
             gPainel = 0;
             gHover = -1;
-            MarcaSessaoVista();
-            if (h == 50) GeraRelatorio(w);
+            // (04/12, v0.3, Astra 6ª #39) "Agora não" consumes the notice; "Salvar relatório" only when the zip was made
+            if (h == 51 || GeraRelatorio(w)) MarcaSessaoVista();
             InvalidateRect(w, nullptr, FALSE);
         }
         else if (h >= 10 && h < 20) Acao(w, h - 10);
         return 0;
     }
     case WM_ATUALIZACAO:   // (03/12) a newer version was found
+        if (NovaVersao* n = (NovaVersao*)lp) { gNovaVersao = n->tag; gNovaUrl = n->url; delete n; }
         InvalidateRect(w, nullptr, FALSE);
         if (getenv("LAUNCHER_ATUALIZA_AUTO") && !gNovaUrl.empty())   // test aid: no question, straight to the download
         {
@@ -1119,6 +1319,48 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (wp) { Status(w, T(L"Instalando a atualização…", L"Installing the update…")); UpdateWindow(w); AplicaAtualizacao(w); }
         else Status(w, T(L"O download da atualização falhou. Confira a internet e tente de novo.", L"The update download failed. Check your connection and try again."));
         return 0;
+    case WM_APLICOU:   // (04/12, v0.3) the update thread finished
+    {
+        gBaixando = false;
+        EnableWindow(w, TRUE);
+        if (wp != APL_OK)
+        {
+            DeleteFileW(gZipTemp.c_str());
+            Status(w, wp == APL_TEMPO ? T(L"A atualização demorou demais e foi cancelada; nada foi trocado. Tente de novo.",
+                                          L"The update took too long and was cancelled; nothing was replaced. Try again.")
+                    : wp == APL_INCOMPLETO ? T(L"O zip da atualização veio incompleto; nada foi trocado. Tente de novo.",
+                                               L"The update zip is incomplete; nothing was replaced. Try again.")
+                    : wp == APL_TROCA ? T(L"Não consegui trocar os arquivos (antivírus ou pasta sem permissão?); a versão anterior foi mantida.",
+                                          L"Could not replace the files (antivirus or folder without permission?); the previous version was kept.")
+                                      : T(L"A atualização falhou (o zip não abriu); nada foi trocado. Tente de novo ou copie o zip à mão.",
+                                          L"The update failed (the zip did not open); nothing was replaced. Try again or copy the zip by hand."));
+            return 0;
+        }
+        // (04/12, v0.3, Astra 6ª #33) this window closes only when the new launcher really opened
+        wchar_t self[MAX_PATH * 2] = L"";
+        GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+        const std::wstring novo = gDir + L"Pokemon Alola PC.exe";
+        STARTUPINFOW s2 { sizeof(s2) };
+        PROCESS_INFORMATION p2 {};
+        std::wstring c2 = L"\"" + novo + L"\"";
+        if (getenv("LAUNCHER_ATUALIZA_SEM_REABRIR")) { Status(w, T(L"Atualizado (teste: sem reabrir).", L"Updated (test: not reopened).")); DestroyWindow(w); return 0; }
+        if (CreateProcessW(novo.c_str(), c2.data(), nullptr, nullptr, FALSE, 0, nullptr, gDir.c_str(), &s2, &p2))
+        {
+            CloseHandle(p2.hThread);
+            CloseHandle(p2.hProcess);
+            DestroyWindow(w);
+        }
+        else
+        {
+            gNovaVersao.clear();
+            gNovaUrl.clear();
+            Mensagem(w, T(L"A atualização foi instalada, mas não consegui abrir o launcher novo. Feche esta janela e abra o \"Pokemon Alola PC\" de novo.",
+                          L"The update was installed, but the new launcher did not open. Close this window and open \"Pokemon Alola PC\" again."),
+                     T(L"Atualizar", L"Update"), MB_ICONWARNING);
+            Status(w, T(L"Atualizado: feche e abra o launcher de novo.", L"Updated: close and open the launcher again."));
+        }
+        return 0;
+    }
     case WM_LBUTTONDBLCLK:
     {
         if (gPergunta || gPainel) return 0;
@@ -1208,7 +1450,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     Atualizar();
     TeleCarregar();
     gPergunta = gTele < 0 || getenv("LAUNCHER_PERGUNTA") != nullptr;   // (02/12) asked once (test aid: always)
-    DeleteFileW((gDir + L"Pokemon Alola PC.old.exe").c_str());   // (03/12) the launcher an update replaced
+    DeleteFileW((gDir + L"Pokemon Alola PC.old.exe").c_str());   // (03/12) the launcher an update replaced (v0.2)
+    // (04/12, v0.3) the files the last update replaced; never while another launcher is applying one (Astra 6ª #25)
+    if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, kTravaAtualizacao)) CloseHandle(m);
+    else
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaAnterior, ec);
+        std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaNova, ec);
+    }
     LeSessao();   // (03/12) did the last session end well?
     if (gQuedaPendente && !gPergunta) gPainel = 2;
     if (getenv("LAUNCHER_QUEDA")) { gSessaoEstado = getenv("LAUNCHER_QUEDA"); gSessaoQuando = "2026-12-03 14:00:00"; gQuedaPendente = true; gPainel = 2; }   // test aid

@@ -1,3 +1,98 @@
+diff --git a/src/audio_core/codec.cpp b/src/audio_core/codec.cpp
+index 44c6c87..8fd752d 100644
+--- a/src/audio_core/codec.cpp
++++ b/src/audio_core/codec.cpp
+@@ -25,9 +25,9 @@ StereoBuffer16 DecodeADPCM(const u8* const data, const std::size_t sample_count,
+         0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6, -5, -4, -3, -2, -1,
+     };
+ 
+-    const std::size_t ret_size =
+-        sample_count % 2 == 0 ? sample_count : sample_count + 1; // Ensure multiple of two.
+-    StereoBuffer16 ret(ret_size);
++    // (Alola PC v0.3, Astra 7ª #03) exactly sample_count samples: an odd count used to decode one nibble more
++    // (an extra sample played, and the filter history moved one step too far)
++    StereoBuffer16 ret(sample_count);
+ 
+     int yn1 = state.yn1, yn2 = state.yn2;
+ 
+@@ -65,6 +65,9 @@ StereoBuffer16 DecodeADPCM(const u8* const data, const std::size_t sample_count,
+             ret[outputi].fill(sample1);
+             outputi++;
+ 
++            if (outputi >= sample_count) {
++                break;
++            }
+             const s16 sample2 = decode_sample(SIGNED_NIBBLES[data[datai] & 0xF]);
+             ret[outputi].fill(sample2);
+             outputi++;
+diff --git a/src/audio_core/dsp_interface.cpp b/src/audio_core/dsp_interface.cpp
+index e0ce087..f409e29 100644
+--- a/src/audio_core/dsp_interface.cpp
++++ b/src/audio_core/dsp_interface.cpp
+@@ -44,7 +44,10 @@ void DspInterface::OutputFrame(StereoFrame16 frame) {
+     if (sink->ImmediateSubmission()) {
+         sink->PushSamples(frame.data(), frame.size());
+     } else {
+-        fifo.Push(frame.data(), frame.size());
++        const std::size_t aceitos = fifo.Push(frame.data(), frame.size());
++        if (aceitos < frame.size()) {
++            porte_descartados += frame.size() - aceitos;
++        }
+     }
+ 
+     auto video_dumper = system.GetVideoDumper();
+@@ -61,7 +64,9 @@ void DspInterface::OutputSample(std::array<s16, 2> sample) {
+     if (sink->ImmediateSubmission()) {
+         sink->PushSamples(&sample, 1);
+     } else {
+-        fifo.Push(&sample, 1);
++        if (fifo.Push(&sample, 1) < 1) {
++            porte_descartados++;
++        }
+     }
+ 
+     auto video_dumper = system.GetVideoDumper();
+@@ -95,13 +100,17 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
+             // so that they do not bleed into the next time the stretcher is enabled.
+             time_stretcher.Clear();
+         }
+-        frames_written += fifo.Pop(buffer, num_frames - frames_written);
++        // (Alola PC v0.3, Astra 7ª #02) after the stretcher's leftovers, not over them
++        frames_written += fifo.Pop(buffer + 2 * frames_written, num_frames - frames_written);
+     }
+ 
+     if (frames_written > 0) {
+         std::memcpy(&last_frame[0], buffer + 2 * (frames_written - 1), 2 * sizeof(s16));
+     }
+ 
++    if (frames_written < num_frames) {
++        porte_faltantes += num_frames - frames_written;
++    }
+     // Hold last emitted frame; this prevents popping.
+     for (std::size_t i = frames_written; i < num_frames; i++) {
+         std::memcpy(buffer + 2 * i, &last_frame[0], 2 * sizeof(s16));
+diff --git a/src/audio_core/dsp_interface.h b/src/audio_core/dsp_interface.h
+index 96877a9..b094d3f 100644
+--- a/src/audio_core/dsp_interface.h
++++ b/src/audio_core/dsp_interface.h
+@@ -103,10 +103,17 @@ public:
+     /// Enable/Disable audio stretching.
+     void EnableStretching(bool enable);
+ 
++public:
++    // (Alola PC v0.3, Astra 7ª #04/#05) measurement only: stereo frames thrown away because the queue was full, and
++    // frames the sound card asked for that were not there (the last one was held). The game logs them per second
++    std::atomic<u64> porte_descartados{0};
++    std::atomic<u64> porte_faltantes{0};
++
+ protected:
+     void OutputFrame(StereoFrame16 frame);
+     void OutputSample(std::array<s16, 2> sample);
+ 
++
+ private:
+     void FlushResidualStretcherAudio();
+     void OutputCallback(s16* buffer, std::size_t num_frames);
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
 index 0000000..158844b
@@ -1004,6 +1099,47 @@ index e5bab22..1495423 100644
      SurfaceBase(const SurfaceParams& params, const SurfaceFlagBits& initial_flag_bits);
      ~SurfaceBase();
  
+diff --git a/src/video_core/renderer_vulkan/porte_repeat.h b/src/video_core/renderer_vulkan/porte_repeat.h
+new file mode 100644
+index 0000000..4c5d4ed
+--- /dev/null
++++ b/src/video_core/renderer_vulkan/porte_repeat.h
+@@ -0,0 +1,35 @@
++// PORTE (Ultra Moon, interpolação): "gravar e repetir".
++// The first redraw of an interpolation sequence is recorded (the scheduler's commands are copied); the other
++// pictures of the sequence send the same commands again, with only the vertex shader uniforms (the mixed
++// matrices) replaced. Everything here is used only while the frontend asks for it (PORTE_INTERP_REPETIR).
++#pragma once
++
++#include <functional>
++#include <utility>
++#include <vector>
++#include "common/common_types.h"
++#include "video_core/renderer_vulkan/vk_common.h"
++
++namespace Vulkan {
++
++class ResourcePool;
++
++struct PorteCapture {
++    std::vector<std::function<void(vk::CommandBuffer)>> cmds; ///< copies of the recorded commands
++    bool bad = false;               ///< something that cannot be repeated was recorded
++    std::vector<int> slot_draw;     ///< per pipeline bind: which draw of the list (-1 = none)
++    std::vector<u32> slot_offset0;  ///< per pipeline bind: its original vertex shader uniform offset
++    std::vector<char> slot_top;     ///< per pipeline bind: drawn into the top screen (16:9 widens its projection)
++    std::vector<std::pair<ResourcePool*, std::size_t>> sets; ///< descriptor sets taken while recording
++};
++
++/// main thread: the capture being recorded (null = not recording)
++inline PorteCapture* g_porte_capturing = nullptr;
++/// main thread: the draw being bound goes into the top screen (set by the rasterizer before each bind)
++inline bool g_porte_draw_top = false;
++/// main thread: which draw of the list is being drawn now (set by the frontend)
++inline int g_porte_draw_idx = -1;
++/// worker thread: the uniform offsets of the repeat being executed (null = the recorded ones)
++inline const u32* g_porte_exec_table = nullptr;
++
++} // namespace Vulkan
 diff --git a/src/video_core/renderer_vulkan/renderer_vulkan.cpp b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 index 5221fdf..3d46eab 100644
 --- a/src/video_core/renderer_vulkan/renderer_vulkan.cpp

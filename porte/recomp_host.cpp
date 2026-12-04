@@ -249,6 +249,76 @@ static DWORD g60Desde = 0, g60T0 = 0; // PORTE_60FPS_DESDE=ms: só força depois
 static std::map<std::string, uint64_t> gEsperasN;
 static std::wstring gEsperasPath;
 static DWORD gEsperasT0 = 0, gEsperasLast = 0;
+// (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon). The blur some areas get at higher resolutions (a scale
+// bug): the users' Gateway cheat 0042DA50 (UM 1.0) / 0042DA4C (US 1.0) = EA000000 turns the "beq" of a 5-instruction
+// virtual function into "b", so it always returns without calling the function that turns the blur pass on:
+//     ldr r0, [r0, #0xC] ; cmp r0, #0 ; beq ret ; b <blur on> ; ret: bx lr
+// It is only called through a pointer (vtable 0x64C528): native code reaches it by dispatch -> recomp_fn and the JIT by
+// its svc -> recomp_fn too. So its recomp_fn entry is swapped for FnSemBorrao (the patched code), and the cheat word
+// is also written into the game's code (for the JIT, when the function is not native). Found by its own instructions
+// (1.0 and 1.2 of both games); anything else = nothing is touched.
+static bool gBorraoQuer = false;    // the option
+static int gBorraoIdx = -1;         // the function in recomp_fn (-1: not found / not these games)
+static uint32_t gBorraoFn = 0;      // its address in the game
+static Fn gBorraoOrig = nullptr;
+static void FnSemBorrao(Cpu* s)
+{
+    s->r[0] = gMem->Read32(s->r[0] + 0xC);   // ldr r0, [r0, #0xC]
+    s->n = s->r[0] >> 31;                     // cmp r0, #0
+    s->z = s->r[0] == 0;
+    s->c = 1;
+    s->v = 0;
+    s->icount += 3;                           // (the patched "b" skips the call) bx lr
+}
+static void AplicaSemBorrao()
+{
+    if (!gActive || !gAddr || !gFn || !gMem) return;
+    if (gBorraoIdx < 0)
+    {
+        if (!Jogos::gAtual || (Jogos::gAtual->tidLow != 0x001B5100 && Jogos::gAtual->tidLow != 0x001B5000)) return;
+        for (uint32_t e : { 0x0042DA48u, 0x0042DA44u, 0x0042F338u, 0x0042F334u })
+        {
+            const uint32_t* p = std::lower_bound(gAddr, gAddr + gCount, e);
+            if (p == gAddr + gCount || *p != e) continue;
+            const int i = (int)(p - gAddr);
+            const uint32_t w0 = gOrigMain.size() > (size_t)i && gOrigMain[i] ? gOrigMain[i] : gMem->Read32(e);
+            const uint32_t w3 = gMem->Read32(e + 12);
+            if (w0 == 0xE590000Cu && gMem->Read32(e + 4) == 0xE3500000u && (gMem->Read32(e + 8) == 0x0A000000u || gMem->Read32(e + 8) == 0xEA000000u) &&
+                (w3 >> 24) == 0xEA && gMem->Read32(e + 16) == 0xE12FFF1Eu)
+            {
+                gBorraoIdx = i;
+                gBorraoFn = e;
+                gBorraoOrig = gFn[i];
+                break;
+            }
+        }
+        if (gBorraoIdx < 0) { fprintf(stderr, "borrão: função não encontrada neste jogo/versão (nada mudado)\n"); return; }
+    }
+    const Fn want = gBorraoQuer ? FnSemBorrao : gBorraoOrig;
+    if (gFn[gBorraoIdx] != want)
+    {
+        DWORD old = 0;
+        Fn* slot = const_cast<Fn*>(&gFn[gBorraoIdx]);
+        if (VirtualProtect(slot, sizeof(Fn), PAGE_READWRITE, &old))
+        {
+            *slot = want;
+            VirtualProtect(slot, sizeof(Fn), old, &old);
+        }
+    }
+    const uint32_t word = gBorraoQuer ? 0xEA000000u : 0x0A000000u;   // the cheat / the original "beq"
+    if (gMem->Read32(gBorraoFn + 8) != word)
+    {
+        gMem->Write32(gBorraoFn + 8, word);
+        if (gSystem) gSystem->InvalidateCacheRange(gBorraoFn + 8, 4);
+    }
+    fprintf(stderr, "borrão: %s (função %08X)\n", gBorraoQuer ? "removido" : "normal", (unsigned)gBorraoFn);
+}
+void SemBorrao(bool on)
+{
+    gBorraoQuer = on;
+    AplicaSemBorrao();
+}
+
 static void PatchMain(Core::System& system)
 {
     for (int i : gPatched)
@@ -773,6 +843,7 @@ bool Start(Core::System& system, const std::wstring& exeDir)
     }
     PatchMain(system);
     gActive = true;
+    AplicaSemBorrao();   // (04/12) Gráficos > Remover borrão
     int modFns = 0;
     for (int k = 0; k < gModCount; k++) modFns += gModNfn[k];
     fprintf(stderr, "recomp: %d funções nativas no programa principal, %d módulos com %d funções (ligadas quando carregam)\n",
@@ -907,6 +978,7 @@ static void CheckState(Core::System& system)
             if (want && gMem->Read32(gAddr[i]) != want) { gMem->Write32(gAddr[i], want); fixed++; }
         }
         RescanModules();
+        AplicaSemBorrao();   // (04/12) a state load brings the game's own code back: the cheat word again
         for (u32 c = 0; c < system.GetNumCores(); c++) system.GetCore(c).ClearInstructionCache();
         fprintf(stderr, "recomp: estado carregado: programa principal acertado (%d palavras)\n", fixed);
     }
@@ -1751,7 +1823,10 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
     cpu.SetVFPSystemReg(VFP_FPSCR, s.fpscr);
     uint32_t nc = (cpsr & ~0xF80F0000u) | (s.n << 31) | (s.z << 30) | (s.c << 29) | (s.v << 28) | (s.q << 27) | ((s.ge & 0xF) << 16);
     uint32_t pc = usePc ? forcePc : (s.fault == 0) ? entryLr : s.miss;
-    if (!usePc && s.fault && (pc & ~1u) == entry)
+    // (04/12) only when it ran (almost) nothing: an entry inside a loop (a return point after a call, from the
+    // extras lists) can run the whole loop and come back to its own first instruction - that is progress, and the
+    // JIT goes on at our svc there, which runs it natively again. These were 1/3 of all the trips back to the JIT.
+    if (!usePc && s.fault && (pc & ~1u) == entry && s.icount <= 1)
     {
         // handed back on its own first instruction: that is our svc, so it would call us again
         // forever. Switch this function off: the game's instruction goes back, the JIT runs it.
