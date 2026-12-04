@@ -251,14 +251,13 @@ bool DllBoa(const std::wstring& p)
     fclose(f);
     return cab && sz >= (1 << 20);
 }
+// non-empty files in dir and its subfolders (the controller icons are in icones_controle\ps and \xbox)
 int ContaArquivos(const std::wstring& dir)
 {
     int n = 0;
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    do if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (fd.nFileSizeLow || fd.nFileSizeHigh)) n++; while (FindNextFileW(h, &fd));
-    FindClose(h);
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+        if (it->is_regular_file(ec) && it->file_size(ec) > 0) n++;
     return n;
 }
 void Atualizar()
@@ -475,13 +474,19 @@ Copia CopiaSave(const Jogos::Jogo* j, const wchar_t* motivo)
 const wchar_t* kPastaNova = L"atualizacao_nova";          // the zip opened here first
 const wchar_t* kPastaAnterior = L"atualizacao_anterior";  // the replaced files (removed at the next start)
 const wchar_t* kTravaAtualizacao = L"Local\\PokemonAlolaPC_atualizando";
-enum { APL_OK, APL_ZIP, APL_INCOMPLETO, APL_TROCA, APL_TEMPO };
+enum { APL_OK, APL_ZIP, APL_INCOMPLETO, APL_TROCA, APL_TEMPO, APL_OCUPADO };
 DWORD WINAPI AplicaThread(void* pw)
 {
     namespace fs = std::filesystem;
     const HWND w = (HWND)pw;
     // (Astra 6ª #25) one update at a time in this install (a second launcher does not clean what this one uses)
     HANDLE trava = CreateMutexW(nullptr, TRUE, kTravaAtualizacao);
+    if (trava && GetLastError() == ERROR_ALREADY_EXISTS)   // another launcher is applying an update: this one stops
+    {
+        CloseHandle(trava);
+        PostMessageW(w, WM_APLICOU, APL_OCUPADO, 0);
+        return 0;
+    }
     auto fim = [&](int r) { if (trava) { ReleaseMutex(trava); CloseHandle(trava); } PostMessageW(w, WM_APLICOU, r, 0); return (DWORD)0; };
     std::error_code ec;
     const fs::path dir(gDir), nova = dir / kPastaNova, ant = dir / kPastaAnterior;
@@ -1326,7 +1331,9 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (wp != APL_OK)
         {
             DeleteFileW(gZipTemp.c_str());
-            Status(w, wp == APL_TEMPO ? T(L"A atualização demorou demais e foi cancelada; nada foi trocado. Tente de novo.",
+            Status(w, wp == APL_OCUPADO ? T(L"Outro launcher já está atualizando esta instalação; espere ele terminar.",
+                                            L"Another launcher is already updating this install; wait for it to finish.")
+                    : wp == APL_TEMPO ? T(L"A atualização demorou demais e foi cancelada; nada foi trocado. Tente de novo.",
                                           L"The update took too long and was cancelled; nothing was replaced. Try again.")
                     : wp == APL_INCOMPLETO ? T(L"O zip da atualização veio incompleto; nada foi trocado. Tente de novo.",
                                                L"The update zip is incomplete; nothing was replaced. Try again.")

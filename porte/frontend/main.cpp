@@ -942,7 +942,8 @@ static bool BackupGameSave()
     fs::create_directories(dir, ec);
     std::vector<fs::path> old;
     for (const auto& e : fs::directory_iterator(dir, ec))
-        if (e.is_regular_file() && e.path().filename().wstring().rfind(L"main_", 0) == 0) old.push_back(e.path());
+        if (e.is_regular_file() && e.path().filename().wstring().rfind(L"main_", 0) == 0 && e.path().extension() == L".bin")   // (not a .parcial)
+            old.push_back(e.path());
     std::sort(old.begin(), old.end());
     if (!old.empty())
     {
@@ -4212,6 +4213,18 @@ namespace PorteLog { void ReplayHook(float t, double ms, int mixed, int jumped) 
 // (03/12) <dados>\sessao.txt for the launcher's crash report: "aberta" while the game runs, "fechada" after a normal
 // exit, "queda" (with the code) when it crashes. Left at "aberta" (killed, power cut) also counts as not closed well
 static int gEmuParou = 0;   // (03/12) "A emulação parou": its status code
+// (04/12, v0.3, Astra 6ª #20) the launcher restored a save of this game (sem_retomar_<id>.txt): "Continue where you
+// left off" skips once. The mark is read and removed at every start, with the option on or off (never left behind)
+static bool gSaveRestaurado = false;
+static void LeMarcaRestauracao()
+{
+    char mark[48];
+    snprintf(mark, sizeof(mark), "sem_retomar_%08x.txt", (unsigned)(gProgramId & 0xFFFFFFFF));
+    const std::wstring markPath = Widen(gDataDir + mark);
+    if (GetFileAttributesW(markPath.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    DeleteFileW(markPath.c_str());
+    gSaveRestaurado = true;
+}
 static void Sessao(const char* estado, unsigned long codigo = 0)
 {
     if (FILE* f = _wfopen(Widen(gDataDir + "sessao.txt").c_str(), L"w"))
@@ -4440,6 +4453,7 @@ int main(int argc, char** argv)
 #endif
     system.GPU().ApplyPerProgramSettings(gProgramId);
     ApplyLive();
+    if (!hidden || getenv("PORTE_AUTOLOAD_TESTE")) LeMarcaRestauracao();
     // (22/11) Discord: background tests only with PORTE_DISCORD_TESTE=<id>. (04/12, v0.3, Astra 6ª #35/#42) started
     // only now, with the game known from the ROM (no thread alive on the early exits, and the right name)
     if (const char* dt = getenv("PORTE_DISCORD_TESTE")) DiscordRpc::Start(dt, kGameName);
@@ -4673,13 +4687,8 @@ int main(int argc, char** argv)
                 autoDone = true;
                 // (04/12, v0.3, Astra 6ª #20) the launcher has just restored a save of this game: the automatic state
                 // is from before it, so this time the game starts from the restored save (the state stays for later)
-                char mark[48];
-                snprintf(mark, sizeof(mark), "sem_retomar_%08x.txt", (unsigned)(gProgramId & 0xFFFFFFFF));
-                const std::wstring markPath = Widen(gDataDir + mark);
-                const bool restored = GetFileAttributesW(markPath.c_str()) != INVALID_FILE_ATTRIBUTES;
-                if (restored)
+                if (gSaveRestaurado)
                 {
-                    DeleteFileW(markPath.c_str());
                     Toast(T("Save restaurado pelo launcher: começando por ele (o estado automático ficou guardado)",
                             "Save restored by the launcher: starting from it (the automatic state was kept)"));
                     fprintf(stderr, "estado automático NÃO carregado: save restaurado pelo launcher\n");
@@ -5305,7 +5314,8 @@ int main(int argc, char** argv)
                 if (system.IsPoweredOn())
                 {
                     const unsigned long long sd = system.DSP().porte_descartados.exchange(0), sf = system.DSP().porte_faltantes.exchange(0);
-                    if (sd || sf) PorteLog::Line("som: fila cheia descartou %llu, faltaram %llu (amostras estéreo)%s", sd, sf,
+                    const bool pausado = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause || gPhoto.on;   // (no samples then: expected)
+                    if ((sd || sf) && !pausado) PorteLog::Line("som: fila cheia descartou %llu, faltaram %llu (amostras estéreo)%s", sd, sf,
                                                  gTurbo ? " [acelerando]" : gUnfocusedPause ? " [pausado]" : "");
                 }
                 static int modStep = 0;
