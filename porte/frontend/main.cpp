@@ -101,9 +101,9 @@ static const int kDefaultTheme = 0;                 // the blue "X" theme
 #endif
 static const char* kGameName = "Pokémon " PORTE_GAME_LETTER;
 #if defined(PORTE_RECOMP_ON)
-static const char* kVersion = "Pokémon Ultra Moon PC 0.1 (test: recompiled code)";
+static const char* kVersion = "Pokémon Alola PC " PORTE_VERSAO " (recompiled code)";   // (04/12, v0.3) versao.h
 #elif defined(PORTE_GAME_UM)
-static const char* kVersion = "Pokémon Ultra Moon PC 0.1 Vulkan (teste)";
+static const char* kVersion = "Pokémon Alola PC " PORTE_VERSAO " Vulkan (JIT)";
 #else
 static const char* kVersion = "Pokémon " PORTE_GAME_LETTER " PC 0.3 Vulkan (teste)";
 #endif
@@ -199,6 +199,7 @@ struct Config
     int saturation = 100;        // picture saturation, % (0..200)
     int sharpness = 0;           // picture sharpening, % (0..100)
     bool fxaa = false;           // FXAA on the game picture
+    bool semBorrao = true;       // (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon)
     bool autoBudget = true;      // interpolation: lower the extra pictures when the game falls behind
     bool autoSaveExit = false;   // save state "automático" (slot 11) when the game is closed
     bool autoLoadStart = false;  // ... and load it when the game opens
@@ -339,6 +340,7 @@ static void LoadConfig()
     gCfg.saturation = std::clamp(num("saturacao", gCfg.saturation), 0, 200);
     gCfg.sharpness = std::clamp(num("nitidez", gCfg.sharpness), 0, 100);
     gCfg.fxaa = num("fxaa", gCfg.fxaa) != 0;
+    gCfg.semBorrao = num("remover_borrao", gCfg.semBorrao) != 0;
     gCfg.autoBudget = num("orcamento_auto", gCfg.autoBudget) != 0;
     gCfg.autoSaveExit = num("salvar_ao_sair", gCfg.autoSaveExit) != 0;
     gCfg.autoLoadStart = num("continuar_ao_abrir", gCfg.autoLoadStart) != 0;
@@ -406,7 +408,7 @@ static void SaveConfig()
       << "mudo_ao_acelerar=" << gCfg.muteTurbo << "\n" << "modo_tela_cheia=" << gCfg.fsMode << "\n"
       << "zona_morta=" << gCfg.deadzone << "\n" << "prioridade=" << gCfg.priority << "\n"
       << "brilho=" << gCfg.brightness << "\n" << "gama=" << gCfg.gamma << "\n"
-      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n"
+      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n" << "remover_borrao=" << gCfg.semBorrao << "\n"
       << "orcamento_auto=" << gCfg.autoBudget << "\n" << "salvar_ao_sair=" << gCfg.autoSaveExit << "\n"
       << "continuar_ao_abrir=" << gCfg.autoLoadStart << "\n" << "backup_save=" << gCfg.saveBackup << "\n"
       << "escala_menu=" << gCfg.uiScale << "\n" << "cor_destaque=" << gCfg.accent << "\n" << "animacoes_menu=" << gCfg.menuAnim << "\n"
@@ -940,7 +942,8 @@ static bool BackupGameSave()
     fs::create_directories(dir, ec);
     std::vector<fs::path> old;
     for (const auto& e : fs::directory_iterator(dir, ec))
-        if (e.is_regular_file() && e.path().filename().wstring().rfind(L"main_", 0) == 0) old.push_back(e.path());
+        if (e.is_regular_file() && e.path().filename().wstring().rfind(L"main_", 0) == 0 && e.path().extension() == L".bin")   // (not a .parcial)
+            old.push_back(e.path());
     std::sort(old.begin(), old.end());
     if (!old.empty())
     {
@@ -951,10 +954,31 @@ static bool BackupGameSave()
     char name[64];
     const time_t t = time(nullptr);
     strftime(name, sizeof(name), "main_%Y%m%d_%H%M%S.bin", localtime(&t));
-    std::ofstream o(dir / name, std::ios::binary);
-    o.write((const char*)d.data(), (std::streamsize)d.size());
-    o.close();
-    old.push_back(dir / name);
+    // (04/12, v0.3, Astra 6ª #19) written to a temporary, read back and compared, and only then given its name; the
+    // oldest copies are removed only after the new one is in place (a failed write never costs a good backup)
+    const fs::path fin = dir / name, tmp = dir / (std::string(name) + ".parcial");
+    if (fs::exists(fin, ec)) return false;   // (one this second already)
+    bool ok = false;
+    {
+        std::ofstream o(tmp, std::ios::binary);
+        o.write((const char*)d.data(), (std::streamsize)d.size());
+        o.close();
+        ok = !o.fail();
+    }
+    if (ok)
+    {
+        std::ifstream g(tmp, std::ios::binary);
+        std::vector<u8> back((std::istreambuf_iterator<char>(g)), {});
+        ok = back == d;
+    }
+    if (ok) { fs::rename(tmp, fin, ec); ok = !ec; }
+    if (!ok)
+    {
+        fs::remove(tmp, ec);
+        fprintf(stderr, "save: o backup FALHOU (disco cheio ou sem permissão?); os backups antigos foram mantidos\n");
+        return false;
+    }
+    old.push_back(fin);
     while (old.size() > 10) { fs::remove(old.front(), ec); old.erase(old.begin()); }
     fprintf(stderr, "save: backup %s\n", name);
     return true;
@@ -1000,21 +1024,31 @@ static bool ModSet(const std::string& name)
     std::error_code ec;
     const fs_m::path act = ModActiveDir(), lib = ModLibDir();
     fs_m::create_directories(lib, ec);
+    // (04/12, v0.3, Astra 6ª #22) the chosen mod must exist before the active one is moved away
+    const fs_m::path src = name.empty() ? fs_m::path() : lib / fs_m::path(Widen(name));
+    if (!name.empty() && !fs_m::is_directory(src, ec)) { fprintf(stderr, "mods: %s não existe na biblioteca\n", name.c_str()); return false; }
+    fs_m::path back;   // where the previously active mod went (empty: there was none)
     if (fs_m::exists(act, ec))
     {
         std::string old;
         { std::ifstream f(act / "porte_mod_nome.txt"); std::getline(f, old); }
         if (old.empty()) { char b[48]; const time_t t = time(nullptr); strftime(b, sizeof(b), "mod_antigo_%Y%m%d_%H%M%S", localtime(&t)); old = b; }
-        fs_m::path back = lib / fs_m::path(Widen(old));
-        if (fs_m::exists(back, ec)) back += L"_2";
+        back = lib / fs_m::path(Widen(old));
+        for (int i = 2; fs_m::exists(back, ec) && i < 100; i++) back = lib / fs_m::path(Widen(old + "_" + std::to_string(i)));
         fs_m::rename(act, back, ec);
         if (ec) { fprintf(stderr, "mods: não deu para tirar o mod ativo (%s)\n", ec.message().c_str()); return false; }
     }
     if (!name.empty())
     {
         fs_m::create_directories(act.parent_path(), ec);
-        fs_m::rename(lib / fs_m::path(Widen(name)), act, ec);
-        if (ec) { fprintf(stderr, "mods: não deu para ligar %s (%s)\n", name.c_str(), ec.message().c_str()); return false; }
+        fs_m::rename(src, act, ec);
+        if (ec)
+        {
+            fprintf(stderr, "mods: não deu para ligar %s (%s)\n", name.c_str(), ec.message().c_str());
+            std::error_code ec2;
+            if (!back.empty()) fs_m::rename(back, act, ec2);   // the previous mod goes back in use
+            return false;
+        }
         std::ofstream(act / "porte_mod_nome.txt") << name;
     }
     fprintf(stderr, "mods: ativo agora = %s\n", name.empty() ? "(nenhum)" : name.c_str());
@@ -1072,6 +1106,9 @@ struct MenuItem
     bool collapsed = false;            // (section titles) folded
     std::vector<std::string> opts;     // the choices of a list setting (shown in a dropdown); empty = none
     int optIdx = -1;                   // which one is chosen now
+    // (04/12, v0.3, Astra 7ª #01) set the choice 'idx' of the dropdown at once (instead of change() step by step:
+    // the audio output reopened every device in between)
+    std::function<void(int)> pick;
 };
 static double NowSec();   // (defined with the presentation code)
 static void OptsArr(MenuItem& m, const char* const* names, int n, int idx)
@@ -1168,9 +1205,16 @@ static bool HttpGetTexto(const std::wstring& url, std::string& out)
         WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &st, &n, WINHTTP_NO_HEADER_INDEX);
         if (st == 200)
         {
+            // (04/12, v0.3, Astra 6ª #34) a read error is a failure (before, a cut answer counted as a whole one)
             ok = true;
             char buf[16384];
-            for (DWORD rd = 0; WinHttpReadData(r, buf, sizeof(buf), &rd) && rd; rd = 0) out.append(buf, rd);
+            for (;;)
+            {
+                DWORD rd = 0;
+                if (!WinHttpReadData(r, buf, sizeof(buf), &rd)) { ok = false; break; }
+                if (rd == 0) break;
+                out.append(buf, rd);
+            }
         }
     }
     if (r) WinHttpCloseHandle(r);
@@ -2474,6 +2518,12 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back({ T("FXAA (suavizar serrilhado)", "FXAA (smooth jaggies)"), OnOff(gCfg.fxaa), [](int) { gCfg.fxaa = !gCfg.fxaa; }, nullptr, false,
                        T("Suaviza os degraus nas bordas dos objetos. Mais útil em resolução baixa (1x-2x); quase não pesa", "Smooths the steps along the edges of objects. Most useful at a low resolution (1x-2x); almost free") });
         it.back().def = T("Desligado", "Off");
+        // (04/12) the blur some areas get at higher resolutions (Ultra Sun / Ultra Moon only; Recomp::SemBorrao)
+        it.push_back({ T("Remover borrão (Ultra Sun / Ultra Moon)", "Remove blur (Ultra Sun / Ultra Moon)"), OnOff(gCfg.semBorrao),
+                       [](int) { gCfg.semBorrao = !gCfg.semBorrao; Recomp::SemBorrao(gCfg.semBorrao); }, nullptr, false,
+                       T("Tira o borrão que algumas áreas ganham em resolução alta (um defeito de escala). Só nos Ultra; no Sun e no Moon não muda nada",
+                         "Removes the blur some areas get at a high resolution (a scaling bug). Ultra games only; no change in Sun and Moon") });
+        it.back().def = T("Ligado", "On");
         it.push_back({ T("Suavizar imagem ao esticar", "Smooth when stretching"), OnOff(v.filter_mode.GetValue()),
                        Toggle([&] { return v.filter_mode.GetValue(); }, [&](bool b) { v.filter_mode.SetValue(b); }) });
         it.push_back({ T("Escala inteira", "Integer scaling"), OnOff(v.use_integer_scaling.GetValue()),
@@ -2606,30 +2656,46 @@ static std::vector<MenuItem> BuildItems(int page)
                        T("Sem som acelerado enquanto o Tab está valendo", "No sped-up sound while Tab is on") }); it.back().def = T("Desligado", "Off");
         {
             // the sink's devices (Settings::values.output_device: "Auto" = the system's default)
+            // (04/12, v0.3, Astra 7ª #12/#13) every device (the dropdown scrolls; before, only the first 12), and the
+            // list is asked again only every 5 s even when it came back empty
             static std::vector<std::string> devs;
             static Uint64 listedAt = 0;
-            if (devs.empty() || SDL_GetTicks64() - listedAt > 5000)
+            static bool listed = false;
+            if (!listed || SDL_GetTicks64() - listedAt > 5000)
             {
+                listed = true;
                 listedAt = SDL_GetTicks64();
                 const auto& sd = AudioCore::GetSinkDetails(v.output_type.GetValue());
                 devs = sd.list_devices ? sd.list_devices() : std::vector<std::string>{};
-                if (devs.size() > 12) devs.resize(12);
             }
             std::vector<std::string> o { T("Padrão do sistema", "System default") };
             int cur = 0;
-            for (size_t k = 0; k < devs.size(); k++) { o.push_back(devs[k]); if (devs[k] == v.output_device.GetValue()) cur = (int)k + 1; }
+            for (size_t k = 0; k < devs.size(); k++) { o.push_back(devs[k]); if (!cur && devs[k] == v.output_device.GetValue()) cur = (int)k + 1; }
+            const bool missing = !cur && v.output_device.GetValue() != "Auto" && !v.output_device.GetValue().empty();
+            if (missing) { o.push_back(v.output_device.GetValue() + T(" (desconectado)", " (disconnected)")); cur = (int)o.size() - 1; }
+            // (Astra 7ª #01) ONE device change per choice: the sink is reopened only when the device really changed
+            static auto setDev = [](const std::string& dev) {
+                auto& vv = Settings::values;
+                if (dev == vv.output_device.GetValue()) return;
+                vv.output_device.SetValue(dev);
+                auto& sys = Core::System::GetInstance();
+                if (sys.IsPoweredOn()) sys.DSP().SetSink(vv.output_type.GetValue(), vv.output_device.GetValue());
+                fprintf(stderr, "som: saída trocada para \"%s\"\n", dev.c_str());
+            };
             it.push_back({ T("Saída de som", "Audio output"), o[cur],
                            [](int d) {
                                auto& vv = Settings::values;
                                int c = 0;
-                               for (size_t k = 0; k < devs.size(); k++) if (devs[k] == vv.output_device.GetValue()) c = (int)k + 1;
+                               for (size_t k = 0; k < devs.size(); k++) if (devs[k] == vv.output_device.GetValue()) { c = (int)k + 1; break; }
                                const int n = (int)devs.size() + 1;
                                c = (c + d + n) % n;
-                               vv.output_device.SetValue(c == 0 ? std::string("Auto") : devs[c - 1]);
-                               auto& sys = Core::System::GetInstance();
-                               if (sys.IsPoweredOn()) sys.DSP().SetSink(vv.output_type.GetValue(), vv.output_device.GetValue());
+                               setDev(c == 0 ? std::string("Auto") : devs[c - 1]);
                            }, nullptr, false, T("Onde o som do jogo toca (fones, caixas, TV...). Troca na hora", "Where the game sound plays (headphones, speakers, TV...). Changes at once") });
             it.back().opts = o; it.back().optIdx = cur; it.back().def = o[0];
+            it.back().pick = [](int idx) {
+                if (idx == 0) setDev("Auto");
+                else if (idx - 1 < (int)devs.size()) setDev(devs[idx - 1]);   // (the "disconnected" entry: nothing to do)
+            };
         }
         {
             // microphone (the game asks for it in a few places): off, static noise or a real microphone (+ which one)
@@ -2646,12 +2712,13 @@ static std::vector<MenuItem> BuildItems(int page)
             {
                 static std::vector<std::string> mics;
                 static Uint64 listedAt = 0;
-                if (mics.empty() || SDL_GetTicks64() - listedAt > 5000)
+                static bool listed = false;
+                if (!listed || SDL_GetTicks64() - listedAt > 5000)
                 {
+                    listed = true;
                     listedAt = SDL_GetTicks64();
                     const auto& idt = AudioCore::GetInputDetails(AudioCore::InputType::Cubeb);
                     mics = idt.list_devices ? idt.list_devices() : std::vector<std::string>{};
-                    if (mics.size() > 12) mics.resize(12);
                 }
                 std::vector<std::string> o { T("Padrão do sistema", "System default") };
                 int c = 0;
@@ -2975,7 +3042,9 @@ static std::vector<MenuItem> VisibleItems(int page)
 // choosing in a dropdown: as many steps as needed, through the setting's own change() (cyclic or clamped alike)
 static void ApplyOpt(MenuItem& m, int target)
 {
-    if (m.opts.empty() || !m.change || target == m.optIdx) return;
+    if (m.opts.empty() || target == m.optIdx) return;
+    if (m.pick) { m.pick(target); ApplyLive(); return; }
+    if (!m.change) return;
     const int d = target > m.optIdx ? 1 : -1;
     for (int k = m.optIdx; k != target; k += d) m.change(d);
     ApplyLive();
@@ -3607,8 +3676,14 @@ static void PadSensores()
     PorteMotion::temSensor = gPad && SDL_GameControllerHasSensor(gPad, SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(gPad, SDL_SENSOR_ACCEL);
     if (PorteMotion::temSensor)
     {
-        SDL_GameControllerSetSensorEnabled(gPad, SDL_SENSOR_GYRO, SDL_TRUE);
-        SDL_GameControllerSetSensorEnabled(gPad, SDL_SENSOR_ACCEL, SDL_TRUE);
+        // (04/12, v0.3, Astra 6ª #43) a sensor that does not turn on is not announced as working
+        const bool okG = SDL_GameControllerSetSensorEnabled(gPad, SDL_SENSOR_GYRO, SDL_TRUE) == 0;
+        const bool okA = SDL_GameControllerSetSensorEnabled(gPad, SDL_SENSOR_ACCEL, SDL_TRUE) == 0;
+        if (!okG || !okA)
+        {
+            fprintf(stderr, "giroscópio: o controle declara o sensor, mas ele não ligou (%s)\n", SDL_GetError());
+            PorteMotion::temSensor = false;
+        }
     }
     fprintf(stderr, "giroscópio: controle %s %s\n", gPad && SDL_GameControllerName(gPad) ? SDL_GameControllerName(gPad) : "?",
             PorteMotion::temSensor ? "TEM sensor de movimento" : "sem sensor de movimento");
@@ -3629,6 +3704,13 @@ static void MotionUpdate()
     const float dt = oldT ? std::clamp((now - oldT) / 1000.f, 0.001f, 0.1f) : 0.016f;
     oldT = now;
     const bool menu = gMenu.open;
+    // (04/12, v0.3, Astra 6ª #44) the stick's reference starts again after the menu, a mode change or another controller:
+    // the stick moved in the menu no longer turns into one huge rotation in the first frame back
+    static int oldMode = -1;
+    static SDL_GameController* oldPad = nullptr;
+    static bool oldMenu = false;
+    const bool resetQ = oldMode != gCfg.gyro || oldPad != gPad || (oldMenu && !menu);
+    oldMode = gCfg.gyro; oldPad = gPad; oldMenu = menu;
     if (gCfg.gyro == 0 && gPad && PorteMotion::temSensor && !menu)
     {
         float ac[3], gy[3];
@@ -3651,6 +3733,7 @@ static void MotionUpdate()
             const float ang = std::min((len - 0.15f) / 0.85f, 1.f) * Common::PI / 4.f;   // up to 45 degrees
             q = Common::MakeQuaternion(Common::MakeVec(-y, 0.f, x), ang);
         }
+        if (resetQ) oldQ = q;   // (the first sample after a reset: no rotation)
         const auto inv = q.Inverse();
         auto rate = ((q - oldQ) * inv).xyz * 2.f;
         rate *= 1.f / dt / Common::PI * 180.f;
@@ -4130,6 +4213,18 @@ namespace PorteLog { void ReplayHook(float t, double ms, int mixed, int jumped) 
 // (03/12) <dados>\sessao.txt for the launcher's crash report: "aberta" while the game runs, "fechada" after a normal
 // exit, "queda" (with the code) when it crashes. Left at "aberta" (killed, power cut) also counts as not closed well
 static int gEmuParou = 0;   // (03/12) "A emulação parou": its status code
+// (04/12, v0.3, Astra 6ª #20) the launcher restored a save of this game (sem_retomar_<id>.txt): "Continue where you
+// left off" skips once. The mark is read and removed at every start, with the option on or off (never left behind)
+static bool gSaveRestaurado = false;
+static void LeMarcaRestauracao()
+{
+    char mark[48];
+    snprintf(mark, sizeof(mark), "sem_retomar_%08x.txt", (unsigned)(gProgramId & 0xFFFFFFFF));
+    const std::wstring markPath = Widen(gDataDir + mark);
+    if (GetFileAttributesW(markPath.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    DeleteFileW(markPath.c_str());
+    gSaveRestaurado = true;
+}
 static void Sessao(const char* estado, unsigned long codigo = 0)
 {
     if (FILE* f = _wfopen(Widen(gDataDir + "sessao.txt").c_str(), L"w"))
@@ -4170,9 +4265,6 @@ int main(int argc, char** argv)
     // (22/11) Sistema > Log avançado (or PORTE_LOG=1): stderr and everything else to <dados>\log\porte_*.txt
     if ((gCfg.logAdv && !hidden) || getenv("PORTE_LOG"))
         if (PorteLog::Start(Widen(gDataDir))) PorteLog::Header(kVersion, kGameName, Widen(ConfigPath()));
-    // (22/11) Discord: background tests only with PORTE_DISCORD_TESTE=<id>
-    if (const char* dt = getenv("PORTE_DISCORD_TESTE")) DiscordRpc::Start(dt, kGameName);
-    else if (gCfg.discord && !hidden) DiscordRpc::Start(gCfg.discordId.empty() ? DiscordRpc::kDiscordIdPadrao : gCfg.discordId, kGameName);
     if (gCfg.lang < 0) gCfg.lang = 1;   // (23/11) English by default, whatever the Windows language (Português in the menu)
     // (20/11) one copy of the game at a time: two would share the same save folder (a save could be overwritten by
     // the other). Background tests run several at once and are allowed
@@ -4186,7 +4278,6 @@ int main(int argc, char** argv)
             return 4;
         }
     }
-    if (!hidden || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");   // (03/12) the launcher's crash report
     if (!hidden || getenv("PORTE_TESTE_ATUALIZA")) ChecaAtualizacaoJogo();   // (03/12) a newer version? (background)
     if (getenv("PORTE_SCALE")) Settings::values.resolution_factor.SetValue(atoi(getenv("PORTE_SCALE")));
     // (testing aid, 22/11) PORTE_API=software|opengl: another renderer, to compare the picture (e.g. the gray skin)
@@ -4258,9 +4349,16 @@ int main(int argc, char** argv)
         rom = PickRom();
         if (!rom.empty()) { std::ofstream f(P(RomPathFile())); f << rom; }
     }
-    if (rom.empty()) return 2;
+    if (rom.empty()) return 2;   // (cancelled: no session was opened, so the launcher sees no crash)
+    // (03/12) the launcher's crash report. (04/12, v0.3, Astra 6ª #36) opened only after the ROM was chosen
+    if (!hidden || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) { Error(std::string("SDL: ") + SDL_GetError()); return 1; }
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0)
+    {
+        Error(std::string("SDL: ") + SDL_GetError());
+        if (!hidden || getenv("PORTE_TESTE_SESSAO")) Sessao("fechada");   // (explained on screen, not a crash)
+        return 1;
+    }
     for (const auto& m : Service::service_module_map) Settings::values.lle_modules.emplace(m.name, false);
     InputCommon::Init();   // after SDL_Init: it then leaves the event loop to us
     Input::RegisterFactory<Input::MotionDevice>("porte_motion", std::make_shared<PorteMotion::Factory>());   // (03/12) Controles > Giroscópio
@@ -4355,12 +4453,18 @@ int main(int argc, char** argv)
 #endif
     system.GPU().ApplyPerProgramSettings(gProgramId);
     ApplyLive();
+    if (!hidden || getenv("PORTE_AUTOLOAD_TESTE")) LeMarcaRestauracao();
+    // (22/11) Discord: background tests only with PORTE_DISCORD_TESTE=<id>. (04/12, v0.3, Astra 6ª #35/#42) started
+    // only now, with the game known from the ROM (no thread alive on the early exits, and the right name)
+    if (const char* dt = getenv("PORTE_DISCORD_TESTE")) DiscordRpc::Start(dt, kGameName);
+    else if (gCfg.discord && !hidden) DiscordRpc::Start(gCfg.discordId.empty() ? DiscordRpc::kDiscordIdPadrao : gCfg.discordId, kGameName);
 #ifdef PORTE_RECOMP_ON
     {
         wchar_t exe[MAX_PATH * 2] = L"";
         GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
         std::wstring dir = exe;
         dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);
+        Recomp::SemBorrao(gCfg.semBorrao);   // (04/12) Gráficos > Remover borrão (applied when the native code goes on)
         if (Recomp::Start(system, dir)) fprintf(stderr, "código nativo ligado\n");
     }
 #endif
@@ -4581,7 +4685,15 @@ int main(int argc, char** argv)
             if (!autoDone && SDL_GetTicks64() - gStart > 6000)
             {
                 autoDone = true;
-                if (Core::GetSaveStateInfo(gProgramId, 0, 11).time != 0)
+                // (04/12, v0.3, Astra 6ª #20) the launcher has just restored a save of this game: the automatic state
+                // is from before it, so this time the game starts from the restored save (the state stays for later)
+                if (gSaveRestaurado)
+                {
+                    Toast(T("Save restaurado pelo launcher: começando por ele (o estado automático ficou guardado)",
+                            "Save restored by the launcher: starting from it (the automatic state was kept)"));
+                    fprintf(stderr, "estado automático NÃO carregado: save restaurado pelo launcher\n");
+                }
+                else if (Core::GetSaveStateInfo(gProgramId, 0, 11).time != 0)
                 {
                     system.SendSignal(Core::System::Signal::Load, 11);
                     Toast(T("Continuando de onde você parou", "Continuing where you left off"));
@@ -5198,6 +5310,14 @@ int main(int argc, char** argv)
                          (SDL_GetWindowFlags(gWindow.win) & SDL_WINDOW_FULLSCREEN) ? " tela cheia" : "");
                 PorteLog::Second(shown, fps, speed, ex, pb - pb0, (pu - pu0) / 1000.0, sn - sn0, sr - sr0, sb - sb0);
                 pb0 = pb; pu0 = pu; sn0 = sn; sr0 = sr; sb0 = sb;
+                // (04/12, v0.3, Astra 7ª #04/#05) sound queue: frames thrown away (full) / missing (empty) this second
+                if (system.IsPoweredOn())
+                {
+                    const unsigned long long sd = system.DSP().porte_descartados.exchange(0), sf = system.DSP().porte_faltantes.exchange(0);
+                    const bool pausado = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause || gPhoto.on;   // (no samples then: expected)
+                    if ((sd || sf) && !pausado) PorteLog::Line("som: fila cheia descartou %llu, faltaram %llu (amostras estéreo)%s", sd, sf,
+                                                 gTurbo ? " [acelerando]" : gUnfocusedPause ? " [pausado]" : "");
+                }
                 static int modStep = 0;
                 const Uint64 el = now - start;
                 if ((modStep == 0 && el > 10000) || (modStep == 1 && el > 120000)) { PorteLog::Modules(modStep ? "2 min" : "10 s"); modStep++; }
@@ -5214,7 +5334,8 @@ int main(int argc, char** argv)
 
     // Sistema > Salvar estado ao sair: the "automático" state (slot 11); the core handles the request at the start of
     // a pass of its loop
-    if (gCfg.autoSaveExit && system.IsPoweredOn() && (!gHiddenRun || getenv("PORTE_AUTOLOAD_TESTE")))
+    // (04/12, v0.3, Astra 6ª #21) never after "A emulação parou": a good state would be replaced by a broken session
+    if (gCfg.autoSaveExit && !gEmuParou && system.IsPoweredOn() && (!gHiddenRun || getenv("PORTE_AUTOLOAD_TESTE")))
     {
         system.SendSignal(Core::System::Signal::Save, 11);
         system.RunLoop();

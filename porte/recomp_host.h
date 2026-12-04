@@ -42,4 +42,6 @@ void OnCrsLoaded(uint32_t address);
 bool ModuleLoaded(const char* name);
 std::string StatusText();
 bool Active();
+// (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon): on = the blur pass is skipped (see recomp_host.cpp)
+void SemBorrao(bool on);
 } // namespace Recomp

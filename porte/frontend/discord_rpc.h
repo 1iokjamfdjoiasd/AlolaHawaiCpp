@@ -4,7 +4,9 @@
 // Precisa de um Application ID (portal de desenvolvedores do Discord): config.ini "discord_id=" (ou kDiscordIdPadrao).
 // Tudo numa thread: o jogo nunca espera pelo Discord. Discord fechado = tenta de novo a cada 15 s.
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -55,17 +57,29 @@ inline bool ReadFrame(HANDLE h, int& op, std::string& json, int ms)
         DWORD avail = 0;
         if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) return false;
         if (avail >= 8) break;
-        if (std::chrono::steady_clock::now() >= until) return false;
+        if (std::chrono::steady_clock::now() >= until || !running) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     int hdr[2]; DWORD r = 0;
     if (!ReadFile(h, hdr, 8, &r, nullptr) || r != 8 || hdr[1] < 0 || hdr[1] > (1 << 20)) return false;
     op = hdr[0];
     json.assign(hdr[1], '\0');
+    // (04/12, v0.3) the body also has a deadline: a Discord that sends only the header no longer holds the game's
+    // exit (Stop joins this thread). Only what is already in the pipe is read, so ReadFile never blocks
+    const auto bodyUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms > 2000 ? ms : 2000);
     DWORD got = 0;
     while (got < (DWORD)hdr[1])
     {
-        if (!ReadFile(h, &json[got], hdr[1] - got, &r, nullptr) || !r) return false;
+        DWORD avail = 0;
+        if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) return false;
+        if (!avail)
+        {
+            if (!running || std::chrono::steady_clock::now() >= bodyUntil) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
+        const DWORD want = (std::min)(avail, (DWORD)hdr[1] - got);
+        if (!ReadFile(h, &json[got], want, &r, nullptr) || !r) return false;
         got += r;
     }
     return true;
@@ -134,18 +148,30 @@ inline void Loop()
     status = Status::Off;
 }
 
+inline void Stop()
+{
+    running = false;
+    if (worker.joinable()) worker.join();
+}
 inline void Start(const std::string& id, const std::string& gameName)
 {
     if (running) return;
+    if (worker.joinable()) worker.join();   // a previous thread that already left its loop
     { std::lock_guard<std::mutex> l(m); clientId = id; largeText = gameName; startTime = (long long)time(nullptr); }
+    // (04/12, v0.3, Astra 6ª #35) every exit (return from main, exit()) stops the thread first: a std::thread still
+    // joinable when the globals are destroyed is std::terminate (e.g. opening the game twice, cancelling the ROM)
+    static const bool atExit = (atexit([] { Stop(); }), true);
+    (void)atExit;
     running = true;
     worker = std::thread(Loop);
 }
-inline void Stop()
+// (04/12, v0.3, Astra 6ª #42) the game identified from the ROM: the name shown under the picture
+inline void SetGameName(const std::string& gameName)
 {
-    if (!running) return;
-    running = false;
-    if (worker.joinable()) worker.join();
+    std::lock_guard<std::mutex> l(m);
+    if (largeText == gameName) return;
+    largeText = gameName;
+    version++;
 }
 inline void SetActivity(const std::string& d, const std::string& s)
 {
