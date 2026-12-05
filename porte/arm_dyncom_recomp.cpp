@@ -17,14 +17,23 @@
 
 namespace Core {
 
+// (04/12) CPU 100%: the block buffer (trans_cache_buf) is ONE for all cores, but each core has its own map of address ->
+// position in it. Clearing one core reset the buffer for all and left the other cores' maps pointing at positions that
+// new blocks then overwrote: that core ran garbage (a jump through a junk index in the interpreter). Upstream it rarely
+// shows, as DynCom seldom runs on more than one core; MotoResenhaZ runs every core on it. Now a clear empties every map.
+static std::vector<ARMul_State*> gTodosEstados;
+
 ARM_DynCom::ARM_DynCom(Core::System& system_, Memory::MemorySystem& memory,
                        PrivilegeMode initial_mode, u32 id,
                        std::shared_ptr<Core::Timing::Timer> timer)
     : ARM_Interface(id, timer), system(system_) {
     state = std::make_unique<ARMul_State>(system, memory, initial_mode);
+    gTodosEstados.push_back(state.get());
 }
 
-ARM_DynCom::~ARM_DynCom() {}
+ARM_DynCom::~ARM_DynCom() {
+    gTodosEstados.erase(std::remove(gTodosEstados.begin(), gTodosEstados.end(), state.get()), gTodosEstados.end());
+}
 
 void ARM_DynCom::Run() {
     if (break_flag) [[unlikely]] {
@@ -48,6 +57,7 @@ unsigned long long g_dyncomBlocks = 0;
 
 void ARM_DynCom::ClearInstructionCache() {
     g_dyncomClears[0]++;
+    for (ARMul_State* st : gTodosEstados) st->instruction_cache.clear();   // (04/12) every core: see gTodosEstados
     state->instruction_cache.clear();
     trans_cache_buf_top = 0;
 }

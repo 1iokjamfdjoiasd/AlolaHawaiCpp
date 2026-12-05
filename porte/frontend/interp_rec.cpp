@@ -308,14 +308,14 @@ static int sTest = 0;     // PORTE_INTERP_TESTE
 static int sInterp = 0;   // PORTE_INTERP
 static bool sReplaying = false;
 static u64 sReplays = 0, sReplayedDraws = 0, sSkippedSw = 0, sRefused = 0, sSkippedSeg = 0, sMixed = 0, sUnpaired = 0;
-static u64 sExtraShown = 0, sNotIdle = 0, sNoAddr = 0;
+static u64 sExtraShown = 0, sNotIdle = 0, sNoAddr = 0, sNotIdleEscrita = 0;   // (04/12) not idle by a write (Astra 6ª #07)
 static double sReplayMs = 0;
 static bool sNewPicture = false;            // a whole 3D picture arrived since the last VBlank
 static FrameList* sRestore = nullptr;       // after the swap: redraw this one exactly
 static bool sExtraFlag = false;             // the swap that just happened showed an in-between picture
 static bool sExtraShownThis = false;
 static void BeforeSwapMix();
-static void AbcTest(VideoCore::RasterizerInterface* in);   // (02/12)
+static void AbcTest(VideoCore::RasterizerInterface* in, FrameList* real);   // (02/12)
 static void AbcReport();
 // above 60 (PORTE_INTERP_FPS): pictures with a time to be shown (same clock as the presenter)
 static double NowS() { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
@@ -450,8 +450,15 @@ static u64 DrawKey(const OpDraw& d)
     // close-up of the opening)
     const auto& fb = d.regs.framebuffer.framebuffer;
     const u64 target = ((u64)fb.GetColorBufferPhysicalAddress() << 32) ^ (u64)fb.GetDepthBufferPhysicalAddress();
+    // (04/12, Astra 6ª #08) + the shader variant (operand table, entry point): the same program and mesh with another
+    // variant runs another transformation, and mixing the two distorted that one object. A draw whose variant changed
+    // between the two pictures is then just not mixed. OFF by default (04/12 A/B in the tall grass: 5-234 draws a run
+    // lost their pair, ~7% fewer mixed - some objects change variant often and would drop to 30 FPS among the others;
+    // not known yet whether those pairs were wrong). PORTE_INTERP_CHAVE_NOVA=1 turns it on (study)
+    static const bool chaveAntiga = getenv("PORTE_INTERP_CHAVE_NOVA") == nullptr;
+    const u64 variante = chaveAntiga ? 0 : (d.swz * 0xD6E8FEB86659FD93ull) ^ ((u64)d.entry << 7);
     return (d.prog * 0x9E3779B97F4A7C15ull) ^ ((u64)d.mesh << 21) ^ ((u64)d.regs.pipeline.num_vertices << 3) ^ (tex0 * 0x100000001B3ull) ^
-           (target * 0xC2B2AE3D27D4EB4Full);
+           (target * 0xC2B2AE3D27D4EB4Full) ^ variante;
 }
 
 static constexpr float kRotJump = 0.6f;    // (rows that are not a rotation matrix) ~35 degrees in one game frame = a cut
@@ -950,6 +957,16 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
             std::sort(all.begin(), all.end(), [](const PairD& x, const PairD& y) { return x.dist < y.dist; });
             for (const PairD& pd : all)
                 if (!chosen[pd.i] && !cands[pd.c].used) { chosen[pd.i] = cands[pd.c].d; cands[pd.c].used = true; }
+        }
+        // (04/12, Astra 6ª #10 / 9ª #5) keys of scenes already gone stayed in both maps (emptied, never removed) and were
+        // walked on every pair: a long session got slower and bigger. Each key pairs only with its own candidates, so
+        // dropping the empty ones now and then changes no choice
+        static int prune = 0;
+        if (++prune >= 600)
+        {
+            prune = 0;
+            for (auto it = mine.begin(); it != mine.end();) it = it->second.empty() ? mine.erase(it) : std::next(it);
+            for (auto it = byKey.begin(); it != byKey.end();) it = it->second.empty() ? byKey.erase(it) : std::next(it);
         }
     }
     // (diagnosis) PORTE_INTERP_DIAGPEQ=<from s>,<to s>: every small 3D draw (<= 16 vertices), how many of its kind there are
@@ -2428,7 +2445,13 @@ static void CopyRngs(const Pica::DisplayTransferConfig& c, Rng& in, Rng& out)
     const u64 iw = c.input_width.Value(), oh0 = c.output_height.Value(), ow0 = c.output_width.Value();
     in = { il, il + iw * oh0 * bpp((u32)c.input_format.Value()) };
     const u64 ow = c.scaling != c.NoScale ? ow0 / 2 : ow0, oh = c.scaling == c.ScaleXY ? oh0 / 2 : oh0;
-    out = { ol, ol + ow * oh * bpp((u32)c.output_format.Value()) };
+    // (04/12, Astra 6ª #15) flip + crop together: the rasterizer cache moves the destination (rasterizer_cache.h, "skewed
+    // output on hardware") - the same arithmetic here (32 bit, as there), else the check looked at another range
+    u64 dl = ol;
+    static const bool faixaAntiga = getenv("PORTE_INTERP_FAIXA_ANTIGA") != nullptr;
+    if (!faixaAntiga && c.flip_vertically && c.crop_input_lines)
+        dl = (u32)(ol + (u32)((c.input_width.Value() - c.output_width.Value()) * (c.output_height.Value() - 1) * (u32)bpp((u32)c.output_format.Value())));
+    out = { dl, dl + ow * oh * bpp((u32)c.output_format.Value()) };
 }
 static bool FreezeOk(const FrameList& L, size_t i, u32 screen)
 {
@@ -2648,7 +2671,7 @@ static int FxDecide(const FrameList& L)
 }
 // ---- (02/12) A/B/C test (see AbcOn) ----
 static std::vector<u8> sAbcA, sAbcB, sAbcC, sAbcM;   // A = N-2 (kept from the last test), B = N-1 real, C = N real, M = rebuilt B
-static u64 sAbcN = 0, sAbcStill = 0, sAbcVeto = 0, sAbcSkip = 0, sAbcWorse = 0, sAbcLost = 0, sAbcFrozen = 0;
+static u64 sAbcN = 0, sAbcStill = 0, sAbcVeto = 0, sAbcSkip = 0, sAbcWorse = 0, sAbcLost = 0, sAbcFrozen = 0, sAbcFzRefused = 0;
 // (02/12, Astra 4ª nº 4) where A came from: a stale or foreign A is never compared
 static bool sAbcAOk = false;
 static u64 sAbcAGen = 0;
@@ -2697,7 +2720,7 @@ static void AbcSave(u32 w, u32 h, u32 stride, u32 fmt)
     }
     fclose(f);
 }
-static void AbcTest(VideoCore::RasterizerInterface* in)
+static void AbcTest(VideoCore::RasterizerInterface* in, FrameList* real)
 {
     const auto& fb = Core::System::GetInstance().GPU().PicaCore().regs.framebuffer_config[0];
     const u32 w = fb.width, h = fb.height, stride = fb.stride, fmt = (u32)fb.color_format.Value(), size = stride * h;
@@ -2725,8 +2748,11 @@ static void AbcTest(VideoCore::RasterizerInterface* in)
     EnsurePairs(*sCur, *sPrev2);
     // (02/12, Astra 4ª nº 1) the same decision as the game's pictures (FxDecide): dropped = hold A, frozen = the effect
     // kept from C (the buffer still holds C's), mixed = as usual
-    const bool veto = FxDecide(*sCur) != 0;
+    bool veto = FxDecide(*sCur) != 0;
     if (!sFrozen.empty()) sAbcFrozen++;
+    // (04/12, Astra 6ª #16) the game shows a frozen effect only after FreezeCheck: the same rule here, counted apart
+    // (a sample the game would not show is not scored as a mixed picture)
+    if (!veto && !sFrozen.empty() && !FreezeCheck(in, real)) { veto = true; sAbcFzRefused++; }
     double eI = eHold;
     if (veto) sAbcVeto++;
     else
@@ -2763,12 +2789,12 @@ static void AbcReport()
 {
     if (!AbcOn()) return;
     if (sAbcN || sAbcLost)
-        fprintf(stderr, "abc: %llu testes (%llu parados, %llu pulados, %llu vetados, %llu congelados, %llu amostras perdidas): "
+        fprintf(stderr, "abc: %llu testes (%llu parados, %llu pulados, %llu vetados (%llu pelo FreezeCheck), %llu congelados, %llu amostras perdidas): "
                         "erro médio reconstruído %.2f x segurando o anterior %.2f; %llu piores que segurar; pior caso +%.2f (imagem %llu)\n",
-                (unsigned long long)sAbcN, (unsigned long long)sAbcStill, (unsigned long long)sAbcSkip, (unsigned long long)sAbcVeto,
+                (unsigned long long)sAbcN, (unsigned long long)sAbcStill, (unsigned long long)sAbcSkip, (unsigned long long)sAbcVeto, (unsigned long long)sAbcFzRefused,
                 (unsigned long long)sAbcFrozen, (unsigned long long)sAbcLost,
                 sAbcN ? sAbcErrI / sAbcN : 0.0, sAbcN ? sAbcErrHold / sAbcN : 0.0, (unsigned long long)sAbcWorse, sAbcWorst, (unsigned long long)sAbcWorstGen);
-    sAbcN = sAbcStill = sAbcSkip = sAbcVeto = sAbcWorse = sAbcLost = sAbcFrozen = 0;
+    sAbcN = sAbcStill = sAbcSkip = sAbcVeto = sAbcWorse = sAbcLost = sAbcFrozen = sAbcFzRefused = 0;
     sAbcErrI = sAbcErrHold = 0;
 }
 // (22/11) a draw into a buffer OFF the screen that the picture never clears / fills / copies into before (the Charizard
@@ -2871,6 +2897,34 @@ static void BeforeSwapMix()
     bool idle = true;
     for (const Op& op : sBuild->ops)
         if (op.type == OP_DRAW) { idle = false; break; }
+    // (04/12, Astra 6ª #07) a clear, a copy or a software draw of the next picture may come before its first 3D draw:
+    // when it already wrote into something the redraw uses (the color / depth buffers of the pictures' draws, their
+    // display transfers), the redraw would overwrite it - not idle then. One into another target keeps it idle (no
+    // needless veto). PORTE_INTERP_OCIOSO_ANTIGO=1: as before (only a 3D draw counted)
+    static const bool ociosoAntigo = getenv("PORTE_INTERP_OCIOSO_ANTIGO") != nullptr;
+    if (idle && !ociosoAntigo && !sBuild->ops.empty() && sCur && sPrev)
+    {
+        std::vector<Rng> usa;
+        Rng a, b;
+        for (const FrameList* F : { sCur, sPrev })
+        {
+            for (size_t i = 0; i < F->drawsUsed; i++) { usa.push_back(ColorRng(F->draws[i]->regs)); usa.push_back(DepthRng(F->draws[i]->regs)); }
+            CopyRngs(F->dt, a, b);
+            usa.push_back(b);
+        }
+        for (const Op& op : sBuild->ops)
+        {
+            Rng w { 0, 0 };
+            if (op.type == OP_FILL) w = { op.fill.GetStartAddress(), op.fill.GetEndAddress() };
+            else if (op.type == OP_TEXCOPY || op.type == OP_DT) CopyRngs(op.copy, a, w);
+            else if (op.type == OP_SWDRAW && op.draw < sBuild->swsUsed) w = ColorRng(sBuild->sws[op.draw]->regs);
+            if (w.hi <= w.lo) continue;
+            for (const Rng& u : usa)
+                if (u.hi > u.lo && w.lo < u.hi && u.lo < w.hi) { idle = false; break; }
+            if (!idle) break;
+        }
+        if (!idle) sNotIdleEscrita++;
+    }
     if (!idle) { sNotIdle++; return; }
     // which picture is on the screen now: the framebuffer the LCD reads is where N or N-1 was copied
     const u32 shown = TopScreenAddress();
@@ -2879,7 +2933,7 @@ static void BeforeSwapMix()
     else if (sPrev->dt.GetPhysicalOutputAddress() == shown) real = sPrev;
     if (!real) { sNoAddr++; return; }
     VideoCore::RasterizerInterface* in = sRecorder.Inner();
-    if (AbcOn()) { AbcTest(in); return; }   // (02/12) test only: A/B/C, no in-between pictures
+    if (AbcOn()) { AbcTest(in, real); return; }   // (02/12) test only: A/B/C, no in-between pictures
     SeqShot(in, shown, 1.0f, 0, 3);   // (test: the real picture N, before anything is redrawn; 02/12: also at 60)
 
     // above 60: K pictures per game picture, each with its time (the presenter holds them until then):
@@ -3114,8 +3168,11 @@ static void AfterSwap()
 {
     ShotAfter();
     if (!sRestore) return;
-    // put back what the game left there, exactly (the next VBlank shows the real picture)
+    // put back what the game left there, exactly (the next VBlank shows the real picture). (04/12, Astra 6ª #14) the
+    // renderer is resolved FIRST: Inner() forgets sRestore when it sees a new renderer (a state load), and the pointer
+    // checked above was then used after being cleared
     VideoCore::RasterizerInterface* in = sRecorder.Inner();
+    if (!sRestore) return;
     Replay(in, *sRestore, nullptr, 1.0f, sRestore == sCur ? 2 : 0);
     sReplaying = true;
     in->AccelerateDisplayTransfer(sRestore->dt);
@@ -3228,10 +3285,10 @@ void OnFrameEnd(bool newImage)
     {
         last = std::chrono::steady_clock::now();
         fprintf(stderr,
-                "interp: %llu quadros do meio mostrados (jogo ocupado %llu, framebuffer desconhecido %llu); %llu reexecuções "
+                "interp: %llu quadros do meio mostrados (jogo ocupado %llu [%llu por escrita], framebuffer desconhecido %llu); %llu reexecuções "
                 "(%.2f ms cada), %llu desenhos misturados, %llu sem par, %llu com salto (não misturados), %llu texturas com salto, "
                 "%llu recusados, %llu pela CPU, %llu trechos 2D, %llu VBlanks com o jogo já a 60, %llu quadros inseguros; imagens por quadro=%d (período %.1f ms), %.2f ms por reexecução dentro do Azahar, orçamento %.0f FPS, %llu quadros parados, %llu matrizes giradas (slerp)\n",
-                (unsigned long long)sExtraShown, (unsigned long long)sNotIdle, (unsigned long long)sNoAddr,
+                (unsigned long long)sExtraShown, (unsigned long long)sNotIdle, (unsigned long long)sNotIdleEscrita, (unsigned long long)sNoAddr,
                 (unsigned long long)sReplays, sReplays ? sReplayMs / sReplays : 0.0, (unsigned long long)sMixed,
                 (unsigned long long)sUnpaired, (unsigned long long)sJumps, (unsigned long long)sTexSnaps, (unsigned long long)sRefused, (unsigned long long)sSkippedSw,
                 (unsigned long long)sSkippedSeg, (unsigned long long)sAt60, (unsigned long long)sUnsafe, sLastK, sPeriod * 1000, sReplays ? sInnerMs / sReplays : 0.0, sBudget, (unsigned long long)sStill, (unsigned long long)sRotMixed);
@@ -3307,7 +3364,7 @@ void OnFrameEnd(bool newImage)
         sAt60 = 0;
         sUnsafe = 0;
         sReplays = sReplayedDraws = sSkippedSw = sRefused = sSkippedSeg = sMixed = sUnpaired = sJumps = sTexSnaps = 0;
-        sExtraShown = sNotIdle = sNoAddr = 0;
+        sExtraShown = sNotIdle = sNoAddr = sNotIdleEscrita = 0;
         sReplayMs = 0;
     }
     if (!newImage) return;   // os desenhos se somam até o jogo entregar imagem nova

@@ -1638,11 +1638,22 @@ unsigned InterpreterMainLoop(ARMul_State* cpu) {
     arm_inst* inst_base;
     unsigned int addr;
     unsigned int num_instrs = 0;
+    // (04/12) CPU 100%: PORTE_RECOMP_PERFIL=1 - the instructions run here, per block start (what is not native yet)
+    u32 perfPc = 0;
+    unsigned perfN = 0;
 
     std::size_t ptr;
 
     LOAD_NZCVT;
 DISPATCH: {
+    if (Recomp::gEstrito && Recomp::Active()) [[unlikely]]
+        Recomp::NotaForaDoNativo(cpu->Reg[15] | (cpu->TFlag ? 1u : 0u));
+    if (Recomp::gPerfilJit) {
+        if (perfPc)
+            Recomp::SampleJitN(perfPc, num_instrs >= perfN ? num_instrs - perfN : num_instrs);
+        perfPc = cpu->Reg[15] | (cpu->TFlag ? 1u : 0u);
+        perfN = num_instrs;
+    }
     if (!cpu->NirqSig) {
         if (!(cpu->Cpsr & 0x80)) {
             goto END;
@@ -1653,6 +1664,29 @@ DISPATCH: {
         cpu->Reg[15] &= 0xfffffffe;
     else
         cpu->Reg[15] &= 0xfffffffc;
+
+    // (04/12) CPU 100%: a label where the time limit stopped a native function: it goes on natively from here
+    // (the same hand-over as the svc bridge below)
+    if (Recomp::gTemRetomar && !cpu->TFlag && Recomp::PodeRetomar(cpu->Reg[15])) {
+        auto& rcore = cpu->system.GetRunningCore();
+        rcore.GetTimer().AddTicks(num_instrs);
+        Recomp::CountJit(num_instrs);
+        cpu->NumInstrsToExecute =
+            num_instrs >= cpu->NumInstrsToExecute ? 0 : cpu->NumInstrsToExecute - num_instrs;
+        num_instrs = 0;
+        perfN = 0;
+        perfPc = 0;
+        SAVE_NZCVT;
+        std::uint64_t rticks = 0;
+        if (Recomp::RunResume(rcore, cpu->Reg[15], rticks)) {
+            rcore.GetTimer().AddTicks(rticks);
+            cpu->NumInstrsToExecute =
+                rticks >= cpu->NumInstrsToExecute ? 0 : cpu->NumInstrsToExecute - (u32)rticks;
+            LOAD_NZCVT;
+            goto DISPATCH;
+        }
+        LOAD_NZCVT;
+    }
 
     // Find the cached instruction cream, otherwise translate it...
     auto itr = cpu->instruction_cache.find(cpu->Reg[15]);

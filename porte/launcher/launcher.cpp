@@ -914,8 +914,12 @@ void Instalar(HWND w)
     if (!gInstaladorExe.empty())
     {
         const std::wstring dirExe = gInstaladorExe.substr(0, gInstaladorExe.find_last_of(L"\\/"));
-        HINSTANCE r = ShellExecuteW(w, L"open", gInstaladorExe.c_str(), nullptr, dirExe.c_str(), SW_SHOWNORMAL);
-        Status(w, (INT_PTR)r <= 32 ? T(L"Não consegui abrir o instalador.", L"Could not open the installer.") : T(L"Instalador aberto: instale na mesma pasta; o jogo novo aparece aqui.", L"Installer opened: install into this same folder; the new game shows up here."));
+        // (04/12, Astra 6ª #32) this folder already chosen in the installer, and the launcher closes: open, its exe could
+        // not be replaced and the installer refused the folder. The installer's "Abrir" brings the launcher back
+        const std::wstring args = L"--pasta \"" + SemBarra(gDir) + L"\"";
+        HINSTANCE r = ShellExecuteW(w, L"open", gInstaladorExe.c_str(), args.c_str(), dirExe.c_str(), SW_SHOWNORMAL);
+        if ((INT_PTR)r <= 32) { Status(w, T(L"Não consegui abrir o instalador.", L"Could not open the installer.")); return; }
+        DestroyWindow(w);
         return;
     }
     if (gInstalador.empty())

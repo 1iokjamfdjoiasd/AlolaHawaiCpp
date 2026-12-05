@@ -1853,15 +1853,72 @@ static void ApplyLive()
     SaveConfig();
 }
 
+// (05/12) a save state keeps the game's whole memory, its code included: one saved with one version of the game's code
+// loaded with another (a game update installed later) would run the wrong native functions. Each state gets a small file with the
+// fingerprint of the code version it was saved in (the first MB of the code, our svc words skipped: a reinstall of the same
+// version keeps it valid); a state of another version is refused. Old states (no file) are refused only when an update is
+// installed (before one, there was only 1.0)
+static uint64_t gAssinatura = 0;   // computed once, right after the game is loaded (see the load)
+static uint64_t AssinaturaCodigo()
+{
+    auto& mem = Core::System::GetInstance().Memory();
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (uint32_t a = 0x00100000u; a < 0x00200000u; a += 4)
+    {
+        const u8* p = mem.GetPointer(a);
+        if (!p) return 0;
+        uint32_t w;
+        memcpy(&w, p, 4);
+        if ((w >> 24) == 0xEF && (w & 0xFFFFFF) >= 0x100000u) w = 0;   // (one of our svc: not part of the version)
+        for (int k = 0; k < 4; k++) h = (h ^ ((w >> (8 * k)) & 0xFF)) * 0x100000001B3ull;
+    }
+    return h;
+}
+static std::string EstadoVersaoPath(int slot)
+{
+    char b[64];
+    snprintf(b, sizeof(b), "%016llX.%02d.versao", (unsigned long long)gProgramId, slot);
+    return FileUtil::GetUserPath(FileUtil::UserPath::StatesDir) + b;
+}
+static bool AtualizacaoInstalada()
+{
+    char sub[64];
+    snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)(gProgramId & 0xFFFFFFFF));
+    return FileUtil::Exists(FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
+                            "Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" + sub);
+}
+static void MarcaVersaoEstado(int slot)
+{
+    if (FILE* f = _wfopen(Widen(EstadoVersaoPath(slot)).c_str(), L"w")) { fprintf(f, "%016llX\n", (unsigned long long)gAssinatura); fclose(f); }
+}
+// true: this slot may be loaded with the code running now
+static bool EstadoDaVersao(int slot)
+{
+    if (getenv("PORTE_ESTADO_SEM_VERSAO")) return true;   // (test aid)
+    unsigned long long v = 0;
+    bool tem = false;
+    if (FILE* f = _wfopen(Widen(EstadoVersaoPath(slot)).c_str(), L"r")) { tem = fscanf(f, "%llx", &v) == 1; fclose(f); }
+    const bool ok = tem ? (gAssinatura && v == gAssinatura) : !AtualizacaoInstalada();
+    if (!ok) fprintf(stderr, "estado %d: salvo em outra versão do jogo (%s): não carregado\n", slot, tem ? "assinatura diferente" : "antigo, de antes da atualização");
+    return ok;
+}
+
 static void SaveState(int slot)
 {
     Core::System::GetInstance().SendSignal(Core::System::Signal::Save, (u32)slot);
+    MarcaVersaoEstado(slot);
     Toast(T("Estado salvo no slot ", "State saved to slot ") + std::to_string(slot));
 }
 static void LoadState(int slot)
 {
     auto info = Core::GetSaveStateInfo(gProgramId, 0, (u32)slot);
     if (info.time == 0) { Toast(T("O slot ", "Slot ") + std::to_string(slot) + T(" está vazio", " is empty")); return; }
+    if (!EstadoDaVersao(slot))
+    {
+        Toast(T("Esse estado foi salvo em outra versão do jogo (antes ou depois da atualização) e não pode ser carregado",
+                "That state was saved in another version of the game (before or after the update) and cannot be loaded"), 5000);
+        return;
+    }
     Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot);
     Toast(T("Estado carregado do slot ", "State loaded from slot ") + std::to_string(slot));
 }
@@ -2645,8 +2702,14 @@ static std::vector<MenuItem> BuildItems(int page)
 
     case P_Sound:
     {
-        it.push_back({ T("Volume (+ / -)", "Volume (+ / -)"), std::to_string((int)std::lround(v.volume.GetValue() * 100)) + "%",
-                       [&](int d) { v.volume.SetValue(std::clamp(v.volume.GetValue() + d * 0.05f, 0.f, 1.f)); } }); it.back().bar = std::clamp(v.volume.GetValue(), 0.f, 1.f); it.back().def = "100%";
+        // (04/12, Astra 7ª #08) the volume the player chose: while a "mute" option silences the game the setting itself is 0,
+        // and the menu used to show 0% and, on a change, break the silence (and lose the change when the mute ended)
+        const float volEscolhido = gMuteSaved >= 0 ? gMuteSaved : v.volume.GetValue();
+        it.push_back({ T("Volume (+ / -)", "Volume (+ / -)"), std::to_string((int)std::lround(volEscolhido * 100)) + "%",
+                       [&](int d) {
+                           if (gMuteSaved >= 0) gMuteSaved = std::clamp(gMuteSaved + d * 0.05f, 0.f, 1.f);
+                           else v.volume.SetValue(std::clamp(v.volume.GetValue() + d * 0.05f, 0.f, 1.f));
+                       } }); it.back().bar = std::clamp(volEscolhido, 0.f, 1.f); it.back().def = "100%";
         it.push_back({ T("Silenciar sem foco", "Mute when in the background"), OnOff(gCfg.muteUnfocused),
                        [](int) { gCfg.muteUnfocused = !gCfg.muteUnfocused; }, nullptr, false,
                        T("Sem som enquanto você usa outro programa (o jogo continua rodando)",
@@ -2734,9 +2797,15 @@ static std::vector<MenuItem> BuildItems(int page)
         }
         it.push_back({ T("Esticar o som (sem estalos)", "Audio stretching"), OnOff(v.enable_audio_stretching.GetValue()),
                        Toggle([&] { return v.enable_audio_stretching.GetValue(); }, [&](bool b) { v.enable_audio_stretching.SetValue(b); }) });
-        it.push_back({ T("Som em tempo real", "Realtime audio"), OnOff(v.enable_realtime_audio.GetValue()),
-                       Toggle([&] { return v.enable_realtime_audio.GetValue(); }, [&](bool b) { v.enable_realtime_audio.SetValue(b); }), nullptr, false,
-                       T("Acompanha a velocidade quando o jogo fica lento", "Follows the speed when the game slows down") });
+        // (04/12, Astra 7ª #17) only the HLE sound follows this setting: with LLE it is shown as such, not as a switch that
+        // seems to work
+        if (v.audio_emulation.GetValue() == Settings::AudioEmulation::HLE)
+            it.push_back({ T("Som em tempo real", "Realtime audio"), OnOff(v.enable_realtime_audio.GetValue()),
+                           Toggle([&] { return v.enable_realtime_audio.GetValue(); }, [&](bool b) { v.enable_realtime_audio.SetValue(b); }), nullptr, false,
+                           T("Acompanha a velocidade quando o jogo fica lento", "Follows the speed when the game slows down") });
+        else
+            it.push_back({ T("Som em tempo real", "Realtime audio"), T("só no HLE", "HLE only"), nullptr, nullptr, false,
+                           T("Esta opção só vale com a Emulação do som em HLE (abaixo)", "This option only works with Audio emulation set to HLE (below)") });
         static const char* ae[] = { "HLE (rápido)", "LLE (preciso)", "LLE em várias threads" };
         static const char* aeEn[] = { "HLE (fast)", "LLE (accurate)", "LLE multithreaded" };
         it.push_back({ T("Emulação do som", "Audio emulation"), (EN() ? aeEn : ae)[(int)v.audio_emulation.GetValue()], Cycle(v.audio_emulation, 3), nullptr, true }); OptsArr(it.back(), EN() ? aeEn : ae, 3, (int)v.audio_emulation.GetValue());
@@ -4064,6 +4133,22 @@ static Porte::FrameMeta OnSwap()
 // variable once (a static of its own) - the values never change while the game runs
 #define GETENV_ONCE(name) ([]() -> const char* { static const char* v = getenv(name); return v; }())
 
+namespace Porte {
+bool SleepPrecise(double seconds)
+{
+    static const bool old = getenv("PORTE_ESPERA_ANTIGA") != nullptr;
+    if (old) return false;
+    thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+    if (!timer) return false;
+    if (seconds <= 0) return true;
+    LARGE_INTEGER due;
+    due.QuadPart = -(LONGLONG)(seconds * 1e7);   // relative, in 100 ns
+    if (!SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0)) return false;
+    WaitForSingleObject(timer, INFINITE);
+    return true;
+}
+}   // namespace Porte
+
 static void LimiterWait(std::chrono::steady_clock::time_point deadline)
 {
     using clock = std::chrono::steady_clock;
@@ -4073,6 +4158,9 @@ static void LimiterWait(std::chrono::steady_clock::time_point deadline)
     {
         const auto left = deadline - clock::now();
         if (left <= std::chrono::microseconds(0)) break;
+        // (04/12) the precise timer: sleeps to ~0.25 ms before the deadline, then the short spin (was: 1-1.5 ms spin)
+        if (left > std::chrono::microseconds(600) && Porte::SleepPrecise(std::chrono::duration<double>(left - std::chrono::microseconds(250)).count()))
+            continue;
         if (left > std::chrono::microseconds(1500)) std::this_thread::sleep_for(left - std::chrono::microseconds(1000));
         else std::this_thread::yield();
     }
@@ -4257,6 +4345,14 @@ int main(int argc, char** argv)
     const bool hidden = getenv("PORTE_HIDDEN") != nullptr;   // background tests
     const int testSecs = getenv("PORTE_SECONDS") ? atoi(getenv("PORTE_SECONDS")) : 0;
 
+#ifdef PORTE_RECOMP_ON
+    {   // (04/12) the conferência's Unicorn must be created before anything else takes memory (recomp_host.cpp: CriaUc)
+        wchar_t exe[MAX_PATH * 2] = L"";
+        GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
+        std::wstring dir = exe;
+        Recomp::PrepareConferencia(dir.substr(0, dir.find_last_of(L"\\/") + 1));
+    }
+#endif
     gDataDir = DataDir();
     FileUtil::SetUserPath(gDataDir);
     Common::Log::Initialize();
@@ -4299,6 +4395,7 @@ int main(int argc, char** argv)
     // without the frame generator the shaders can run on the GPU (on the CPU they were most of the
     // emulation time); PORTE_SWSHADER=1 puts them back on the CPU
     Settings::values.use_hw_shader.SetValue(getenv("PORTE_SWSHADER") == nullptr);
+    Porte::gSemGerador = getenv("PORTE_VRAM_ANTIGA") == nullptr;   // (04/12, Astra 9ª #1) its geometry images 1 x 1
 #else
     Settings::values.use_hw_shader.SetValue(getenv("PORTE_HWSHADER") != nullptr);   // (testing aid: compare with the GPU path)
 #endif
@@ -4408,7 +4505,20 @@ int main(int argc, char** argv)
         const char* rec = getenv("PORTE_RECOMP");
         // which game (read from the ROM's header): each one has its own native code
         if (const Jogos::Jogo* j = Jogos::Por(Jogos::TitleDoArquivo(Widen(rom)))) Jogos::gAtual = j;
-        const bool nativeDll = GetFileAttributesW((dir + Jogos::gAtual->dll).c_str()) != INVALID_FILE_ATTRIBUTES;
+        bool nativeDll = GetFileAttributesW((dir + Jogos::gAtual->dll).c_str()) != INVALID_FILE_ATTRIBUTES;
+        {
+            // (05/12) an update of this game installed: the installed native code is of the base version (refused by the
+            // version check) - the JIT then (fast), not the interpreter alone (~70%)
+            char sub[64];
+            snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)Jogos::gAtual->tidLow);
+            const std::string upd = FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
+                                    "Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" + sub;
+            if (FileUtil::Exists(upd))
+            {
+                nativeDll = false;
+                fprintf(stderr, "motor: atualização instalada: JIT\n");
+            }
+        }
         const bool useJit = !nativeDll || (rec && atoi(rec) == 0) || (motor && strcmp(motor, "jit") == 0);
         Settings::values.use_cpu_jit.SetValue(useJit);
         fprintf(stderr, "motor: %s\n", useJit ? "JIT (híbrido)" : "MotoResenhaZ (nativo + interpretador, sem JIT)");
@@ -4432,6 +4542,9 @@ int main(int argc, char** argv)
         return 3;
     }
     system.GetAppLoader().ReadProgramId(gProgramId);
+    // (05/12) the code version's fingerprint for the save states, taken NOW: the game's module loader rewrites stubs of the
+    // main program while it runs, so a later reading differs inside the same version
+    gAssinatura = AssinaturaCodigo();
     fprintf(stderr, "program_id=%016llX\n", (unsigned long long)gProgramId);
 #ifdef PORTE_GAME_UM
     // the four Alola games: the window says which one is running
@@ -4499,6 +4612,14 @@ int main(int argc, char** argv)
             }
         }
         MotionUpdate();   // (03/12) the 3DS motion sensor
+        if (system.IsPoweredOn()) system.DSP().porte_volume.store(Settings::Volume(), std::memory_order_relaxed);   // (04/12, Astra 7ª #11)
+        if (Porte::gApresentadorFalhou.exchange(false))   // (04/12, Astra 6ª #11) nothing could ever reach the screen
+        {
+            Error(T("A placa de vídeo não conseguiu iniciar a tela do jogo (Vulkan). Atualize o driver da placa de vídeo e abra de novo.",
+                    "The graphics card could not start the game screen (Vulkan). Update the graphics driver and open the game again."));
+            gEmuParou = -1;   // (the session ends as "erro": the launcher offers the report)
+            gRunning = false;
+        }
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
@@ -4693,7 +4814,7 @@ int main(int argc, char** argv)
                             "Save restored by the launcher: starting from it (the automatic state was kept)"));
                     fprintf(stderr, "estado automático NÃO carregado: save restaurado pelo launcher\n");
                 }
-                else if (Core::GetSaveStateInfo(gProgramId, 0, 11).time != 0)
+                else if (Core::GetSaveStateInfo(gProgramId, 0, 11).time != 0 && EstadoDaVersao(11))
                 {
                     system.SendSignal(Core::System::Signal::Load, 11);
                     Toast(T("Continuando de onde você parou", "Continuing where you left off"));
@@ -4726,6 +4847,7 @@ int main(int argc, char** argv)
                 saved = true;
                 const int slot = GETENV_ONCE("PORTE_SAVESLOT") ? atoi(GETENV_ONCE("PORTE_SAVESLOT")) : 9;
                 system.SendSignal(Core::System::Signal::Save, (u32)slot);
+                MarcaVersaoEstado(slot);
                 fprintf(stderr, "teste: salvar estado %d\n", slot);
             }
             {
@@ -5339,6 +5461,7 @@ int main(int argc, char** argv)
     {
         system.SendSignal(Core::System::Signal::Save, 11);
         system.RunLoop();
+        MarcaVersaoEstado(11);
         fprintf(stderr, "estado automático salvo\n");
     }
     RememberWindow2();

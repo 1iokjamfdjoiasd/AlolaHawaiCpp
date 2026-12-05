@@ -33,6 +33,19 @@ void CountJit(uint64_t ticks);
 void NoteReschedule();
 // PORTE_RECOMP_PERFIL=1: where the JIT was when its time slice ended (a sample of where it spends time)
 void SampleJit(uint32_t pc);
+// (04/12) CPU 100%: the interpreter's instructions per block start (on with PORTE_RECOMP_PERFIL=1)
+extern bool gPerfilJit;
+// (04/12, Astra 8ª) PORTE_RECOMP_ESTRITO=1: every block the interpreter runs (game code outside the native code) is
+// logged the first time, with where the native code handed it over; =2 also stops the game there (a proof run)
+extern int gEstrito;
+void NotaForaDoNativo(uint32_t pc);
+void SampleJitN(uint32_t pc, uint64_t n);
+// (04/12) CPU 100%: native functions stopped by the time limit resume where they stopped (DLLs with recomp_retomada)
+extern bool gTemRetomar;
+bool PodeRetomar(uint32_t pc);
+bool RunResume(Core::ARM_Interface& cpu, uint32_t pc, uint64_t& ticks);
+// (04/12) PORTE_CONFERIR: create the Unicorn engine at the very start of the program (before the game maps memory)
+void PrepareConferencia(const std::wstring& exeDir);
 // from ldr:ro: a module was loaded at 'base' (its first 'fixedSize' bytes stay mapped) / is about to go
 void OnCroLoaded(const std::string& name, uint32_t base, uint32_t fixedSize, uint32_t fileSize);
 void OnCroUnload(uint32_t base);

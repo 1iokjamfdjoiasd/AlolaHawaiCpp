@@ -60,6 +60,7 @@ PresentWindow::PresentWindow(Frontend::EmuWindow& emu_window_, const Instance& i
 {
     const vk::FormatProperties props = instance.GetPhysicalDevice().getFormatProperties(swapchain.GetSurfaceFormat().format);
     blit_supported = static_cast<bool>(props.optimalTilingFeatures & vk::FormatFeatureFlagBits::eBlitDst);
+    if (getenv("PORTE_TESTE_SEM_BLIT")) blit_supported = false;   // (04/12 test aid: the copy path of GPUs without blit)
     // (16: the interpolation above 60 FPS hands over several in-between pictures at once, held until their time)
     const u32 num_images = std::max(16u, swapchain.GetImageCount());
     const vk::Device device = instance.GetDevice();
@@ -287,6 +288,16 @@ void PresentWindow::PresentThread(std::stop_token token)
                                                       .commandBufferCount = kInFlight + 1 });
     vk::Fence fences[kInFlight];
     for (auto& f : fences) f = device.createFence({ .flags = vk::FenceCreateFlagBits::eSignaled });
+    // (04/12, Astra 9ª #7) PORTE_GPU_TEMPOS=1: the GPU time of each presentation - composing the picture (with the
+    // interface) and copying it to the screen - from timestamps read back once that frame's fence has passed. Logged
+    // once a second; nothing changes in what is drawn
+    const bool gpuTempos = getenv("PORTE_GPU_TEMPOS") != nullptr;
+    vk::QueryPool qpool{};
+    bool qWritten[kInFlight] = {};
+    const double tsNs = instance.GetPhysicalDevice().getProperties().limits.timestampPeriod;
+    if (gpuTempos) qpool = device.createQueryPool({ .queryType = vk::QueryType::eTimestamp, .queryCount = kInFlight * 3 });
+    double gpuComp = 0, gpuCopy = 0, gpuCompMax = 0, gpuLast = 0;
+    int gpuN = 0;
     const vk::Fence onceFence = device.createFence({});
     const vk::CommandBuffer once = cmds[kInFlight];
     const auto waitFence = [&](vk::Fence f) {
@@ -379,6 +390,12 @@ void PresentWindow::PresentThread(std::stop_token token)
                         }
                         else
                         {
+                            // (04/12, Astra 6ª #12) only the common area is copied here: the rest of the screen image would keep
+                            // whatever it had (it comes out of eUndefined) - cleared to black first
+                            const vk::ClearColorValue preto{ std::array<float, 4>{ 0.f, 0.f, 0.f, 1.f } };
+                            f->cmdbuf.clearColorImage(dst, vk::ImageLayout::eTransferDstOptimal, preto, range);
+                            const vk::MemoryBarrier limpo = { .srcAccessMask = vk::AccessFlagBits::eTransferWrite, .dstAccessMask = vk::AccessFlagBits::eTransferWrite };
+                            f->cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eTransfer, {}, limpo, {}, {});
                             const vk::ImageCopy c = { .srcSubresource = sub, .dstSubresource = sub,
                                                       .extent = { std::min(f->width, ext.width), std::min(f->height, ext.height), 1 } };
                             f->cmdbuf.copyImage(f->image, vk::ImageLayout::eTransferSrcOptimal, dst, vk::ImageLayout::eTransferDstOptimal, c);
@@ -480,6 +497,7 @@ void PresentWindow::PresentThread(std::stop_token token)
         }
         device.destroyFence(onceFence);
         for (auto& f : fences) device.destroyFence(f);
+        if (qpool) device.destroyQueryPool(qpool);   // (the second window's thread also made one)
         device.destroyCommandPool(pool);
         return;
     }
@@ -496,8 +514,8 @@ void PresentWindow::PresentThread(std::stop_token token)
         s.atlasW = Porte::gAtlasW;
         s.atlasH = Porte::gAtlasH;
         s.pics = Porte::gPics;
-        fgOk = FGV::Init(s);
-        if (!fgOk) fprintf(stderr, "ERRO: o gerador de quadros Vulkan nao iniciou\n");
+        fgOk = FGV::Init(s) && !getenv("PORTE_TESTE_FGV_FALHA");   // (test aid: the failure)
+        if (!fgOk) { fprintf(stderr, "ERRO: o gerador de quadros Vulkan nao iniciou\n"); Porte::gApresentadorFalhou = true; }
         fprintf(stderr, "vulkan: apresentacao propria, formato %d, %u imagens na swapchain\n", (int)s.format, swapchain.GetImageCount());
     }
 
@@ -614,8 +632,18 @@ void PresentWindow::PresentThread(std::stop_token token)
         if (due && now < acqRetryAt) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }   // (02/12)
         if (!due || !FGV::Ready())
         {
-            // close to the next frame: keep checking without sleeping (sleeps run late)
-            if (gen && nextDue - Now() < 0.0012) std::this_thread::yield();
+            // close to the next frame: keep checking without sleeping (sleeps run late).
+            // (04/12, Astra 9ª #4) in Alola "gen" is off (the pictures come from InterpRec with their own showAt), and this
+            // loop spun without even yielding until the held picture was due: up to 1.2 ms per picture at 200/s. Now the
+            // precise timer sleeps to ~0.2 ms before the next due time (a new frame from the core is at most that late)
+            double nextAt = gen ? nextDue : last + (Porte::gMenuOpen ? 1.0 / 60 : 0.25);
+            if (!held.empty()) nextAt = std::min(nextAt, held.front().second.showAt);
+            const double left = nextAt - Now();
+            // (04/12) no sleep here after all: at 60 a late wake-up of the timer now and then cost a frame (golpe Z at 60:
+            // "5 fora do caminho / 58 FPS" in 3 of 9 runs with it, 0 of 5 without). Yielding gives the CPU away without
+            // ever being late (the old loop did not even yield)
+            (void)left;
+            std::this_thread::yield();
             continue;
         }
         const bool wasFresh = fresh;   // (02/12) this present carries a new picture
@@ -672,6 +700,24 @@ void PresentWindow::PresentThread(std::stop_token token)
         }
         static int okAfterFail = 0;
         if (Porte::gAcqFailed.load() > okAfterFail) { okAfterFail = Porte::gAcqFailed.load(); fprintf(stderr, "vulkan: imagem da tela de volta, apresentação retomada\n"); }
+        if (qpool && qWritten[slot])   // (the fence of this slot has passed: its timestamps are there)
+        {
+            const auto rv = device.getQueryPoolResults<uint64_t>(qpool, slot * 3, 3, 3 * sizeof(uint64_t), sizeof(uint64_t),
+                                                                  vk::QueryResultFlagBits::e64);
+            if (rv.result == vk::Result::eSuccess && rv.value.size() == 3 && rv.value[1] >= rv.value[0] && rv.value[2] >= rv.value[1])
+            {
+                const double c = (rv.value[1] - rv.value[0]) * tsNs / 1e6, k = (rv.value[2] - rv.value[1]) * tsNs / 1e6;
+                gpuComp += c; gpuCopy += k; gpuN++;
+                gpuCompMax = std::max(gpuCompMax, c);
+            }
+            qWritten[slot] = false;
+        }
+        if (qpool && Now() - gpuLast >= 1.0)
+        {
+            if (gpuN) fprintf(stderr, "gpu: %d apresentações/s, compor %.3f ms (máx %.3f), copiar para a tela %.3f ms\n", gpuN, gpuComp / gpuN,
+                              gpuCompMax, gpuCopy / gpuN);
+            gpuLast = Now(); gpuComp = gpuCopy = gpuCompMax = 0; gpuN = 0;
+        }
         device.resetFences(fences[slot]);
 
         ui.clear();
@@ -679,8 +725,14 @@ void PresentWindow::PresentThread(std::stop_token token)
         const vk::CommandBuffer cmd = cmds[slot];
         cmd.reset();
         cmd.begin({ .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit });
+        if (qpool)
+        {
+            cmd.resetQueryPool(qpool, slot * 3, 3);
+            cmd.writeTimestamp(vk::PipelineStageFlagBits::eTopOfPipe, qpool, slot * 3);
+        }
         bool generated = false;
         FGV::Render(cmd, now, slot, gen, hold, ui, generated);
+        if (qpool) cmd.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, qpool, slot * 3 + 1);
 
         // the output image -> the swapchain
         const vk::Image dst = swapchain.Image();
@@ -715,6 +767,11 @@ void PresentWindow::PresentThread(std::stop_token token)
         }
         else
         {
+            // (04/12, Astra 6ª #12) only the common area is copied: the rest would keep whatever the image had - black first
+            const vk::ClearColorValue preto{ std::array<float, 4>{ 0.f, 0.f, 0.f, 1.f } };
+            cmd.clearColorImage(dst, vk::ImageLayout::eTransferDstOptimal, preto, vk::ImageSubresourceRange{ vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1 });
+            const vk::MemoryBarrier limpo = { .srcAccessMask = vk::AccessFlagBits::eTransferWrite, .dstAccessMask = vk::AccessFlagBits::eTransferWrite };
+            cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eTransfer, {}, limpo, {}, {});
             const vk::ImageCopy c = { .srcSubresource = sub, .dstSubresource = sub,
                                       .extent = { std::min(W, ext.width), std::min(H, ext.height), 1 } };
             cmd.copyImage(FGV::Output(), vk::ImageLayout::eTransferSrcOptimal, dst, vk::ImageLayout::eTransferDstOptimal, c);
@@ -730,6 +787,7 @@ void PresentWindow::PresentThread(std::stop_token token)
             .subresourceRange = { vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1 },
         };
         cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eBottomOfPipe, {}, {}, {}, post);
+        if (qpool) { cmd.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, qpool, slot * 3 + 2); qWritten[slot] = true; }
         cmd.end();
 
         bool presentedOk = true;
@@ -831,6 +889,7 @@ void PresentWindow::PresentThread(std::stop_token token)
     if (fgOk) FGV::Shutdown();
     for (auto& f : fences) device.destroyFence(f);
     device.destroyFence(onceFence);
+    if (qpool) device.destroyQueryPool(qpool);
     device.destroyCommandPool(pool);
 }
 

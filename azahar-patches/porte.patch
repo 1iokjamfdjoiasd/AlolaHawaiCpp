@@ -25,11 +25,159 @@ index 44c6c87..8fd752d 100644
              const s16 sample2 = decode_sample(SIGNED_NIBBLES[data[datai] & 0xF]);
              ret[outputi].fill(sample2);
              outputi++;
+diff --git a/src/audio_core/cubeb_input.cpp b/src/audio_core/cubeb_input.cpp
+index bc92b0c..565a4ef 100644
+--- a/src/audio_core/cubeb_input.cpp
++++ b/src/audio_core/cubeb_input.cpp
+@@ -22,6 +22,7 @@ struct CubebInput::Impl {
+ 
+     SampleQueue sample_queue{};
+     u8 sample_size_in_bytes = 0;
++    bool unsigned_samples = false;   // (Alola PC, Astra 7ª #07) the game asked for unsigned PCM
+ 
+     static long DataCallback(cubeb_stream* stream, void* user_data, const void* input_buffer,
+                              void* output_buffer, long num_frames);
+@@ -40,16 +41,11 @@ void CubebInput::StartSampling(const InputParameters& params) {
+         return;
+     }
+ 
+-    // Cubeb apparently only supports signed 16 bit PCM (and float32 which the 3ds doesn't support)
+-    // TODO: Resample the input stream.
+-    if (params.sign == Signedness::Unsigned) {
+-        LOG_WARNING(
+-            Audio,
+-            "Application requested unsupported unsigned pcm format. Falling back to signed.");
+-    }
+-
++    // Cubeb gives signed 16 bit PCM; (Alola PC, Astra 7ª #07) an unsigned request is converted in the callback (the
++    // silence point moves from 0 to the middle of the range, as the game expects) instead of passing signed through
+     parameters = params;
+     impl->sample_size_in_bytes = params.sample_size / 8;
++    impl->unsigned_samples = params.sign == Signedness::Unsigned;
+ 
+     auto init_result = cubeb_init(&impl->ctx, "Azahar Input", nullptr);
+     if (init_result != CUBEB_OK) {
+@@ -114,6 +110,10 @@ void CubebInput::StopSampling() {
+         cubeb_stream_destroy(impl->stream);
+         impl->stream = nullptr;
+     }
++    // (Alola PC, Astra 7ª #16) what the stopped capture left is dropped: a restart (another rate) would mix it in
++    Samples left;
++    while (impl->sample_queue.Pop(left)) {
++    }
+     if (impl->ctx) {
+         cubeb_destroy(impl->ctx);
+         impl->ctx = nullptr;
+@@ -158,6 +158,7 @@ long CubebInput::Impl::DataCallback(cubeb_stream* stream, void* user_data, const
+     constexpr auto resample_s16_s8 = [](s16 sample) {
+         return static_cast<u8>(static_cast<u16>(sample) >> 8);
+     };
++    const u16 flip = impl->unsigned_samples ? 0x8000 : 0;   // signed -> unsigned: the top bit flipped
+ 
+     std::vector<u8> samples{};
+     samples.reserve(num_frames * impl->sample_size_in_bytes);
+@@ -166,12 +167,17 @@ long CubebInput::Impl::DataCallback(cubeb_stream* stream, void* user_data, const
+         for (std::size_t i = 0; i < static_cast<std::size_t>(num_frames); i++) {
+             s16 data;
+             std::memcpy(&data, static_cast<const u8*>(input_buffer) + i * 2, 2);
+-            samples.push_back(resample_s16_s8(data));
++            samples.push_back(resample_s16_s8(static_cast<s16>(static_cast<u16>(data) ^ flip)));
+         }
+     } else {
+         // Otherwise copy all of the samples to the buffer (which will be treated as s16 by core)
+         const u8* data = reinterpret_cast<const u8*>(input_buffer);
+         samples.insert(samples.begin(), data, data + num_frames * impl->sample_size_in_bytes);
++        if (flip) {
++            for (std::size_t i = 1; i < samples.size(); i += 2) {
++                samples[i] ^= 0x80;   // (little endian: the high byte of each 16 bit sample)
++            }
++        }
+     }
+     impl->sample_queue.Push(samples);
+ 
+diff --git a/src/audio_core/cubeb_sink.cpp b/src/audio_core/cubeb_sink.cpp
+index 1430ca6..9fac6bb 100644
+--- a/src/audio_core/cubeb_sink.cpp
++++ b/src/audio_core/cubeb_sink.cpp
+@@ -18,6 +18,7 @@ struct CubebSink::Impl {
+     cubeb_stream* stream = nullptr;
+ 
+     std::function<void(s16*, std::size_t)> cb;
++    bool started = false;   // (Alola PC, Astra 7ª #10) the stream starts only once the callback is in place
+ 
+     static long DataCallback(cubeb_stream* stream, void* user_data, const void* input_buffer,
+                              void* output_buffer, long num_frames);
+@@ -72,6 +73,15 @@ CubebSink::CubebSink(std::string_view target_device_name) : impl(std::make_uniqu
+     auto stream_err = cubeb_stream_init(impl->ctx, &impl->stream, "AzaharAudio", nullptr, nullptr,
+                                         output_device, &params, std::max(512u, minimum_latency),
+                                         &Impl::DataCallback, &Impl::StateCallback, impl.get());
++    if (stream_err != CUBEB_OK && output_device != nullptr) {
++        // (Alola PC, Astra 7ª #09) the chosen device would not open (unplugged, taken): the system's default instead of
++        // no sound at all
++        LOG_WARNING(Audio_Sink, "The chosen audio device did not open ({}); using the default one", stream_err);
++        impl->stream = nullptr;
++        stream_err = cubeb_stream_init(impl->ctx, &impl->stream, "AzaharAudio", nullptr, nullptr, nullptr, &params,
++                                       std::max(512u, minimum_latency), &Impl::DataCallback, &Impl::StateCallback,
++                                       impl.get());
++    }
+     if (stream_err != CUBEB_OK) {
+         switch (stream_err) {
+         case CUBEB_ERROR:
+@@ -88,15 +98,13 @@ CubebSink::CubebSink(std::string_view target_device_name) : impl(std::make_uniqu
+         return;
+     }
+ 
+-    if (cubeb_stream_start(impl->stream) != CUBEB_OK) {
+-        LOG_CRITICAL(Audio_Sink, "Error starting cubeb stream");
+-        return;
+-    }
++    // (Alola PC, Astra 7ª #10) not started here: the sound card's thread would call DataCallback while SetCallback was
++    // still writing the std::function on this thread. SetCallback starts it
+ }
+ 
+ CubebSink::~CubebSink() {
+     if (impl->stream) {
+-        if (cubeb_stream_stop(impl->stream) != CUBEB_OK) {
++        if (impl->started && cubeb_stream_stop(impl->stream) != CUBEB_OK) {
+             LOG_ERROR(Audio_Sink, "Error stopping cubeb stream.");
+         }
+         cubeb_stream_destroy(impl->stream);
+@@ -112,7 +120,18 @@ unsigned int CubebSink::GetNativeSampleRate() const {
+ }
+ 
+ void CubebSink::SetCallback(std::function<void(s16*, std::size_t)> cb) {
++    if (impl->started && impl->stream) {
++        cubeb_stream_stop(impl->stream);   // (a later change: no callback runs while it is replaced)
++        impl->started = false;
++    }
+     impl->cb = cb;
++    if (impl->stream && !impl->started) {
++        if (cubeb_stream_start(impl->stream) != CUBEB_OK) {
++            LOG_CRITICAL(Audio_Sink, "Error starting cubeb stream");
++            return;
++        }
++        impl->started = true;
++    }
+ }
+ 
+ long CubebSink::Impl::DataCallback(cubeb_stream* stream, void* user_data, const void* input_buffer,
 diff --git a/src/audio_core/dsp_interface.cpp b/src/audio_core/dsp_interface.cpp
-index e0ce087..f409e29 100644
+index e0ce087..695a74c 100644
 --- a/src/audio_core/dsp_interface.cpp
 +++ b/src/audio_core/dsp_interface.cpp
-@@ -44,7 +44,10 @@ void DspInterface::OutputFrame(StereoFrame16 frame) {
+@@ -22,9 +22,10 @@ void DspInterface::SetSink(AudioCore::SinkType sink_type, std::string_view audio
+     sink.reset();
+ 
+     sink = AudioCore::GetSinkDetails(sink_type).create_sink(audio_device);
++    // (Alola PC, Astra 7ª #10) the stretcher is set up BEFORE the callback goes in (the Cubeb sink starts playing then)
++    time_stretcher.SetOutputSampleRate(sink->GetNativeSampleRate());
+     sink->SetCallback(
+         [this](s16* buffer, std::size_t num_frames) { OutputCallback(buffer, num_frames); });
+-    time_stretcher.SetOutputSampleRate(sink->GetNativeSampleRate());
+ }
+ 
+ Sink& DspInterface::GetSink() {
+@@ -44,7 +45,10 @@ void DspInterface::OutputFrame(StereoFrame16 frame) {
      if (sink->ImmediateSubmission()) {
          sink->PushSamples(frame.data(), frame.size());
      } else {
@@ -41,7 +189,7 @@ index e0ce087..f409e29 100644
      }
  
      auto video_dumper = system.GetVideoDumper();
-@@ -61,7 +64,9 @@ void DspInterface::OutputSample(std::array<s16, 2> sample) {
+@@ -61,7 +65,9 @@ void DspInterface::OutputSample(std::array<s16, 2> sample) {
      if (sink->ImmediateSubmission()) {
          sink->PushSamples(&sample, 1);
      } else {
@@ -52,6 +200,18 @@ index e0ce087..f409e29 100644
      }
  
      auto video_dumper = system.GetVideoDumper();
+@@ -82,9 +88,8 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
+ 
+     std::size_t frames_written = 0;
+     if (performing_time_stretching) {
+-        const std::vector<s16> in{fifo.Pop()};
+-        const std::size_t num_in{in.size() / 2};
+-        frames_written = time_stretcher.Process(in.data(), num_in, buffer, num_frames);
++        const std::size_t num_in{fifo.Pop(pop_buffer.data(), pop_buffer.size() / 2)};
++        frames_written = time_stretcher.Process(pop_buffer.data(), num_in, buffer, num_frames);
+     } else {
+         if (flushing_time_stretcher) {
+             time_stretcher.Flush();
 @@ -95,13 +100,17 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
              // so that they do not bleed into the next time the stretcher is enabled.
              time_stretcher.Clear();
@@ -71,11 +231,21 @@ index e0ce087..f409e29 100644
      // Hold last emitted frame; this prevents popping.
      for (std::size_t i = frames_written; i < num_frames; i++) {
          std::memcpy(buffer + 2 * i, &last_frame[0], 2 * sizeof(s16));
+@@ -109,7 +118,8 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
+ 
+     // Implementation of the hardware volume slider
+     // A cubic curve is used to approximate a linear change in human-perceived loudness
+-    const float linear_volume = std::clamp(Settings::Volume(), 0.0f, 1.0f);
++    const float published = porte_volume.load(std::memory_order_relaxed);
++    const float linear_volume = std::clamp(published >= 0.0f ? published : Settings::Volume(), 0.0f, 1.0f);
+     if (linear_volume != 1.0) {
+         const float volume_scale_factor = linear_volume * linear_volume * linear_volume;
+         for (std::size_t i = 0; i < num_frames; i++) {
 diff --git a/src/audio_core/dsp_interface.h b/src/audio_core/dsp_interface.h
-index 96877a9..b094d3f 100644
+index 96877a9..4d54567 100644
 --- a/src/audio_core/dsp_interface.h
 +++ b/src/audio_core/dsp_interface.h
-@@ -103,10 +103,17 @@ public:
+@@ -103,10 +103,21 @@ public:
      /// Enable/Disable audio stretching.
      void EnableStretching(bool enable);
  
@@ -84,6 +254,10 @@ index 96877a9..b094d3f 100644
 +    // frames the sound card asked for that were not there (the last one was held). The game logs them per second
 +    std::atomic<u64> porte_descartados{0};
 +    std::atomic<u64> porte_faltantes{0};
++    // (Alola PC, Astra 7ª #11) the volume the sound callback uses, published by the game's thread (the setting itself is
++    // changed by the menu / shortcuts / focus on that thread, and the callback runs on the sound card's thread).
++    // Negative = not published yet: the setting is read as before
++    std::atomic<float> porte_volume{-1.0f};
 +
  protected:
      void OutputFrame(StereoFrame16 frame);
@@ -93,6 +267,15 @@ index 96877a9..b094d3f 100644
  private:
      void FlushResidualStretcherAudio();
      void OutputCallback(s16* buffer, std::size_t num_frames);
+@@ -117,6 +128,8 @@ private:
+     std::atomic<bool> performing_time_stretching = false;
+     std::atomic<bool> flushing_time_stretcher = false;
+     Common::RingBuffer<s16, 0x2000, 2> fifo;
++    // (Alola PC, Astra 9ª #6) where the stretcher's input is popped: allocated once (was a 32 KiB vector per callback)
++    std::array<s16, 0x2000 * 2> pop_buffer{};
+     std::array<s16, 2> last_frame{};
+     TimeStretcher time_stretcher;
+     std::unique_ptr<Sink> sink;
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
 index 0000000..158844b
