@@ -1550,21 +1550,24 @@ void Resize(uint32_t w, uint32_t h)
     sOutDepth = MakeImage(w, h, kDepthFormat, U::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth);
     const vk::ImageView ov[2] = { sOut.view, sOutDepth.view };
     sOutFB = S.dev.createFramebuffer({ .renderPass = sOutRP, .attachmentCount = 2, .pAttachments = ov, .width = w, .height = h, .layers = 1 });
+    // (04/12, Astra 9ª #1) the geometry images (surfaces, layers, edges) are only drawn with a captured pair (sHasGeo):
+    // without the old generator that never happens, so they are made 1 x 1 - every descriptor and framebuffer stays valid
+    const uint32_t gw = Porte::gSemGerador ? 1u : w, gh = Porte::gSemGerador ? 1u : h;
     for (int i = 0; i < 2; i++)
     {
-        sSurf[i] = MakeImage(w, h, kSurfFormat, U::eColorAttachment | U::eSampled, vk::ImageAspectFlagBits::eColor);
-        sSurfDepth[i] = MakeImage(w, h, kDepthFormat, U::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth);
+        sSurf[i] = MakeImage(gw, gh, kSurfFormat, U::eColorAttachment | U::eSampled, vk::ImageAspectFlagBits::eColor);
+        sSurfDepth[i] = MakeImage(gw, gh, kDepthFormat, U::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth);
         const vk::ImageView v[2] = { sSurf[i].view, sSurfDepth[i].view };
-        sSurfFB[i] = S.dev.createFramebuffer({ .renderPass = sSurfRP, .attachmentCount = 2, .pAttachments = v, .width = w, .height = h, .layers = 1 });
+        sSurfFB[i] = S.dev.createFramebuffer({ .renderPass = sSurfRP, .attachmentCount = 2, .pAttachments = v, .width = gw, .height = gh, .layers = 1 });
     }
-    sOv = MakeImage(w, h, kOvFormat, U::eColorAttachment | U::eSampled, vk::ImageAspectFlagBits::eColor);
-    sOvDepth = MakeImage(w, h, kDepthFormat, U::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth);
+    sOv = MakeImage(gw, gh, kOvFormat, U::eColorAttachment | U::eSampled, vk::ImageAspectFlagBits::eColor);
+    sOvDepth = MakeImage(gw, gh, kDepthFormat, U::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth);
     const vk::ImageView lv[2] = { sOv.view, sOvDepth.view };
-    sOvFB = S.dev.createFramebuffer({ .renderPass = sOvRP, .attachmentCount = 2, .pAttachments = lv, .width = w, .height = h, .layers = 1 });
+    sOvFB = S.dev.createFramebuffer({ .renderPass = sOvRP, .attachmentCount = 2, .pAttachments = lv, .width = gw, .height = gh, .layers = 1 });
     for (int i = 0; i < 2; i++)
     {
-        sEdge[i] = MakeImage(w, h, kEdgeFormat, U::eColorAttachment | U::eSampled, vk::ImageAspectFlagBits::eColor);
-        sEdgeFB[i] = S.dev.createFramebuffer({ .renderPass = sEdgeRP, .attachmentCount = 1, .pAttachments = &sEdge[i].view, .width = w, .height = h, .layers = 1 });
+        sEdge[i] = MakeImage(gw, gh, kEdgeFormat, U::eColorAttachment | U::eSampled, vk::ImageAspectFlagBits::eColor);
+        sEdgeFB[i] = S.dev.createFramebuffer({ .renderPass = sEdgeRP, .attachmentCount = 1, .pAttachments = &sEdge[i].view, .width = gw, .height = gh, .layers = 1 });
     }
     for (auto& s : sHist)
         s.img = MakeImage(w, h, S.format, U::eTransferDst | U::eSampled | U::eTransferSrc, vk::ImageAspectFlagBits::eColor);

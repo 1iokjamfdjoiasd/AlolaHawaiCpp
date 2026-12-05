@@ -90,4 +90,14 @@ extern int gAtlasW, gAtlasH;
 // achievement pictures (RGBA8, kPicsW x kPicsW, cells of kPicCell), set before the core starts
 constexpr int kPicsW = 512, kPicCell = 128;
 extern const uint8_t* gPics;
+// (04/12) sleep 'seconds' with a high-resolution waitable timer (~0.5 ms accuracy) instead of sleeping 1 ms short and
+// spinning: the frame limiter and the presenter spun 1-1.5 ms before every deadline. Returns false when no such timer
+// (older Windows, or PORTE_ESPERA_ANTIGA=1): the caller keeps its old way. Defined in main.cpp
+bool SleepPrecise(double seconds);
+// (04/12, Astra 6ª #11) the presenter could not start (FGV::Init failed): the main loop says so and quits (was: a black window)
+inline std::atomic<bool> gApresentadorFalhou{false};
+// (04/12, Astra 9ª #1) the old frame generator is off for good (Alola: the in-between pictures come from InterpRec): its
+// geometry images are made 1 x 1 instead of the screen's size (~122 MB less in 1080p). Set by main before the renderer.
+// PORTE_VRAM_ANTIGA=1: full size as before
+inline std::atomic<bool> gSemGerador{false};
 }

@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <unordered_map>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/process.h"
 #include "core/hle/kernel/svc.h"
+#include "common/file_util.h"
 #include "core/memory.h"
 #include "unicorn/unicorn.h"
 
@@ -33,6 +35,7 @@ struct Cpu
     uint32_t tls, excl, excl_addr, fpscr;
     uint32_t s[32];
     uint32_t icount, ilimit;
+    uint32_t resume; void* rfn;   // (04/12) DLLs with recomp_retomada: resume at a label / the function the time limit stopped
 };
 using Fn = void (*)(Cpu*);
 using RdFn = uint32_t (*)(uint32_t);
@@ -71,7 +74,28 @@ static uint64_t gLastCalls = 0, gLastInsns = 0, gLastJit = 0, gLastBack[8] = {};
 static std::string gStatus;
 // PORTE_RECOMP_MISS=1: which addresses the C code hands back most (to see what is missing)
 static bool gMissLog = false;
-static std::map<uint32_t, uint64_t> gMiss;
+static std::map<uint64_t, uint64_t> gMiss;   // (04/12) key = (exit reason << 32) | address
+// (04/12) CPU 100%: chaining. When a native function hands back to an address that is itself a native entry (our svc
+// there), the JIT would only run that svc and call us again: the "ping-pong". RunNative now does that next step itself,
+// in the same loop, while the thread's time slice lasts. PORTE_ENCADEAR=0 turns it off (to compare).
+static int gEncadear = -1;
+static std::atomic<uint64_t> gEncadeados{0};   // links run inside the loop (each one = one trip to the JIT saved)
+static std::atomic<uint64_t> gVoltaMarcador{0};   // still handed back onto one of our svc (fatia acabou, Thumb...)
+static uint64_t gLastEncadeados = 0, gLastVoltaMarcador = 0;
+// (04/12) CPU 100%: resuming. When the time limit stops a native function inside a loop (s.fault 2), the JIT used to
+// run the whole rest of that loop (a big decompression: tens of millions of instructions, ~2/3 of everything the JIT
+// ran in the opening). With a DLL that exports recomp_retomada, the stop point and its function are remembered here,
+// and when the interpreter reaches that address again (next time slice) the function is called again at that label.
+static bool gRetomadaDll = false;
+static std::unordered_map<uint32_t, Fn> gRetomar;   // address of a label -> its function
+bool gTemRetomar = false;                           // (fast check for the interpreter)
+static uint32_t gResumePc = 0;
+static Fn gResumeFn = nullptr;
+static constexpr uint32_t kSvcRetoma = 0xFFFFFFFFu;  // (RunNative: "resume", not a svc of the game)
+static std::atomic<uint64_t> gRetomadas{0};
+static uint64_t gLastRetomadas = 0;
+static void LimpaRetomar() { gRetomar.clear(); gTemRetomar = false; }
+bool PodeRetomar(uint32_t pc) { return gRetomar.count(pc) != 0; }
 // every place handed back for lack of a translation (not svc), as "address" or "Module+offset":
 // written to recomp_faltam.txt for gerar.py --extras (the next build translates them)
 static std::set<std::string> gFaltam;
@@ -154,7 +178,7 @@ struct PageLog
 };
 static PageLog diary;   // native writes (the values written)
 static PageLog undo;    // Unicorn's writes: the mask = which bytes, the data = what was there before
-static std::vector<uint8_t> svcBits(0x800000);        // 1 bit per word below 0x10000000: one of our svc
+static std::vector<uint8_t> svcBits;   // 1 bit per word below 0x10000000: one of our svc. (04/12, Astra 9ª #2) 8 MB only with the conferência on
 static uint32_t dataHit = 0;
 static FILE* report = nullptr;
 static std::wstring desligarPath;     // the list read at start (next to the exe)
@@ -166,12 +190,12 @@ static int reported = 0;
 
 static inline void SetSvcBit(uint32_t a, bool v)
 {
-    if (a >= 0x10000000u) return;
+    if (a >= 0x10000000u || svcBits.empty()) return;
     const uint32_t w = a >> 2;
     if (v) svcBits[w >> 3] |= (uint8_t)(1u << (w & 7));
     else svcBits[w >> 3] &= (uint8_t)~(1u << (w & 7));
 }
-static inline bool SvcBit(uint32_t a) { return a < 0x10000000u && (svcBits[a >> 5] >> ((a >> 2) & 7) & 1); }
+static inline bool SvcBit(uint32_t a) { return a < 0x10000000u && !svcBits.empty() && (svcBits[a >> 5] >> ((a >> 2) & 7) & 1); }
 static inline void Watch(uint32_t a, unsigned size)
 {
     for (uint32_t w = a & ~3u; w < a + size; w += 4)
@@ -344,6 +368,10 @@ using UcStart = decltype(&uc_emu_start);
 using UcStop = decltype(&uc_emu_stop);
 using UcHook = decltype(&uc_hook_add);
 using UcErrStr = decltype(&uc_strerror);
+using UcRegions = decltype(&uc_mem_regions);
+using UcUnmap = decltype(&uc_mem_unmap);
+using UcFree = decltype(&uc_free);
+static UcRegions u_regions; static UcUnmap u_unmap; static UcFree u_free;   // (04/12) to empty the engine instead of closing it
 static UcOpen u_open; static UcClose u_close; static UcCtl u_ctl; static UcMapPtr u_map_ptr; static UcMmio u_mmio;
 static UcRegW u_regw; static UcRegR u_regr; static UcStart u_start; static UcStop u_stop; static UcHook u_hook;
 static UcErrStr u_strerror;
@@ -381,6 +409,9 @@ static bool LoadUnicorn(const std::wstring& exeDir)
     HMODULE h = LoadLibraryW((exeDir + L"unicorn.dll").c_str());
     if (!h) return false;
     u_open = (UcOpen)GetProcAddress(h, "uc_open");
+    u_regions = (UcRegions)GetProcAddress(h, "uc_mem_regions");
+    u_unmap = (UcUnmap)GetProcAddress(h, "uc_mem_unmap");
+    u_free = (UcFree)GetProcAddress(h, "uc_free");
     u_close = (UcClose)GetProcAddress(h, "uc_close");
     u_ctl = (UcCtl)GetProcAddress(h, "uc_ctl");
     u_map_ptr = (UcMapPtr)GetProcAddress(h, "uc_mem_map_ptr");
@@ -488,6 +519,7 @@ static bool OnRead(uc_engine*, uc_mem_type, uint64_t addr, int size, int64_t, vo
 static std::unordered_map<uint32_t, uint32_t> ucWritePc;   // (diagnosis) address -> PC of Unicorn's last write
 static bool OnWrite(uc_engine* u, uc_mem_type, uint64_t addr, int size, int64_t value, void*)
 {
+    if (logReads)   // (04/12) diagnosis only: reading PC inside a memory hook made Unicorn 2.1 write to a bad address
     {
         uint32_t pc = 0;
         u_regr(u, UC_ARM_REG_PC, &pc);
@@ -522,21 +554,62 @@ static void OnIntr(uc_engine* u, uint32_t, void*)
     else { elsewhere = true; elsewherePc = at | ((cp & 0x20) ? 1u : 0u); }   // stopped on another svc
     u_stop(u);
 }
-static bool EnsureUc()
+#define RASTRO(x) do { static const bool on_ = getenv("PORTE_CONFERIR_RASTRO") != nullptr; if (on_) { fprintf(stderr, "rastro: %s\n", x); fflush(stderr); } } while (0)
+// (04/12) the engine itself: CPU model, VFP on, and its first code generated (the prologue). Unicorn 2.1 on Windows puts
+// its code buffer at a fixed address (0xDFFF0000 here) without checking it got it: created in the middle of the game,
+// that range was already taken (Azahar / the graphics driver) and the first register access wrote code over memory it
+// did not own -> the crash that killed the conferência (also with the 22/11 exe: the environment changed, not the code).
+// So it is created once, at the start of the program (PrepareConferencia), and only emptied afterwards (EnsureUc)
+static bool hooked = false;
+static bool CriaUc()
 {
-    static const DWORD renew = getenv("PORTE_CONFERIR_RENOVA") ? (DWORD)atoi(getenv("PORTE_CONFERIR_RENOVA")) : 20000;
-    if (uc && !dirty && GetTickCount() - born < renew && RangesStillValid()) return true;
-    if (uc) { u_close(uc); uc = nullptr; }
-    mapped.clear();
-    ranges.clear();
+    RASTRO("u_open");
     if (u_open(UC_ARCH_ARM, UC_MODE_ARM, &uc) != UC_ERR_OK) { uc = nullptr; return false; }
+    hooked = false;
+    // THE CAUSE (04/12): Unicorn's default code buffer is ~3.5 GB, committed at once. Inside the game process (several GB
+    // already in use) that allocation fails, Unicorn does not notice, and writes its code at NULL + 0xDFFF0000 -> crash.
+    // 256 MB is plenty for the functions the conferência runs
+    u_ctl(uc, UC_CTL_WRITE(UC_CTL_TCG_BUFFER_SIZE, 1), (uint32_t)(256u << 20));
     u_ctl(uc, UC_CTL_WRITE(UC_CTL_CPU_MODEL, 1), (int)UC_CPU_ARM_11MPCORE);   // the 3DS ARM11 (ARMv6K: ldrexb/h/d, clrex, yield)
-    uint32_t v = 0;
-    u_regr(uc, UC_ARM_REG_C1_C0_2, &v);
-    v |= 0xFu << 20;   // VFP on (cp10 / cp11)
+    uint32_t v = 0xFu << 20;   // VFP on (cp10 / cp11 full access)
+    RASTRO("escrever C1_C0_2");
     u_regw(uc, UC_ARM_REG_C1_C0_2, &v);
     v = 0x40000000u;
     u_regw(uc, UC_ARM_REG_FPEXC, &v);
+    RASTRO("criado");
+    return true;
+}
+static bool EnsureUc()
+{
+    static const DWORD renew = getenv("PORTE_CONFERIR_RENOVA") ? (DWORD)atoi(getenv("PORTE_CONFERIR_RENOVA")) : 20000;
+    if (uc && hooked && !dirty && GetTickCount() - born < renew && RangesStillValid()) return true;
+    mapped.clear();
+    ranges.clear();
+    // (04/12) the engine is created ONCE and emptied to renew it: closing and opening Unicorn 2.1 again left it broken
+    // (a crash inside it on the next register access - the conferência died on its first comparisons since late 11/2026)
+    if (uc && hooked && u_regions && u_unmap && u_free)
+    {
+        RASTRO("renovar");
+        uc_mem_region* rg = nullptr;
+        uint32_t nrg = 0;
+        if (u_regions(uc, &rg, &nrg) == UC_ERR_OK)
+        {
+            std::vector<std::pair<uint64_t, uint64_t>> all;
+            for (uint32_t i = 0; i < nrg; i++) all.push_back({ rg[i].begin, rg[i].end - rg[i].begin + 1 });
+            u_free(rg);
+            for (auto& [b, n] : all) u_unmap(uc, b, n);
+        }
+        u_ctl(uc, UC_CTL_WRITE(UC_CTL_TB_FLUSH, 0));
+        for (auto& sh : shadows)
+            if (u_map_ptr(uc, sh.lo, sh.hi - sh.lo, UC_PROT_READ | UC_PROT_EXEC, sh.buf.data()) != UC_ERR_OK)
+                fprintf(stderr, "conferência: cópia limpa %08X-%08X não mapeada\n", (unsigned)sh.lo, (unsigned)sh.hi);
+        lastExit = 0;
+        born = GetTickCount();
+        dirty = false;
+        return true;
+    }
+    if (!uc && !CriaUc()) return false;   // (normally created at the start: PrepareConferencia)
+    RASTRO("mapear cópias");
     for (auto& sh : shadows)
         if (u_map_ptr(uc, sh.lo, sh.hi - sh.lo, UC_PROT_READ | UC_PROT_EXEC, sh.buf.data()) != UC_ERR_OK)
             fprintf(stderr, "conferência: cópia limpa %08X-%08X não mapeada\n", (unsigned)sh.lo, (unsigned)sh.hi);
@@ -549,6 +622,8 @@ static bool EnsureUc()
     u_hook(uc, &hk, UC_HOOK_MEM_WRITE, (void*)OnWrite, nullptr, 1, 0);
     u_hook(uc, &hk, UC_HOOK_MEM_FETCH_PROT, (void*)OnFetchProt, nullptr, 1, 0);
     if (logReads) u_hook(uc, &hk, UC_HOOK_MEM_READ, (void*)OnRead, nullptr, 1, 0);
+    hooked = true;
+    RASTRO("pronto");
     born = GetTickCount();
     dirty = false;
     return true;
@@ -694,6 +769,20 @@ static void LoadOffList()
 template <class T>
 static T Sym(const char* name) { return (T)GetProcAddress(gDll, name); }
 
+// (05/12) FNV-1a 64 of the game's code in memory, [lo, hi) - the same fingerprint gerar.py writes into the DLL
+static uint64_t HashCodigo(Memory::MemorySystem& mem, uint32_t lo, uint32_t hi)
+{
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (uint32_t a = lo; a < hi; a += 0x1000)
+    {
+        const u8* p = mem.GetPointer(a);
+        if (!p) return 0;
+        const uint32_t n = std::min<uint32_t>(0x1000, hi - a);
+        for (uint32_t k = 0; k < n; k++) h = (h ^ p[k]) * 0x100000001B3ull;
+    }
+    return h;
+}
+
 bool Start(Core::System& system, const std::wstring& exeDir)
 {
     gActive = false;
@@ -729,6 +818,47 @@ bool Start(Core::System& system, const std::wstring& exeDir)
         return false;
     }
     gCount = *count;
+    // (05/12) the DLL must be of THIS code: an installed game update puts another code in memory, and patching it at the
+    // base version's addresses breaks the game (crash, wrong saves). New DLLs carry the hash of their code (gerar.py); for the older
+    // ones, any installed update of this game turns the native code off. PORTE_RECOMP_SEM_VERSAO=1: skip (tests)
+    if (!getenv("PORTE_RECOMP_SEM_VERSAO"))
+    {
+        Memory::MemorySystem& mem = system.Memory();
+        auto* hash = Sym<const uint64_t*>("recomp_code_hash");
+        auto* clo = Sym<const uint32_t*>("recomp_code_lo");
+        auto* chi = Sym<const uint32_t*>("recomp_code_hi");
+        if (hash && clo && chi && *chi > *clo)
+        {
+            uint64_t h = 0xCBF29CE484222325ull;
+            for (uint32_t a = *clo; a < *chi; a += 0x1000)
+            {
+                const u8* p = mem.GetPointer(a);
+                const uint32_t n = std::min<uint32_t>(0x1000, *chi - a);
+                if (!p) { h = 0; break; }
+                for (uint32_t k = 0; k < n; k++) h = (h ^ p[k]) * 0x100000001B3ull;
+            }
+            if (h != *hash)
+            {
+                fprintf(stderr, "recomp: o código do jogo na memória NÃO é o que esta DLL traduziu (outra versão - uma atualização "
+                                "instalada?): código nativo desligado, só o emulador\n");
+                return false;
+            }
+            fprintf(stderr, "recomp: versão do código conferida (hash %016llX)\n", (unsigned long long)h);
+        }
+        else
+        {
+            char sub[64];
+            snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)jogo.tidLow);
+            const std::string sd = FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
+                                   "Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" + sub;
+            if (FileUtil::Exists(sd))
+            {
+                fprintf(stderr, "recomp: há uma ATUALIZAÇÃO instalada deste jogo (%s) e esta DLL não diz de que versão é: código "
+                                "nativo desligado, só o emulador\n", sd.c_str());
+                return false;
+            }
+        }
+    }
     // modules (a DLL without them still works: main program only)
     if (auto* mc = Sym<const int*>("recomp_mod_count"))
     {
@@ -746,7 +876,7 @@ bool Start(Core::System& system, const std::wstring& exeDir)
     if (getenv("PORTE_RECOMP_SEM_MODULOS")) gModCount = 0;
     gMem = &system.Memory();
     gMissLog = getenv("PORTE_RECOMP_MISS") != nullptr;
-    const std::wstring suf = jogo.sufixo;   // (Ultra Moon: the names of before)
+    const std::wstring suf = std::wstring(jogo.sufixo);   // (Ultra Moon: the names of before)
     Conf::desligarPath = exeDir + L"recomp_desligar" + suf + L".txt";
     std::wstring outDir = exeDir;
     if (const char* pd = getenv("PORTE_CONFERIR_PASTA"))
@@ -771,6 +901,7 @@ bool Start(Core::System& system, const std::wstring& exeDir)
         if (Conf::LoadUnicorn(exeDir))
         {
             Conf::on = true;
+            Conf::svcBits.assign(0x800000, 0);   // (before the patches below mark their words)
             Conf::every = atoi(c);
             if (const char* f = getenv("PORTE_CONFERIR_SEGUE")) Conf::followNative = strcmp(f, "nativo") == 0;
             Conf::logReads = getenv("PORTE_CONFERIR_LEITURAS") != nullptr;
@@ -807,9 +938,13 @@ bool Start(Core::System& system, const std::wstring& exeDir)
             };
             fprintf(stderr, "recomp: gancho de pesquisa ligado\n");
         }
+    gPerfilJit = getenv("PORTE_RECOMP_PERFIL") != nullptr;   // (04/12) the interpreter counts per block
+    gEstrito = getenv("PORTE_RECOMP_ESTRITO") ? atoi(getenv("PORTE_RECOMP_ESTRITO")) : 0;
     if (const char* sd = getenv("PORTE_SVC_DIRETO")) gSvcDireto = atoi(sd) != 0;
     if (auto setSvc = Sym<void (*)(int (*)(Cpu*, uint32_t, uint32_t))>("recomp_set_svc")) setSvc(HSvc);
     else gSvcDireto = false;
+    gRetomadaDll = Sym<const int*>("recomp_retomada") != nullptr && !(getenv("PORTE_RETOMAR") && atoi(getenv("PORTE_RETOMAR")) == 0);
+    fprintf(stderr, "recomp: retomada de funções %s\n", gRetomadaDll ? "ligada" : "indisponível (DLL antiga) ou desligada");
     // (fase C: this used to sit between the "if" above and its "else", which then turned the direct
     // svc off in every run)
     gPagesVar = Sym<u8***>("recomp_pages");
@@ -978,6 +1113,7 @@ static void CheckState(Core::System& system)
             if (want && gMem->Read32(gAddr[i]) != want) { gMem->Write32(gAddr[i], want); fixed++; }
         }
         RescanModules();
+        LimpaRetomar();      // (04/12) the stop points are of the code before the load
         AplicaSemBorrao();   // (04/12) a state load brings the game's own code back: the cheat word again
         for (u32 c = 0; c < system.GetNumCores(); c++) system.GetCore(c).ClearInstructionCache();
         fprintf(stderr, "recomp: estado carregado: programa principal acertado (%d palavras)\n", fixed);
@@ -1049,6 +1185,7 @@ bool ModuleLoaded(const char* name)
 
 void OnCroUnload(uint32_t base)
 {
+    LimpaRetomar();   // (04/12) a module's stop points go with it (another module may come to the same base)
     if (Conf::on) { Conf::RemoveShadow(base); Conf::needRefresh = true; }
     for (size_t j = 0; j < gLoaded.size(); j++)
     {
@@ -1148,30 +1285,58 @@ static int HSvc(Cpu* s, uint32_t imm, uint32_t next)
 }
 
 static int gPerfil = -1;
-static std::unordered_map<uint32_t, uint64_t> gPerfilHits;
+static std::unordered_map<uint64_t, uint64_t> gPerfilHits;   // (04/12) key: (module index + 1) << 32 | offset; else the address
 static DWORD gPerfilLast = 0;
-void SampleJit(uint32_t pc)
+bool gPerfilJit = false;
+int gEstrito = 0;
+static uint32_t gUltimaSaidaPc = 0, gUltimaSaidaMotivo = 0;   // (strict mode) the last hand-over of the native code
+void NotaForaDoNativo(uint32_t pc)
+{
+    static std::unordered_set<uint32_t> vistos;
+    static uint64_t total = 0;
+    total++;
+    if (!vistos.insert(pc).second || vistos.size() > 2000) return;
+    std::string where = "principal";
+    for (auto& L : gLoaded)
+        if ((pc & ~1u) - L.base < L.size) { char b[96]; snprintf(b, sizeof(b), "%s+%X", gModName[L.k], (unsigned)((pc & ~1u) - L.base)); where = b; break; }
+    fprintf(stderr, "ESTRITO: o interpretador executou %08X (%s)%s; última saída do nativo: motivo %u em %08X [%zu endereços, %llu blocos]\n",
+            (unsigned)pc, where.c_str(), (pc & 1) ? " Thumb" : "", (unsigned)gUltimaSaidaMotivo, (unsigned)gUltimaSaidaPc, vistos.size(),
+            (unsigned long long)total);
+    if (gEstrito >= 2)
+    {
+        fprintf(stderr, "ESTRITO: parando no primeiro código fora do nativo\n");
+        fflush(stderr);
+        TerminateProcess(GetCurrentProcess(), 3);
+    }
+}
+void SampleJit(uint32_t pc) { SampleJitN(pc, 1); }
+void SampleJitN(uint32_t pc, uint64_t nIns)
 {
     if (gPerfil < 0) gPerfil = getenv("PORTE_RECOMP_PERFIL") ? 1 : 0;
-    if (!gPerfil || !gActive) return;
-    gPerfilHits[pc]++;
+    if (!gPerfil || !gActive || !nIns) return;
+    {   // (04/12) the module at sample time (another one may come to the same base later)
+        uint64_t key = pc;
+        for (auto& L : gLoaded)
+            if ((pc & ~1u) - L.base < L.size) { key = ((uint64_t)(L.k + 1) << 32) | (pc - L.base); break; }
+        gPerfilHits[key] += nIns;
+    }
     const DWORD now = GetTickCount();
     if (now - gPerfilLast < 10000 || gPerfilPath.empty()) return;
     gPerfilLast = now;
-    std::vector<std::pair<uint64_t, uint32_t>> v;
+    std::vector<std::pair<uint64_t, uint64_t>> v;
     uint64_t total = 0;
     for (auto& [a, n] : gPerfilHits) { v.push_back({ n, a }); total += n; }
     std::sort(v.rbegin(), v.rend());
     if (FILE* f = _wfopen(gPerfilPath.c_str(), L"w"))
     {
-        fprintf(f, "# amostras %llu (PC do JIT no fim de cada fatia)\n", (unsigned long long)total);
-        for (size_t i = 0; i < v.size() && i < 400; i++)
+        fprintf(f, "# instruções %llu no interpretador, por início de bloco (ímpar = Thumb)\n", (unsigned long long)total);
+        for (size_t i = 0; i < v.size() && i < 2000; i++)
         {
-            const uint32_t a = v[i].second;
-            std::string where = "principal";
-            for (auto& L : gLoaded)
-                if (a - L.base < L.size) { char b[96]; snprintf(b, sizeof(b), "%s+%X", gModName[L.k], (unsigned)(a - L.base)); where = b; break; }
-            fprintf(f, "%08X %s %llu\n", (unsigned)a, where.c_str(), (unsigned long long)v[i].first);
+            const uint64_t key = v[i].second;
+            const int k = (int)(key >> 32) - 1;
+            const uint32_t off = (uint32_t)key;
+            if (k < 0) fprintf(f, "%08X principal %llu\n", (unsigned)off, (unsigned long long)v[i].first);
+            else fprintf(f, "%s+%X modulo %llu\n", gModName[k], (unsigned)off, (unsigned long long)v[i].first);
         }
         fclose(f);
     }
@@ -1238,6 +1403,16 @@ void Tick(Core::System& system)
     gStatus = buf;
     fprintf(stderr, "%s\n", buf);
     {
+        const uint64_t e = gEncadeados.load(), vm = gVoltaMarcador.load();
+        const uint64_t rt = gRetomadas.load();
+        fprintf(stderr, "encadeamento: %llu/s seguidos no nativo, %llu/s ainda voltaram para um marcador nosso; retomadas %llu/s (%zu pontos)\n",
+                (unsigned long long)(e - gLastEncadeados), (unsigned long long)(vm - gLastVoltaMarcador),
+                (unsigned long long)(rt - gLastRetomadas), gRetomar.size());
+        gLastRetomadas = rt;
+        gLastEncadeados = e;
+        gLastVoltaMarcador = vm;
+    }
+    {
         static uint64_t lastDone = 0, lastBack = 0;
         const uint64_t d = gSvcDone.load(), b = gSvcBack.load();
         if (gSvcDireto) fprintf(stderr, "svc direto: %llu/s feitos no nativo (%llu/s pediram troca de thread)\n",
@@ -1259,17 +1434,23 @@ void Tick(Core::System& system)
     {
         gLastMissPrint = now;
         std::vector<std::pair<uint64_t, uint32_t>> v;
-        for (auto& [a, n] : gMiss) v.push_back({ n, a });
-        std::sort(v.rbegin(), v.rend());
+        std::vector<std::pair<uint64_t, uint64_t>> vk;
+        for (auto& [a, n] : gMiss) vk.push_back({ n, a });
+        std::sort(vk.rbegin(), vk.rend());
+        // (04/12) the reason of each exit: 0 normal return, 3 instruction not translated, 4 return/jump elsewhere,
+        // 5 Thumb target, 6 system call for the JIT, 7 thread switch; "+marcador" = the target is one of our svc
+        static const char* kWhy[8] = { "retorno", "?1", "tempo", "sem-trad", "fora", "thumb", "svc", "troca" };
         fprintf(stderr, "recomp: mais devolvidos ao JIT (10 s):\n");
-        for (size_t i = 0; i < v.size() && i < 20; i++)
+        for (size_t i = 0; i < vk.size() && i < 24; i++)
         {
-            const uint32_t a = v[i].second & 0x7FFFFFFF;
+            const uint32_t a = (uint32_t)vk[i].second & 0x7FFFFFFF;
+            const int why = (int)(vk[i].second >> 32) & 7;
+            const bool mark = (vk[i].second >> 35) & 1;
             std::string where = "principal";
             for (auto& L : gLoaded)
                 if (a - L.base < L.size) { where = std::string(gModName[L.k]) + "+" + std::to_string(a - L.base); break; }
-            fprintf(stderr, "  %08X %s %s  %llu\n", (unsigned)a, (v[i].second & 0x80000000u) ? "svc" : "   ", where.c_str(),
-                    (unsigned long long)v[i].first);
+            fprintf(stderr, "  %08X %-8s%s %s  %llu\n", (unsigned)a, kWhy[why], mark ? "+marcador" : "", where.c_str(),
+                    (unsigned long long)vk[i].first);
         }
         gMiss.clear();
         if (!gFaltamPath.empty())
@@ -1310,7 +1491,15 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
     gFlushed = 0;
     Fn fn = nullptr;
     uint32_t entry = 0;
-    if (swi >= kSvcBase)
+    const bool resuming = swi == kSvcRetoma;
+    if (resuming)
+    {
+        if (!gRetomar.count(gResumePc)) return false;   // (forgotten by a state load / module change just now)
+        fn = gResumeFn;
+        entry = gResumePc;
+        if (!fn) return false;
+    }
+    else if (swi >= kSvcBase)
     {
         const int i = (int)(swi - kSvcBase);
         if (i >= gCount) return false;
@@ -1338,16 +1527,71 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
     for (int k = 0; k < 32; k++) s.s[k] = cpu.GetVFPReg(k);
     s.fpscr = cpu.GetVFPSystemReg(VFP_FPSCR);
     s.tls = cpu.GetCP15Register(CP15_THREAD_URO);
-    s.ilimit = 4000000;
-    const uint32_t entryLr = s.r[14];
+    static const uint32_t kIlimit = getenv("PORTE_RECOMP_ILIMIT") ? (uint32_t)strtoul(getenv("PORTE_RECOMP_ILIMIT"), nullptr, 10) : 4000000u;   // (04/12 test aid)
+    s.ilimit = kIlimit;
+    const uint32_t entryLr0 = s.r[14];
 
-    const bool check = Conf::on && Conf::ShouldCheck(swi);
+    if (resuming) s.resume = entry;
+    const bool check = !resuming && Conf::on && Conf::ShouldCheck(swi);
     const Cpu in = s;
     if (Conf::on) Conf::dataHit = 0;
     if (check) { Conf::diary.Clear(); Conf::natReads.clear(); Conf::sandbox = true; }
     LARGE_INTEGER tq0, tq1, tq2, tq3, tqf;
     if (check) QueryPerformanceCounter(&tq0);
     gCallNative(fn, &s);
+    // (04/12) CPU 100%: chaining (see gEncadear). The next PC is what the JIT would run now: the caller's return
+    // address after a normal return, or the target after a return/jump elsewhere. When the game's word there is one
+    // of our svc (an entry that is on: switched-off ones have the game's instruction back), run that entry here, as
+    // the JIT's svc would, with the same registers. Stops at the end of the thread's time slice, on any other exit,
+    // on a Thumb target, and when an entry hands back onto itself without progress (it is switched off below).
+    uint32_t entryLr = entryLr0;
+    uint64_t linkStart = 0;   // icount when the current link started
+    if (gEncadear < 0) gEncadear = (getenv("PORTE_ENCADEAR") && atoi(getenv("PORTE_ENCADEAR")) == 0) ? 0 : 1;
+    if (gEncadear && !Conf::on)
+    {
+        for (int links = 0; links < 100000; links++)
+        {
+            uint32_t t;
+            if (s.fault == 0) t = entryLr;
+            else if (s.fault == 4) t = s.miss;
+            else break;
+            if ((t & 1) || t < 0x00100000u) break;   // Thumb (the JIT), or no code address
+            if (s.fault == 4 && t == entry && s.icount - linkStart <= 1) break;   // no progress: switched off below
+            const uint32_t w = gMem->Read32(t);
+            if ((w >> 24) != 0xEF) break;   // not an svc (cond AL): game code the JIT runs
+            const uint32_t num = w & 0xFFFFFF;
+            if (num < kSvcFirst) break;     // a real system call
+            Fn f2 = nullptr;
+            uint32_t e2 = 0;
+            if (num >= kSvcBase)
+            {
+                const int i = (int)(num - kSvcBase);
+                if (i >= gCount) break;
+                f2 = gFn[i];
+                e2 = gAddr[i];
+            }
+            else
+            {
+                const int k = (int)((num - kSvcModBase) >> 16), i = (int)(num & 0xFFFF);
+                if (k >= gModCount || i >= gModNfn[k]) break;
+                f2 = gModFn[k][i];
+                e2 = gModBase[k] + gModOff[k][i];
+            }
+            if (e2 != t || !f2) break;
+            // the thread's time slice: what is left after the native instructions run so far
+            if (cpu.GetTimer().GetDowncount() - (int64_t)(s.icount - gFlushed) <= 0) break;
+            swi = num;
+            fn = f2;
+            entry = e2;
+            entryLr = s.r[14];
+            linkStart = s.icount;
+            s.fault = 0;
+            s.miss = 0;
+            s.r[15] = t;
+            gEncadeados.fetch_add(1, std::memory_order_relaxed);
+            gCallNative(fn, &s);
+        }
+    }
     // (22/11, research) PORTE_PREDRAW=1: count the game's calls to ModelInstanceNode::PreDraw (UM 0x00333758 / 0x004CD49C)
     // that leave the native code (the target has no translated entry -> JIT) and the model pointers (r0) seen
     {
@@ -1389,16 +1633,20 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
             ucReads.clear();
             ucWritePc.clear();
             ucFail = false;
+            RASTRO("conferir: registradores");
             uint32_t v = (cpsr & 0xF80F0000u) | 0x10u;
             u_regw(uc, UC_ARM_REG_CPSR, &v);
+            RASTRO("cpsr ok");
             for (int k = 0; k < 13; k++) u_regw(uc, UC_ARM_REG_R0 + k, &in.r[k]);
             u_regw(uc, UC_ARM_REG_SP, &in.r[13]);
             u_regw(uc, UC_ARM_REG_LR, &in.r[14]);
             for (int k = 0; k < 32; k++) u_regw(uc, UC_ARM_REG_S0 + k, &in.s[k]);
             v = in.fpscr;
             u_regw(uc, UC_ARM_REG_FPSCR, &v);
+            RASTRO("tls");
             v = in.tls;
             u_regw(uc, UC_ARM_REG_C13_C0_3, &v);
+            RASTRO("saídas");
             // stop by the count, never by an address: Unicorn decides "stop here" when it
             // translates, so blocks kept from an earlier call would ignore a new address. The
             // native count may include the instruction where it handed back (svc, untranslatable)
@@ -1417,6 +1665,7 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
                 u_ctl(uc, UC_CTL_WRITE(UC_CTL_UC_EXITS, 2), &ex, (size_t)1);
                 lastExit = ex;
             }
+            RASTRO("u_start");
             QueryPerformanceCounter(&tq2);
             // the native's last PC can be reached earlier, at another depth (a recursive function
             // returning to itself): the stop counts only with the native's final SP too; otherwise
@@ -1826,7 +2075,12 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
     // (04/12) only when it ran (almost) nothing: an entry inside a loop (a return point after a call, from the
     // extras lists) can run the whole loop and come back to its own first instruction - that is progress, and the
     // JIT goes on at our svc there, which runs it natively again. These were 1/3 of all the trips back to the JIT.
-    if (!usePc && s.fault && (pc & ~1u) == entry && s.icount <= 1)
+    if (resuming && linkStart == 0 && s.fault && (pc & ~1u) == entry && s.icount <= 1)
+    {
+        gRetomar.erase(entry);   // (no progress from this label: the JIT keeps it)
+        gTemRetomar = !gRetomar.empty();
+    }
+    else if (!usePc && s.fault && (pc & ~1u) == entry && s.icount - linkStart <= 1 && !(resuming && linkStart == 0))
     {
         // handed back on its own first instruction: that is our svc, so it would call us again
         // forever. Switch this function off: the game's instruction goes back, the JIT runs it.
@@ -1859,7 +2113,27 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
     gCalls.fetch_add(1, std::memory_order_relaxed);
     gNativeInsns.fetch_add(s.icount, std::memory_order_relaxed);
     if (s.fault && s.fault < 8) gBack[s.fault].fetch_add(1, std::memory_order_relaxed);
-    if (gMissLog && (s.fault == 4 || s.fault == 6 || s.fault == 3)) gMiss[s.miss | (s.fault == 6 ? 0x80000000u : 0)]++;
+    if (resuming) gRetomadas.fetch_add(1, std::memory_order_relaxed);
+    if (gEstrito) { gUltimaSaidaPc = s.fault ? s.miss : entryLr; gUltimaSaidaMotivo = s.fault; }
+    // (04/12) stopped by the time limit inside a function that can resume: remember where
+    if (s.fault == 2 && gRetomadaDll && s.rfn && !(s.miss & 1) && gRetomar.size() < 100000)
+    {
+        gRetomar[s.miss] = (Fn)s.rfn;
+        gTemRetomar = true;
+    }
+    {
+        // (04/12) handed back onto one of our svc anyway (slice over, Thumb, chaining off): measured apart
+        const uint32_t tp = usePc ? forcePc : (s.fault == 0) ? entryLr : s.miss;
+        bool mark = false;
+        if (gMissLog && (s.fault == 0 || s.fault == 4) && !(tp & 1) && tp >= 0x00100000u)   // (diagnosis only: a memory read per call)
+        {
+            const uint32_t w = gMem->Read32(tp);
+            mark = (w >> 24) == 0xEF && (w & 0xFFFFFF) >= kSvcFirst;
+            if (mark) gVoltaMarcador.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (gMissLog && (s.fault == 4 || s.fault == 6 || s.fault == 3 || s.fault == 5 || s.fault == 7 || (s.fault == 0 && mark)))
+            gMiss[((uint64_t)(s.fault & 7) << 32) | ((uint64_t)mark << 35) | (s.miss ? s.miss : tp)]++;
+    }
     // where the JIT goes on from here (to translate as an entry next time): the target without a
     // translation (fault 4), the instruction after the svc the JIT runs (fault 6), or the caller's
     // continuation it returns to (normal return / a return to somewhere else)
@@ -1877,6 +2151,26 @@ bool RunNative(Core::ARM_Interface& cpu, uint32_t swi, uint64_t& ticks)
         gFaltam.insert(key);
     }
     return true;
+}
+
+// (04/12) CPU 100%: the interpreter reached a label where the time limit stopped a native function: run it natively
+// from there (false: not a stop point any more - the interpreter goes on)
+bool RunResume(Core::ARM_Interface& cpu, uint32_t pc, uint64_t& ticks)
+{
+    auto it = gRetomar.find(pc);
+    if (it == gRetomar.end()) return false;
+    gResumePc = pc;
+    gResumeFn = it->second;
+    return RunNative(cpu, kSvcRetoma, ticks);
+}
+
+// (04/12) PORTE_CONFERIR: the Unicorn engine created at the very start of the program (see CriaUc)
+void PrepareConferencia(const std::wstring& exeDir)
+{
+    const char* c = getenv("PORTE_CONFERIR");
+    if (!c || atoi(c) <= 0 || Conf::uc) return;
+    if (Conf::LoadUnicorn(exeDir) && Conf::CriaUc()) fprintf(stderr, "conferência: Unicorn criado no começo\n");
+    else fprintf(stderr, "conferência: não consegui criar o Unicorn no começo\n");
 }
 
 } // namespace Recomp
