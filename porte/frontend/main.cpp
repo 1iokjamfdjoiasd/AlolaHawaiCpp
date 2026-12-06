@@ -3758,7 +3758,7 @@ static void PadSensores()
             PorteMotion::temSensor ? "TEM sensor de movimento" : "sem sensor de movimento");
     LOG_INFO(Frontend, "porte: giroscópio: controle {} {}", gPad && SDL_GameControllerName(gPad) ? SDL_GameControllerName(gPad) : "?",
              PorteMotion::temSensor ? "tem sensor de movimento" : "sem sensor");
-    if (PorteMotion::temSensor && gCfg.gyro == 0) Toast(T("Controle com giroscópio: mexer o controle = mexer o 3DS", "Controller with a gyro: moving it = moving the 3DS"), 4000);
+    // (06/12) sem aviso na tela ao conectar (o usuário pediu): o menu Controles > Giroscópio já mostra "(encontrado)"
 }
 
 // every loop: the motion the game reads. Sensor: the controller's gyro / accelerometer turned into 3DS axes (the same
