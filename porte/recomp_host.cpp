@@ -581,8 +581,14 @@ static bool CriaUc()
 }
 static bool EnsureUc()
 {
-    static const DWORD renew = getenv("PORTE_CONFERIR_RENOVA") ? (DWORD)atoi(getenv("PORTE_CONFERIR_RENOVA")) : 20000;
-    if (uc && hooked && !dirty && GetTickCount() - born < renew && RangesStillValid()) return true;
+    // (06/12) renewed every 8 s OR every 60 000 checks: with many native functions (the 1.2 profile, +2110 entries) the
+    // engine's translated code piled up past what it handles and Unicorn crashed inside its code generator after
+    // ~190-320 thousand checks (always before the old 20 s). Renewing empties it (TB_FLUSH)
+    static const DWORD renew = getenv("PORTE_CONFERIR_RENOVA") ? (DWORD)atoi(getenv("PORTE_CONFERIR_RENOVA")) : 8000;
+    static const uint32_t renewN = getenv("PORTE_CONFERIR_RENOVA_N") ? (uint32_t)atoi(getenv("PORTE_CONFERIR_RENOVA_N")) : 60000;
+    static uint32_t usos = 0;
+    if (uc && hooked && !dirty && GetTickCount() - born < renew && ++usos < renewN && RangesStillValid()) return true;
+    usos = 0;
     mapped.clear();
     ranges.clear();
     // (04/12) the engine is created ONCE and emptied to renew it: closing and opening Unicorn 2.1 again left it broken
