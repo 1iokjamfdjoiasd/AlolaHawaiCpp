@@ -590,9 +590,9 @@ void PedeAtualizacao(HWND w)
     if (gBaixando || gNovaUrl.empty()) return;
     if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
     const std::wstring q = std::wstring(T(L"Atualizar para a ", L"Update to ")) + gNovaVersao +
-        T(L"?\n\nO launcher vai baixar a atualização (uns 16 MB), fazer um backup dos seus saves, trocar os arquivos e abrir de novo. "
+        T(L"?\n\nO launcher vai baixar a atualização (uns 30 MB), fazer um backup dos seus saves, trocar os arquivos e abrir de novo. "
           L"Os saves continuam.",
-          L"?\n\nThe launcher will download the update (about 16 MB), back up your saves, replace the files and open again. "
+          L"?\n\nThe launcher will download the update (about 30 MB), back up your saves, replace the files and open again. "
           L"Your saves stay.");
     if (Mensagem(w, q, T(L"Atualizar", L"Update"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
     gBaixando = true;
@@ -1430,6 +1430,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
             const std::wstring e = Wide(l);
             if (Existe(e)) gInstaladorExe = e;
         }
+        // (06/12, v0.4.1) an update brings a newer Instalador.exe into this folder: that one (it finds the package's
+        // compiler through instalador_origem.txt)
+        if (!gInstaladorExe.empty() && Existe(gDir + L"Instalador.exe")) gInstaladorExe = gDir + L"Instalador.exe";
     }
 
     // the cards, in the games' order: Sun, Moon, Ultra Sun, Ultra Moon
