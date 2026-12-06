@@ -5420,6 +5420,17 @@ int main(int argc, char** argv)
                         (unsigned long long)((now - start) / 1000), b, shown, gen, (int)std::lround(Porte::gIngested.exchange(0) / secs),
 #endif
                         Porte::gFrameSkip.exchange(0), gProfRun * 1000 / secs, gProfWait * 1000 / secs);
+            // (06/12, Astra 10ª) PORTE_CONTADORES=1: the repeat counters of this second
+            static const bool contadores = getenv("PORTE_CONTADORES") != nullptr;
+            if (contadores)
+            {
+                const unsigned long long tc = Common::g_porte_touch_calls.exchange(0), tv = Common::g_porte_touch_visits.exchange(0),
+                                         rc = Common::g_porte_rep_calls.exchange(0), rq = Common::g_porte_rep_req.exchange(0),
+                                         ru = Common::g_porte_rep_used.exchange(0), rr = Common::g_porte_rep_refused.exchange(0),
+                                         rt = Common::g_porte_rep_tables.exchange(0);
+                fprintf(stderr, "contadores: touch %llu/s (%.1f registros/chamada) | repetir %llu/s, pedido %llu KB/s, escrito %llu KB/s, recusas %llu, tabelas %llu\n",
+                        tc, tc ? (double)tv / tc : 0.0, rc, rq >> 10, ru >> 10, rr, rt);
+            }
             if (PorteLog::on)
             {
                 static unsigned long long pb0 = 0, pu0 = 0, sn0 = 0, sr0 = 0, sb0 = 0;
