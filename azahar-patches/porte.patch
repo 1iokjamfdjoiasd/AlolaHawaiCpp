@@ -278,10 +278,10 @@ index 96877a9..4d54567 100644
      std::unique_ptr<Sink> sink;
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
-index 0000000..158844b
+index 0000000..d31e0d1
 --- /dev/null
 +++ b/src/common/porte_counters.h
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,15 @@
 +#pragma once
 +// PORTE (22/11): counters read by the frontend's advanced log (Sistema > Log avançado)
 +#include <atomic>
@@ -291,6 +291,11 @@ index 0000000..158844b
 +// (22/11) draws skipped because their shader was still compiling (async): a redraw of the interpolation that skipped one
 +// is not shown (the Charizard flight: sky / fade missing in the in-between pictures)
 +inline std::atomic<unsigned long long> g_porte_async_skips{0};
++// (06/12, Astra 10ª) PorteTouch: calls / watches visited; PorteRepeat: calls, bytes requested from / written to the
++// uniform ring, refusals by size, offset tables allocated (PORTE_CONTADORES=1 prints them every second)
++inline std::atomic<unsigned long long> g_porte_touch_calls{0}, g_porte_touch_visits{0};
++inline std::atomic<unsigned long long> g_porte_rep_calls{0}, g_porte_rep_req{0}, g_porte_rep_used{0}, g_porte_rep_refused{0},
++    g_porte_rep_tables{0};
 +} // namespace Common
 diff --git a/src/common/slot_vector.h b/src/common/slot_vector.h
 index 204630a..dbd0cb8 100644
@@ -2108,10 +2113,23 @@ index 96fd3bb..619e04c 100644
              return;
          }
 diff --git a/src/video_core/renderer_vulkan/vk_stream_buffer.cpp b/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
-index 99daad6..3c0a451 100644
+index 99daad6..9f6d22c 100644
 --- a/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
 +++ b/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
-@@ -127,6 +127,7 @@ std::tuple<u8*, u32, bool> StreamBuffer::Map(u32 size, u64 alignment) {
+@@ -7,10 +7,12 @@
+ // Refer to the license.txt file included.
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <limits>
+ #include "common/alignment.h"
+ #include "common/assert.h"
+ #include "common/literals.h"
++#include "common/porte_counters.h"
+ #include "video_core/renderer_vulkan/vk_instance.h"
+ #include "video_core/renderer_vulkan/vk_memory_util.h"
+ #include "video_core/renderer_vulkan/vk_scheduler.h"
+@@ -127,6 +129,7 @@ std::tuple<u8*, u32, bool> StreamBuffer::Map(u32 size, u64 alignment) {
      if (offset + size > stream_buffer_size) {
          // The buffer would overflow, save the amount of used watches and reset the state.
          invalidate = true;
@@ -2119,26 +2137,52 @@ index 99daad6..3c0a451 100644
          invalidation_mark = current_watch_cursor;
          current_watch_cursor = 0;
          offset = 0;
-@@ -268,6 +269,24 @@ void StreamBuffer::ReserveWatches(std::vector<Watch>& watches, std::size_t grow_
+@@ -268,6 +271,50 @@ void StreamBuffer::ReserveWatches(std::vector<Watch>& watches, std::size_t grow_
      watches.resize(watches.size() + grow_size);
  }
  
 +void StreamBuffer::PorteTouch(u32 lo, u32 hi) {
 +    const u64 tick = scheduler.CurrentTick();
++    // (06/12, Astra 10ª #1) only the watches over [lo, hi): within the valid prefix of a generation upper_bound never
++    // decreases (offset only grows by AlignUp/Commit and goes back to 0 only with the swap of generations), so the
++    // first one ending after lo is found by binary search and the walk stops once a watch starts at or after hi. Same
++    // result as walking all of them (estudo/kit_testes/astra10/teste_touch.cpp). PORTE_TOUCH_ANTIGO=1: the old walk
++    static const bool antigo = std::getenv("PORTE_TOUCH_ANTIGO") != nullptr;
++    unsigned long long visits = 0;
 +    auto touch = [&](std::vector<Watch>& watches, std::size_t count) {
-+        u64 prev = 0;
-+        for (std::size_t i = 0; i < count && i < watches.size(); i++) {
++        const std::size_t n = std::min(count, watches.size());
++        if (antigo) {
++            u64 prev = 0;
++            for (std::size_t i = 0; i < n; i++) {
++                Watch& w = watches[i];
++                if (w.upper_bound > lo && prev < hi && w.tick < tick) {
++                    w.tick = tick;
++                }
++                prev = w.upper_bound;
++            }
++            visits += n;
++            return;
++        }
++        std::size_t i = static_cast<std::size_t>(
++            std::upper_bound(watches.begin(), watches.begin() + n, static_cast<u64>(lo),
++                             [](u64 v, const Watch& w) { return v < w.upper_bound; }) -
++            watches.begin());
++        u64 prev = i ? watches[i - 1].upper_bound : 0;
++        for (; i < n && prev < hi; i++) {
 +            Watch& w = watches[i];
-+            if (w.upper_bound > lo && prev < hi && w.tick < tick) {
++            if (w.tick < tick) {
 +                w.tick = tick;
 +            }
 +            prev = w.upper_bound;
++            visits++;
 +        }
 +    };
 +    touch(current_watches, current_watch_cursor);
 +    if (invalidation_mark) {
 +        touch(previous_watches, *invalidation_mark);
 +    }
++    ++Common::g_porte_touch_calls;
++    Common::g_porte_touch_visits += visits;
 +}
 +
  void StreamBuffer::WaitPendingOperations(u64 requested_upper_bound) {
