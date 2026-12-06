@@ -1502,7 +1502,7 @@ index 3773d37..3e6af7f 100644
                             Scheduler& scheduler, bool low_refresh_rate);
      ~PresentWindow();
 diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
-index 96fe552..1f99d86 100644
+index 96fe552..9e55174 100644
 --- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 +++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 @@ -1,3 +1,8 @@
@@ -1853,7 +1853,7 @@ index 96fe552..1f99d86 100644
          std::memcpy(uniforms + used_bytes, &vs_uniforms, sizeof(vs_uniforms));
          pipeline_cache.UpdateRange(0, offset + used_bytes);
          pica.vs_setup.uniforms_dirty = false;
-@@ -1037,4 +1221,148 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
+@@ -1037,4 +1221,167 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
      }
  }
  
@@ -1921,20 +1921,38 @@ index 96fe552..1f99d86 100644
 +    renderpass_cache.EndRendering();
 +    const auto cap = porte_cap;
 +    const std::size_t n = cap->slot_draw.size();
++    ++Common::g_porte_rep_calls;
++    // (06/12, Astra 10ª #2) the ring reservation is for the slots that really get new uniforms (the same test as the
++    // writing below: a draw of this list, present), not for every slot of the recording; none -> no Map/Commit at all
++    // and the recorded offsets stay. PORTE_REPETIR_ANTIGO=1: the old reservation (n slots)
++    static const bool antigo = std::getenv("PORTE_REPETIR_ANTIGO") != nullptr;
 +    auto table = std::make_shared<std::vector<u32>>(cap->slot_offset0);
-+    if (n > 0) {
-+        const u32 bytes = static_cast<u32>(n) * uniform_size_aligned_vs_pica;
-+        if (bytes > UNIFORM_BUFFER_SIZE / 4) {
-+            porte_cap_valid = false;
-+            return false;
-+        }
++    ++Common::g_porte_rep_tables;
++    auto eligible = [&](std::size_t s) {
++        const int d = cap->slot_draw[s];
++        return d >= 0 && static_cast<std::size_t>(d) < count && per_draw[d] != nullptr;
++    };
++    std::size_t m = 0;
++    for (std::size_t s = 0; s < n; s++) {
++        m += eligible(s) ? 1 : 0;
++    }
++    const std::size_t reserve = antigo ? n : m;
++    const std::size_t limit = UNIFORM_BUFFER_SIZE / 4;
++    if (reserve > 0 && (uniform_size_aligned_vs_pica == 0 || reserve > limit / uniform_size_aligned_vs_pica)) {
++        ++Common::g_porte_rep_refused;
++        porte_cap_valid = false;
++        return false;
++    }
++    if (reserve > 0) {
++        const u32 bytes = static_cast<u32>(reserve) * uniform_size_aligned_vs_pica;
++        Common::g_porte_rep_req += bytes;
 +        auto [ptr, offset, invalidate] = uniform_buffer.Map(bytes, uniform_buffer_alignment);
 +        u32 used = 0;
 +        for (std::size_t s = 0; s < n; s++) {
-+            const int d = cap->slot_draw[s];
-+            if (d < 0 || static_cast<std::size_t>(d) >= count || !per_draw[d]) {
++            if (!eligible(s)) {
 +                continue; // keeps its recorded uniforms
 +            }
++            const int d = cap->slot_draw[s];
 +            const Pica::Uniforms& u = *per_draw[d];
 +            Pica::Shader::Generator::VSPicaUniformData data;
 +            data.b = 0;
@@ -1961,6 +1979,7 @@ index 96fe552..1f99d86 100644
 +            used += uniform_size_aligned_vs_pica;
 +        }
 +        uniform_buffer.Commit(used);
++        Common::g_porte_rep_used += used;
 +    }
 +    scheduler.Record([cap, table](vk::CommandBuffer cmdbuf) {
 +        g_porte_exec_table = table->data();
