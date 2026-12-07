@@ -1903,11 +1903,44 @@ static bool EstadoDaVersao(int slot)
     return ok;
 }
 
+// (07/12, revisão S1) the slot gets its version mark and the "saved" message only after the core really wrote it
+// (before: marked when asked, so a refused / failed save left the old bytes with the new mark)
+static int gSalvandoSlot = -1;        // a slot save asked and not finished yet
+static u32 gSalvandoAntes = 0;        // porte_saves_done when it was asked
+static bool gSalvandoAviso = false;   // say "saved" when it finishes
+static bool PedeSalvar(int slot, bool aviso)
+{
+    auto& sys = Core::System::GetInstance();
+    if (gSalvandoSlot >= 0) return false;
+    const u32 antes = sys.porte_saves_done;
+    if (!sys.SendSignal(Core::System::Signal::Save, (u32)slot)) return false;
+    gSalvandoSlot = slot;
+    gSalvandoAntes = antes;
+    gSalvandoAviso = aviso;
+    return true;
+}
+// after each pass of the core loop: did the asked save finish? (a failure is said by the loop: ErrorSavestate)
+static void ConfereSalvar()
+{
+    if (gSalvandoSlot < 0) return;
+    auto& sys = Core::System::GetInstance();
+    if (sys.porte_saves_done != gSalvandoAntes)
+    {
+        MarcaVersaoEstado(gSalvandoSlot);
+        if (gSalvandoAviso) Toast(T("Estado salvo no slot ", "State saved to slot ") + std::to_string(gSalvandoSlot));
+        fprintf(stderr, "estado %d salvo\n", gSalvandoSlot);
+        gSalvandoSlot = -1;
+    }
+    else if (!sys.PorteSavePending())
+    {
+        fprintf(stderr, "estado %d: não foi salvo (o anterior continua)\n", gSalvandoSlot);
+        gSalvandoSlot = -1;
+    }
+}
 static void SaveState(int slot)
 {
-    Core::System::GetInstance().SendSignal(Core::System::Signal::Save, (u32)slot);
-    MarcaVersaoEstado(slot);
-    Toast(T("Estado salvo no slot ", "State saved to slot ") + std::to_string(slot));
+    if (!PedeSalvar(slot, true))
+        Toast(T("Não foi possível salvar o estado agora", "Could not save the state now"));
 }
 static void LoadState(int slot)
 {
@@ -1990,6 +2023,7 @@ struct PhotoState
     float pos[3] = { 0, 0, 0 };   // where the camera moved, in the game camera's own axes
     bool hideHud = true;
     int layoutBefore = -1;
+    bool ownsKeep = false;   // (07/12, revisão F9) gLayoutKeep was set by the photo mode (else: by the dynamic screen)
     double hintUntil = 0, lastT = 0;
     bool dragging = false;
 };
@@ -2034,7 +2068,8 @@ static void StartPhoto()
     gPhoto.lastT = NowSec();
     auto& lo = Settings::values.layout_option;
     gPhoto.layoutBefore = (int)lo.GetValue();
-    if (gLayoutKeep < 0) gLayoutKeep = gPhoto.layoutBefore;   // (config.ini keeps the player's layout)
+    gPhoto.ownsKeep = gLayoutKeep < 0;
+    if (gPhoto.ownsKeep) gLayoutKeep = gPhoto.layoutBefore;   // (config.ini keeps the player's layout)
     if (!gCfg.dualWindow) { lo.SetValue(Settings::LayoutOption::SingleScreen); ApplyLive(); }
     InputCommon::GetKeyboard()->ReleaseAllKeys();
     PhotoApply();
@@ -2047,7 +2082,8 @@ static void StopPhoto()
     PhotoApply();          // (photo off)
     InterpRec::PhotoFrame();   // the game's own picture back on the screen
     if (gPhoto.layoutBefore >= 0 && !gCfg.dualWindow) { Settings::values.layout_option.SetValue((Settings::LayoutOption)gPhoto.layoutBefore); ApplyLive(); }
-    gLayoutKeep = -1;
+    if (gPhoto.ownsKeep) gLayoutKeep = -1;   // (07/12, F9) a battle's dynamic screen still needs the player's layout
+    gPhoto.ownsKeep = false;
     gPhoto.layoutBefore = -1;
     InputCommon::GetKeyboard()->ReleaseAllKeys();
     fprintf(stderr, "modo foto: desligado\n");
@@ -4846,8 +4882,7 @@ int main(int argc, char** argv)
             {
                 saved = true;
                 const int slot = GETENV_ONCE("PORTE_SAVESLOT") ? atoi(GETENV_ONCE("PORTE_SAVESLOT")) : 9;
-                system.SendSignal(Core::System::Signal::Save, (u32)slot);
-                MarcaVersaoEstado(slot);
+                PedeSalvar(slot, false);
                 fprintf(stderr, "teste: salvar estado %d\n", slot);
             }
             {
@@ -5296,6 +5331,7 @@ int main(int argc, char** argv)
         {
             const double r0 = NowSec();
             const auto status = system.RunLoop();
+            ConfereSalvar();
             gProfRun += NowSec() - r0;
             PorteLog::CoreSlow((NowSec() - r0) * 1000.0);
             if (status == Core::System::ResultStatus::ShutdownRequested) break;
@@ -5470,10 +5506,24 @@ int main(int argc, char** argv)
     // (04/12, v0.3, Astra 6ª #21) never after "A emulação parou": a good state would be replaced by a broken session
     if (gCfg.autoSaveExit && !gEmuParou && system.IsPoweredOn() && (!gHiddenRun || getenv("PORTE_AUTOLOAD_TESTE")))
     {
-        system.SendSignal(Core::System::Signal::Save, 11);
-        system.RunLoop();
-        MarcaVersaoEstado(11);
-        fprintf(stderr, "estado automático salvo\n");
+        // (07/12, revisão S2) wait until the core really wrote slot 11 (one pass of the loop may not reach the safe
+        // point: before, the mark and "salvo" came even when nothing was written). The core gives up after 5 s.
+        auto espera = [&] {
+            const Uint64 t0 = SDL_GetTicks64();
+            while (gSalvandoSlot >= 0 && SDL_GetTicks64() - t0 < 6000)
+            {
+                const auto st = system.RunLoop();
+                ConfereSalvar();
+                if (st != Core::System::ResultStatus::Success && st != Core::System::ResultStatus::ErrorSavestate) break;
+            }
+        };
+        espera();   // a slot save still on its way
+        const bool pediu = PedeSalvar(11, false);
+        if (pediu) espera();
+        if (pediu && gSalvandoSlot < 0 && system.porte_saves_done != gSalvandoAntes)
+            fprintf(stderr, "estado automático salvo\n");
+        else
+            fprintf(stderr, "estado automático NÃO salvo (o anterior continua)\n");
     }
     RememberWindow2();
     SaveConfig();
