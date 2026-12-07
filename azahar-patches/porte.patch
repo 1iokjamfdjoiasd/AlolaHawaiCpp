@@ -382,7 +382,7 @@ index 204630a..dbd0cb8 100644
  
  } // namespace Common
 diff --git a/src/core/core.cpp b/src/core/core.cpp
-index 2c86e56..02743f1 100644
+index 2c86e56..0ba1305 100644
 --- a/src/core/core.cpp
 +++ b/src/core/core.cpp
 @@ -188,6 +188,50 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
@@ -436,8 +436,16 @@ index 2c86e56..02743f1 100644
      if (save_state_request_status == SaveStateStatus::LOADING && kernel.get() &&
          !kernel->AreAsyncOperationsPending()) {
          const u32 slot = save_state_slot;
+@@ -210,6 +254,7 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
+         LOG_INFO(Core, "Begin save to slot {}", slot);
+         try {
+             System::SaveState(slot);
++            porte_saves_done++;   // (porte, 07/12) the frontend waits for this
+             LOG_INFO(Core, "Save completed");
+         } catch (const std::exception& e) {
+             LOG_ERROR(Core, "Error saving: {}", e.what());
 diff --git a/src/core/core.h b/src/core/core.h
-index 5920595..8cdaaae 100644
+index 5920595..6e8054d 100644
 --- a/src/core/core.h
 +++ b/src/core/core.h
 @@ -7,6 +7,8 @@
@@ -461,7 +469,7 @@ index 5920595..8cdaaae 100644
  class System {
  public:
      /**
-@@ -395,6 +402,17 @@ public:
+@@ -395,6 +402,21 @@ public:
  
      std::vector<u8> SaveStateBuffer() const;
  
@@ -475,6 +483,10 @@ index 5920595..8cdaaae 100644
 +    mutable std::vector<u8> porte_rewind_spare;   // a buffer to write the next raw state into (reused: no fresh 300 MB)
 +    std::vector<u8> PorteRawState() const;
 +    std::vector<u8> PorteFinishState(std::span<const u8> raw, int level) const;   // header + zstd (any thread)
++    /// (porte, 07/12 revisão S1/S2) a save request is waiting, and how many slot saves were really written
++    /// (the frontend marks the slot / says "saved" only after this count goes up)
++    bool PorteSavePending() const { return save_state_request_status == SaveStateStatus::SAVING; }
++    u32 porte_saves_done = 0;
 +
      bool LoadStateBuffer(std::vector<u8> buffer);
  
@@ -669,10 +681,43 @@ index 9cfca48..71e5bbf 100644
          std::chrono::duration<double, std::chrono::microseconds::period>(
              (current_system_time_us - previous_system_time_us) / sleep_scale));
 diff --git a/src/core/savestate.cpp b/src/core/savestate.cpp
-index 16c3db6..966a9e5 100644
+index 16c3db6..6d81967 100644
 --- a/src/core/savestate.cpp
 +++ b/src/core/savestate.cpp
-@@ -240,6 +240,7 @@ void System::LoadState(u32 slot) {
+@@ -167,9 +167,12 @@ void System::SaveState(u32 slot) const {
+         throw std::runtime_error("Could not create path " + path);
+     }
+ 
+-    FileUtil::IOFile file(path, "wb");
++    // (porte, 07/12 revisão S3) write a temporary file next to the slot and replace the slot only after the whole
++    // state was written and closed: a failed write keeps the old state (before, "wb" emptied it first)
++    const std::string tmp_path = path + ".gravando";
++    FileUtil::IOFile file(tmp_path, "wb");
+     if (!file) {
+-        throw std::runtime_error("Could not open file " + path);
++        throw std::runtime_error("Could not open file " + tmp_path);
+     }
+ 
+     CSTHeader header{};
+@@ -188,8 +191,15 @@ void System::SaveState(u32 slot) const {
+                 std::min(build_fullname.length(), sizeof(header.build_name) - 1));
+ 
+     if (file.WriteBytes(&header, sizeof(header)) != sizeof(header) ||
+-        file.WriteBytes(buffer.data(), buffer.size()) != buffer.size()) {
+-        throw std::runtime_error("Could not write to file " + path);
++        file.WriteBytes(buffer.data(), buffer.size()) != buffer.size() || !file.Flush() ||
++        !file.Close()) {
++        file.Close();
++        FileUtil::Delete(tmp_path);
++        throw std::runtime_error("Could not write to file " + tmp_path);
++    }
++    if (!FileUtil::Rename(tmp_path, path)) {
++        FileUtil::Delete(tmp_path);
++        throw std::runtime_error("Could not replace file " + path);
+     }
+ }
+ 
+@@ -240,6 +250,7 @@ void System::LoadState(u32 slot) {
      // Deserialize
      iarchive ia{sstream};
      ia&* this;
@@ -680,7 +725,7 @@ index 16c3db6..966a9e5 100644
  }
  
  std::vector<u8> System::SaveStateBuffer() const {
-@@ -278,6 +279,63 @@ std::vector<u8> System::SaveStateBuffer() const {
+@@ -278,6 +289,63 @@ std::vector<u8> System::SaveStateBuffer() const {
      return result;
  }
  
@@ -744,7 +789,7 @@ index 16c3db6..966a9e5 100644
  bool System::LoadStateBuffer(std::vector<u8> buffer) {
      CSTHeader header;
  
-@@ -316,6 +374,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
+@@ -316,6 +384,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
      // Deserialize
      iarchive ia{sstream};
      ia&* this;

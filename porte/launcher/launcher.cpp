@@ -475,6 +475,71 @@ const wchar_t* kPastaNova = L"atualizacao_nova";          // the zip opened here
 const wchar_t* kPastaAnterior = L"atualizacao_anterior";  // the replaced files (removed at the next start)
 const wchar_t* kTravaAtualizacao = L"Local\\PokemonAlolaPC_atualizando";
 enum { APL_OK, APL_ZIP, APL_INCOMPLETO, APL_TROCA, APL_TEMPO, APL_OCUPADO };
+// (07/12, revisão L1) a mark on disk while files are being swapped: if the launcher dies in the middle (crash, power
+// off), the next start finishes the swap ("trocando": the new files are still in atualizacao_nova) or puts the old
+// files back ("voltando") BEFORE anything is cleaned. Before, the next start removed both folders = lost the files.
+const wchar_t* kMarcaTroca = L"atualizacao_em_andamento.txt";
+static bool GravaMarcaTroca(const char* fase)
+{
+    const std::wstring p = gDir + kMarcaTroca;
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD n = 0;
+    const bool ok = WriteFile(h, fase, (DWORD)strlen(fase), &n, nullptr) && n == strlen(fase) && FlushFileBuffers(h);
+    CloseHandle(h);
+    return ok;
+}
+// puts a file in place; the running launcher cannot be replaced, but it can be renamed out of the way (it is removed
+// at the next start as "Pokemon Alola PC.old.exe")
+static bool PoeNoLugar(const std::filesystem::path& de, const std::filesystem::path& para)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(para.parent_path(), ec);
+    if (MoveFileExW(de.c_str(), para.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+    if (_wcsicmp(para.filename().c_str(), L"Pokemon Alola PC.exe") == 0 &&
+        MoveFileExW(para.c_str(), (para.parent_path() / L"Pokemon Alola PC.old.exe").c_str(), MOVEFILE_REPLACE_EXISTING))
+        return MoveFileExW(de.c_str(), para.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    return false;
+}
+// at the start (no other launcher applying): true when there is nothing left to recover
+static bool RecuperaTroca()
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir(gDir), nova = dir / kPastaNova, ant = dir / kPastaAnterior, marca = dir / kMarcaTroca;
+    if (!fs::exists(marca, ec)) return true;
+    std::string fase;
+    if (FILE* f = _wfopen(marca.c_str(), L"rb")) { char b[32] = {}; fase.assign(b, fread(b, 1, sizeof(b) - 1, f)); fclose(f); }
+    bool ok = true;
+    if (fase.rfind("trocando", 0) == 0)   // finish the swap: what is still in atualizacao_nova goes in place
+    {
+        std::vector<fs::path> arqs;
+        for (auto it = fs::recursive_directory_iterator(nova, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec)) arqs.push_back(fs::relative(it->path(), nova, ec));
+        { std::error_code e2; if (ec && fs::exists(nova, e2)) ok = false; }
+        for (const auto& rel : arqs)
+        {
+            const fs::path alvo = dir / rel;
+            if (!fs::exists(ant / rel, ec) && fs::exists(alvo, ec))   // the old one was not moved away yet
+            {
+                fs::create_directories((ant / rel).parent_path(), ec);
+                if (!MoveFileExW(alvo.c_str(), (ant / rel).c_str(), MOVEFILE_REPLACE_EXISTING)) { ok = false; continue; }
+            }
+            if (!PoeNoLugar(nova / rel, alvo)) ok = false;
+        }
+    }
+    else   // "voltando" (or unreadable): the old files go back
+    {
+        std::vector<fs::path> arqs;
+        for (auto it = fs::recursive_directory_iterator(ant, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec)) arqs.push_back(fs::relative(it->path(), ant, ec));
+        { std::error_code e2; if (ec && fs::exists(ant, e2)) ok = false; }
+        for (const auto& rel : arqs)
+            if (!PoeNoLugar(ant / rel, dir / rel)) ok = false;
+    }
+    if (ok) DeleteFileW(marca.c_str());
+    return ok;
+}
 DWORD WINAPI AplicaThread(void* pw)
 {
     namespace fs = std::filesystem;
@@ -524,6 +589,13 @@ DWORD WINAPI AplicaThread(void* pw)
     std::vector<fs::path> arqs;   // relative paths, files only
     for (auto it = fs::recursive_directory_iterator(nova, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec)) arqs.push_back(fs::relative(it->path(), nova, ec));
+    // (07/12, revisão L1 + item 4 da 1ª revisão) a listing that failed in the middle is not a whole update; and the mark
+    // goes on disk before the first file moves
+    if (ec || arqs.empty() || !GravaMarcaTroca("trocando"))
+    {
+        fs::remove_all(nova, ec);
+        return fim(APL_INCOMPLETO);
+    }
     // the swap: old file -> atualizacao_anterior\<path>, new file -> its place. A running exe (this launcher) cannot
     // be overwritten, but it can be renamed (moved within the disk)
     struct Feito { fs::path rel; bool tinhaVelho; };
@@ -543,23 +615,28 @@ DWORD WINAPI AplicaThread(void* pw)
         fs::create_directories(alvo.parent_path(), ec);
         if ((int)i == falharEm || !MoveFileExW((nova / rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING))
         {
+            GravaMarcaTroca("voltando");
             if (velho) MoveFileExW((ant / rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING);
             ok = false;
             break;
         }
         feitos.push_back({ rel, velho });
+        if (getenv("LAUNCHER_TESTE_MORRE_TROCA") && (int)i == atoi(getenv("LAUNCHER_TESTE_MORRE_TROCA"))) ExitProcess(9);   // (test aid)
     }
     if (!ok)   // every file already swapped goes back
     {
+        bool voltou = true;
         for (auto f = feitos.rbegin(); f != feitos.rend(); ++f)
         {
             const fs::path alvo = dir / f->rel;
-            if (f->tinhaVelho) MoveFileExW((ant / f->rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING);
+            if (f->tinhaVelho) { if (!PoeNoLugar(ant / f->rel, alvo)) voltou = false; }
             else DeleteFileW(alvo.c_str());
         }
         fs::remove_all(nova, ec);
+        if (voltou) DeleteFileW((gDir + kMarcaTroca).c_str());   // else: the next start tries again (mark "voltando")
         return fim(APL_TROCA);
     }
+    DeleteFileW((gDir + kMarcaTroca).c_str());   // whole: nothing to recover
     fs::remove_all(nova, ec);
     DeleteFileW(gZipTemp.c_str());
     return fim(APL_OK);   // atualizacao_anterior (with the old launcher in use) goes at the next start
@@ -1469,9 +1546,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, kTravaAtualizacao)) CloseHandle(m);
     else
     {
-        std::error_code ec;
-        std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaAnterior, ec);
-        std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaNova, ec);
+        // (07/12, revisão L1) an update cut in the middle is finished / undone first; the folders are kept while
+        // something could not be put back
+        if (RecuperaTroca())
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaAnterior, ec);
+            std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaNova, ec);
+        }
     }
     LeSessao();   // (03/12) did the last session end well?
     if (gQuedaPendente && !gPergunta) gPainel = 2;
