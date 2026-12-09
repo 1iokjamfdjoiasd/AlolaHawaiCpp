@@ -4781,11 +4781,38 @@ static void PollPadSticks()
     for (int b = 0; b < kPadBtns; b++)
         if (gCfg.pad[b] == kPadLT || gCfg.pad[b] == kPadRT) PadSet(b, gCfg.pad[b] == kPadLT ? ltNow : rtNow);
 }
+// (0.5) a touch on the bottom screen lasts at least kToqueMinMs. The mouse events are handled between two emulated
+// frames (~16 ms) and the game reads the touch screen at its own pace (30 a second): a quick click (button down and up
+// in the same batch, or between two reads of the game) was a touch of zero length and was missed now and then
+constexpr Uint64 kToqueMinMs = 80;
+struct ToqueMin { Uint64 down = 0, upAt = 0; };
+static ToqueMin gToque[2];   // 0 = the main window, 1 = the second window
+template <class W> static bool ToqueDesce(W& win, int k, unsigned x, unsigned y)
+{
+    const bool ok = win.TouchPressed(x, y);
+    if (ok) { gToque[k].down = SDL_GetTicks64(); gToque[k].upAt = 0; }
+    return ok;
+}
+template <class W> static void ToqueSobe(W& win, int k)
+{
+    const Uint64 now = SDL_GetTicks64();
+    if (gToque[k].down && now - gToque[k].down < kToqueMinMs) gToque[k].upAt = gToque[k].down + kToqueMinMs;   // (let go later)
+    else { win.TouchReleased(); gToque[k].upAt = 0; }
+    gToque[k].down = 0;
+}
+// every pass of the main loop: the touches that waited for their minimum length end now
+static void ToquesPendentes()
+{
+    const Uint64 now = SDL_GetTicks64();
+    if (gToque[0].upAt && now >= gToque[0].upAt) { gWindow.TouchReleased(); gToque[0].upAt = 0; }
+    if (gToque[1].upAt && now >= gToque[1].upAt) { if (Window2Shown()) gWindow2.TouchReleased(); gToque[1].upAt = 0; }
+}
 static void SoltaTudo()
 {
     InputCommon::GetKeyboard()->ReleaseAllKeys();
     gWindow.TouchReleased();
     if (Window2Shown()) gWindow2.TouchReleased();
+    gToque[0] = gToque[1] = ToqueMin {};
     std::fill(std::begin(gPadHeld), std::end(gPadHeld), false);
 }
 // controller button pressed / released in the game: every 3DS button on it
@@ -5616,9 +5643,9 @@ int main(int argc, char** argv)
                     const auto& r = gWindow.GetFramebufferLayout().bottom_screen;
                     const unsigned fx = r.left + (unsigned)(std::clamp(e.ctouchpad.x, 0.f, 1.f) * (r.right - r.left - 1));
                     const unsigned fy = r.top + (unsigned)(std::clamp(e.ctouchpad.y, 0.f, 1.f) * (r.bottom - r.top - 1));
-                    if (e.type == SDL_CONTROLLERTOUCHPADDOWN) gWindow.TouchPressed(fx, fy);
+                    if (e.type == SDL_CONTROLLERTOUCHPADDOWN) ToqueDesce(gWindow, 0, fx, fy);
                     else if (e.type == SDL_CONTROLLERTOUCHPADMOTION) gWindow.TouchMoved(fx, fy);
-                    else gWindow.TouchReleased();
+                    else ToqueSobe(gWindow, 0);
                 }
                 continue;
             }
@@ -5674,9 +5701,9 @@ int main(int argc, char** argv)
                     gWindow2.ToDrawable(mx, my, x, y);
                     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT) OpenMenu();
                     else if (gMenu.open) break;
-                    else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) gWindow2.TouchPressed((unsigned)x, (unsigned)y);
+                    else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) ToqueDesce(gWindow2, 1, (unsigned)x, (unsigned)y);
                     else if (e.type == SDL_MOUSEMOTION && (e.motion.state & SDL_BUTTON_LMASK)) gWindow2.TouchMoved((unsigned)x, (unsigned)y);
-                    else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) gWindow2.TouchReleased();
+                    else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) ToqueSobe(gWindow2, 1);
                     break;
                 }
                 gWindow.ToDrawable(mx, my, x, y);
@@ -5696,9 +5723,9 @@ int main(int argc, char** argv)
                     }
                     break;
                 }
-                if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) gWindow.TouchPressed((unsigned)x, (unsigned)y);
+                if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) ToqueDesce(gWindow, 0, (unsigned)x, (unsigned)y);
                 else if (e.type == SDL_MOUSEMOTION && (e.motion.state & SDL_BUTTON_LMASK)) gWindow.TouchMoved((unsigned)x, (unsigned)y);
-                else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) gWindow.TouchReleased();
+                else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) ToqueSobe(gWindow, 0);
                 else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT) OpenMenu();
                 break;
             }
@@ -6251,6 +6278,7 @@ int main(int argc, char** argv)
         }
         const bool menuOpen = gMenu.open;
         UpdateFocusEffects();
+        ToquesPendentes();   // (0.5) quick clicks: the touch ends after its minimum length
         SyncPresenter();
         uiLock.unlock();
         // testing aid: PORTE_AUTOPRESS=N taps A every 2 s from N seconds on
