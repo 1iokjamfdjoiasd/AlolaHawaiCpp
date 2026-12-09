@@ -1355,6 +1355,9 @@ struct Menu
     int selChip = -1;            // (0.5) coming back from a group: its chip gets selected
     float scrollY = 0;           // (0.5) the content scrolled, in pixels
     std::vector<Rect> navRects;  // (0.5) where each thing is (also off screen): the arrows move by place
+    std::vector<Rect> barRects;  // (0.5) the bars that can be dragged with the mouse (their track, as drawn)
+    int arrasto = -1;            // (0.5) the bar being dragged (index in the visible list), -1 = none
+    std::string arrastoLabel;    // (its name: the list is built again at every frame)
 };
 static Menu gMenu;
 static bool gPadHeld[B_Count] = {};   // the 3DS buttons the controller holds now (PadSet)
@@ -4095,6 +4098,7 @@ static void DrawMenu(int w, int h)
     gMenu.leftRects.assign(n, Rect { 0, 0, 0, 0 });
     gMenu.rightRects.assign(n, Rect { 0, 0, 0, 0 });
     gMenu.navRects.assign(n, Rect { 0, 0, 0, 0 });
+    gMenu.barRects.assign(n, Rect { 0, 0, 0, 0 });
     for (int i = 0; i < n; i++) if (L[i].w > 0) gMenu.navRects[i] = { V.x + L[i].x, V.y + L[i].y, L[i].w, L[i].h };
 
     // ---- drawing each thing
@@ -4220,6 +4224,7 @@ static void DrawMenu(int w, int h)
             Text(SemTecla(it.label), r.x + 18 * s, r.y + 14 * s, 16 * s, pal.text, 0, F_Bold);
             Text(it.value, r.x + r.w - 18 * s, r.y + 8 * s, 28 * s, pal.accent, 2, F_Title);
             const Rect bar { r.x + 18 * s, r.y + r.h - 30 * s, r.w - 36 * s, 14 * s };
+            if (it.change) gMenu.barRects[i] = bar;
             const float f = std::clamp(it.bar, 0.f, 1.f);
             RoundRect(bar, 7 * s, pal.chip);
             if (f > 0) RoundRect({ bar.x, bar.y, std::max(bar.h, bar.w * f), bar.h }, 7 * s, pal.accent);
@@ -4291,6 +4296,7 @@ static void DrawMenu(int w, int h)
             if (it.bar >= 0)
             {
                 const Rect bar { r.x + 18 * s, r.y + r.h - 7 * s, r.w - 36 * s, 3 * s };
+                if (it.change) gMenu.barRects[i] = bar;
                 RoundRect(bar, 1.5f * s, WithAlpha(pal.text, 0.10f));
                 RoundRect({ bar.x, bar.y, bar.w * std::clamp(it.bar, 0.f, 1.f), bar.h }, 1.5f * s, WithAlpha(pal.accent, 0.8f));
             }
@@ -4723,6 +4729,40 @@ static void MenuKey(SDL_Scancode sc)
     }
 }
 
+// (0.5) a bar dragged with the mouse (or clicked on): the setting goes to the step closest to the mouse along its track
+static void ArrastaBarra(float x)
+{
+    if (gMenu.arrasto < 0 || gMenu.arrasto >= (int)gMenu.barRects.size()) return;
+    const Rect b = gMenu.barRects[gMenu.arrasto];
+    if (b.w <= 0) return;
+    const float alvo = std::clamp((x - b.x) / b.w, 0.f, 1.f);
+    auto acha = [&](std::vector<MenuItem>& items) -> MenuItem* {
+        for (MenuItem& m : items) if (m.label == gMenu.arrastoLabel && m.change && m.bar >= 0) return &m;
+        return nullptr;
+    };
+    bool mudou = false;
+    for (int k = 0; k < 200; k++)
+    {
+        auto items = VisibleItems(gMenu.page);
+        MenuItem* m = acha(items);
+        if (!m) break;
+        const float f = m->bar;
+        if (std::fabs(alvo - f) < 1e-4f) break;
+        const int dir = alvo > f ? 1 : -1;
+        m->change(dir);
+        auto depois = VisibleItems(gMenu.page);
+        MenuItem* m2 = acha(depois);
+        if (!m2) break;
+        if (std::fabs(alvo - m2->bar) >= std::fabs(alvo - f) - 1e-5f)   // (no closer: one step back, and stop)
+        {
+            if (std::fabs(m2->bar - f) > 1e-5f) m2->change(-dir);
+            break;
+        }
+        mudou = true;
+    }
+    if (mudou) ApplyLive();
+}
+
 static void MenuClick(float x, float y, int wheel)
 {
     if (gMenu.popup >= 0)
@@ -4756,6 +4796,21 @@ static void MenuClick(float x, float y, int wheel)
     for (int p = 0; p < (int)gMenu.tabRects.size(); p++)
         if (gMenu.tabRects[p].Contains(x, y)) { SetPage(p); return; }
     auto items = VisibleItems(gMenu.page);
+    // (0.5) a bar: grabbed (a generous strip around its track); it follows the mouse until the button is let go
+    for (int i = 0; i < (int)gMenu.barRects.size() && i < (int)items.size(); i++)
+    {
+        const Rect& b = gMenu.barRects[i];
+        if (b.w <= 0) continue;
+        const float pad = std::max(10.f, b.h * 2.f);
+        if (x >= b.x - 8 && x <= b.x + b.w + 8 && y >= b.y - pad && y <= b.y + b.h + pad)
+        {
+            gMenu.sel = i;
+            gMenu.arrasto = i;
+            gMenu.arrastoLabel = items[i].label;
+            ArrastaBarra(x);
+            return;
+        }
+    }
     for (int i = 0; i < (int)gMenu.itemRects.size() && i < (int)items.size(); i++)
         if (gMenu.itemRects[i].Contains(x, y))
         {
@@ -4797,6 +4852,7 @@ static void OpenMenu()
 #endif
     gMenu.open = true;
     gMenu.sub = -1;
+    gMenu.arrasto = -1;
     gMenuDiscoGen++;   // (what changed on the disk while the game ran: read again)
     gMenu.scrollY = 0;
     if (const char* p = getenv("PORTE_MENUPAGE")) { gMenu.page = std::clamp(atoi(p), 0, P_Count - 1); gMenu.sel = 0; }   // testing aid
@@ -5889,9 +5945,12 @@ int main(int argc, char** argv)
                 if (gMenu.open)
                 {
                     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) MenuClick(x, y, 0);
+                    else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) gMenu.arrasto = -1;   // (0.5) the bar let go
                     else if (e.type == SDL_MOUSEWHEEL) MenuClick(x, y, e.wheel.y);
                     else if (e.type == SDL_MOUSEMOTION)
                     {
+                        if (gMenu.arrasto >= 0 && (e.motion.state & SDL_BUTTON_LMASK)) ArrastaBarra(x);   // (0.5) dragging a bar
+                        else gMenu.arrasto = -1;
                         {
                             std::lock_guard<std::recursive_mutex> lk(gUiMutex);
                             gMenu.mx = x;
@@ -6341,6 +6400,36 @@ int main(int argc, char** argv)
                 cqState = 1;
             }
             else if (cqState == 1 && el >= (Uint64)(ts * 1000 + ms)) { push(SDL_MOUSEBUTTONUP); cqState = 2; }
+        }
+        // (0.5) testing aid: PORTE_ARRASTA="SEC:X1:Y:X2" a real mouse drag: down at (X1, Y), moving to X2 in 10 steps of
+        // 30 ms with the button held, then up
+        if (const char* ar = GETENV_ONCE("PORTE_ARRASTA"))
+        {
+            static int ast = -1;
+            static float at = 0, ax1 = 0, ay = 0, ax2 = 0;
+            if (ast < 0) { sscanf(ar, "%f:%f:%f:%f", &at, &ax1, &ay, &ax2); ast = 0; }
+            const Uint64 el = SDL_GetTicks64() - start;
+            if (ast <= 11 && el >= (Uint64)(at * 1000) + (Uint64)ast * 30)
+            {
+                SDL_Event ev {};
+                const Uint32 wid = SDL_GetWindowID(gWindow.win);
+                if (ast == 0 || ast == 11)
+                {
+                    ev.type = ast == 0 ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+                    ev.button.windowID = wid; ev.button.button = SDL_BUTTON_LEFT; ev.button.clicks = 1;
+                    ev.button.state = ast == 0 ? SDL_PRESSED : SDL_RELEASED;
+                    ev.button.x = (int)(ast == 0 ? ax1 : ax2); ev.button.y = (int)ay;
+                }
+                else
+                {
+                    ev.type = SDL_MOUSEMOTION;
+                    ev.motion.windowID = wid; ev.motion.state = SDL_BUTTON_LMASK;
+                    ev.motion.x = (int)(ax1 + (ax2 - ax1) * ast / 10.f); ev.motion.y = (int)ay;
+                }
+                SDL_PushEvent(&ev);
+                if (ast == 11) fprintf(stderr, "teste: arrasto %.0f -> %.0f em y %.0f\n", ax1, ax2, ay);
+                ast++;
+            }
         }
         // (0.5) testing aid: PORTE_TECLAS="SEC:Name;SEC:Name" keys to the open menu (SDL scancode names: Delete, Left...)
         if (const char* tk = GETENV_ONCE("PORTE_TECLAS"))
