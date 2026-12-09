@@ -558,7 +558,8 @@ float PadShape(vec2 p, int s)
 void main()
 {
     int mode = int(vMode.x + 0.5);
-    if (mode == 1) { oColor = vec4(vColor.rgb, vColor.a * texture(uFont, vUV).r); return; }
+    // (0.5) text from a distance-field atlas: sharp at any size (0.5 = the edge of the letter)
+    if (mode == 1) { float d = texture(uFont, vUV).r; float w = max(fwidth(d) * 0.75, 1e-4); oColor = vec4(vColor.rgb, vColor.a * smoothstep(0.5 - w, 0.5 + w, d)); return; }
     if (mode == 4)
     {
         // achievement picture: vUV in the picture atlas, rounded corners; vMode.y = 1 grey (locked)
@@ -663,6 +664,7 @@ bool sForceDump = false;   // debug: list the draws of the next pair built (PORT
 int sPairA = -1, sPairB = -1;
 float sBox[4] = { 0, 0, 0, 0 };   // window pixels covered by the paired 3D layers (A and B), empty = none
 Buf sVBuf, sUiBuf[kInFlight], sRead;
+Buf sPicsStage;   // (0.5) the picture atlas sent again (save state miniatures)
 
 // testing: PORTE_FGEVAL=N interpolates C -> B, compares with A (the real picture between them)
 int sEvalLeft = 0, sEvalSkip = 0, sEvalDone = 0, sEvalGeo = 0;
@@ -1512,6 +1514,7 @@ void Shutdown()
     DestroySized();
     FreeImage(sFont);
     FreeImage(sPics);
+    FreeBuffer(sPicsStage);
     FreeBuffer(sVBuf);
     FreeBuffer(sRead);
     for (auto& b : sUiBuf) FreeBuffer(b);
@@ -1638,10 +1641,35 @@ bool PairPending() { return sPairDirty; }
 bool Ready() { return sB >= 0 && sW > 0; }
 vk::Image Output() { return sOut.image; }
 
+// (0.5) the picture atlas changed (a save state's miniature): copied again in this frame's own commands, between
+// barriers, before anything is drawn (the frames before it, on the same queue, finish reading it first)
+static int sPicsVerUp = 0;
+static void UploadPicsIfChanged(vk::CommandBuffer cmd)
+{
+    const int ver = Porte::gPicsVer.load();
+    if (ver == sPicsVerUp || !S.pics) return;
+    sPicsVerUp = ver;
+    const uint32_t pw = Porte::kPicsW;
+    const size_t bytes = (size_t)pw * pw * 4;
+    Ensure(sPicsStage, bytes, vk::BufferUsageFlagBits::eTransferSrc, false);
+    {
+        std::lock_guard lk(Porte::gPicsMutex);
+        memcpy(sPicsStage.map, S.pics, bytes);
+    }
+    Flush(sPicsStage, bytes);
+    ToLayout(cmd, sPics, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits::eFragmentShader, vk::AccessFlagBits::eShaderRead,
+             vk::PipelineStageFlagBits::eTransfer, vk::AccessFlagBits::eTransferWrite);
+    const vk::BufferImageCopy r = { .bufferOffset = 0, .imageSubresource = { vk::ImageAspectFlagBits::eColor, 0, 0, 1 }, .imageExtent = { pw, pw, 1 } };
+    cmd.copyBufferToImage(sPicsStage.buf, sPics.image, vk::ImageLayout::eTransferDstOptimal, r);
+    ToLayout(cmd, sPics, vk::ImageLayout::eShaderReadOnlyOptimal, vk::PipelineStageFlagBits::eTransfer, vk::AccessFlagBits::eTransferWrite,
+             vk::PipelineStageFlagBits::eFragmentShader, vk::AccessFlagBits::eShaderRead);
+}
+
 void Render(vk::CommandBuffer cmd, double now, int slot, bool generate, bool hold, const std::vector<Porte::UiVert>& ui, bool& generated)
 {
     generated = false;
     if (!Ready()) return;
+    UploadPicsIfChanged(cmd);
     bool edges = false;
     if (sPairDirty)
     {

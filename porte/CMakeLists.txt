@@ -12,7 +12,7 @@ endif()
 set(UM_RES "${CMAKE_CURRENT_BINARY_DIR}/PokemonUM-Recomp-res.o")
 add_custom_command(OUTPUT "${UM_RES}"
     COMMAND "${PORTE_WINDRES}" -c 65001 -I "${PORTE_UM_DIR}" -O coff -i "${PORTE_UM_DIR}/PokemonUM-Recomp.rc" -o "${UM_RES}"
-    DEPENDS "${PORTE_UM_DIR}/PokemonUM-Recomp.rc" "${PORTE_UM_DIR}/PokemonUM.ico" VERBATIM)
+    DEPENDS "${PORTE_UM_DIR}/PokemonUM-Recomp.rc" "${PORTE_UM_DIR}/PokemonUM.ico" "${PORTE_UM_DIR}/fontes/ui_fontes.bin" VERBATIM)
 set_source_files_properties("${UM_RES}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 # the folder name has an "&", which breaks the cmd.exe line that links the exe: compile copies
 # kept in the build folder (configure_file copies again whenever the originals change)

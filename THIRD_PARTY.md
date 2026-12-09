@@ -4,6 +4,7 @@
 |---|---|---|
 | [Azahar](https://github.com/azahar-emu/azahar) (3DS emulator core; this project patches it) | `azahar-patches/` (applied to upstream commit `219d743`) | GPLv2 or later |
 | [Unicorn Engine](https://github.com/unicorn-engine/unicorn) headers | `porte/unicorn/` | GPLv2 |
-| [DejaVu Sans](https://dejavu-fonts.github.io/) (rasterized into `porte/frontend/font_atlas.h`) | menu font | Bitstream Vera / DejaVu font license (free) |
+| [Nunito](https://github.com/googlefonts/nunito) (distance-field atlas in `porte/fontes/ui_fontes.bin`, made by `porte/fontes/gerar_fontes.py`) | menu text | SIL Open Font License 1.1 (`porte/fontes/OFL-Nunito.txt`) |
+| [Anton](https://github.com/googlefonts/AntonFont) (same atlas) | menu titles | SIL Open Font License 1.1 (`porte/fontes/OFL-Anton.txt`) |
 | [Capstone](https://www.capstone-engine.org/) (used by the translator / installer) | Python dependency | BSD 3-Clause |
 | GCC / MinGW-w64 (bundled with the release package to compile on the user's PC) | release package only | GPL (sources at gcc.gnu.org and mingw-w64.org) |

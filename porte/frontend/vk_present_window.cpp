@@ -33,6 +33,7 @@ namespace Porte
 {
 Hooks gHooks;
 std::atomic<bool> gGenOn{ false }, gVsync{ true }, gHold{ false }, gMenuOpen{ false };
+std::atomic<int> gMenuHz{ 60 };
 std::atomic<int> gRate{ 200 }, gFrameSkip{ 0 }, gIngested{ 0 };
 const uint8_t* gAtlas = nullptr;
 const uint8_t* gPics = nullptr;
@@ -545,7 +546,7 @@ void PresentWindow::PresentThread(std::stop_token token)
             if (present_queue.empty())
             {
                 const bool gen = Porte::gGenOn && !Porte::gHold;
-                double next = gen ? nextDue : last + (Porte::gMenuOpen ? 1.0 / 60 : 0.25);
+                double next = gen ? nextDue : last + (Porte::gMenuOpen ? 1.0 / std::max(30, Porte::gMenuHz.load()) : 0.25);
                 if (!held.empty()) next = std::min(next, held.front().second.showAt);
                 if (acqRetryAt > Now()) next = std::max(next, acqRetryAt);
                 const double wait = next - Now() - 0.0012;
@@ -628,7 +629,7 @@ void PresentWindow::PresentThread(std::stop_token token)
         const bool hold = Porte::gHold;
         const bool gen = Porte::gGenOn && !hold;
         const double interval = 1.0 / std::max(1, Porte::gRate.load());
-        const bool due = gen ? now >= nextDue : (fresh || now - last >= (Porte::gMenuOpen ? 1.0 / 60 : 0.25));
+        const bool due = gen ? now >= nextDue : (fresh || now - last >= (Porte::gMenuOpen ? 1.0 / std::max(30, Porte::gMenuHz.load()) : 0.25));
         if (due && now < acqRetryAt) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }   // (02/12)
         if (!due || !FGV::Ready())
         {
@@ -636,7 +637,7 @@ void PresentWindow::PresentThread(std::stop_token token)
             // (04/12, Astra 9ª #4) in Alola "gen" is off (the pictures come from InterpRec with their own showAt), and this
             // loop spun without even yielding until the held picture was due: up to 1.2 ms per picture at 200/s. Now the
             // precise timer sleeps to ~0.2 ms before the next due time (a new frame from the core is at most that late)
-            double nextAt = gen ? nextDue : last + (Porte::gMenuOpen ? 1.0 / 60 : 0.25);
+            double nextAt = gen ? nextDue : last + (Porte::gMenuOpen ? 1.0 / std::max(30, Porte::gMenuHz.load()) : 0.25);
             if (!held.empty()) nextAt = std::min(nextAt, held.front().second.showAt);
             const double left = nextAt - Now();
             // (04/12) no sleep here after all: at 60 a late wake-up of the timer now and then cost a frame (golpe Z at 60:
@@ -694,7 +695,7 @@ void PresentWindow::PresentThread(std::stop_token token)
             if (Now() - lastLog > 1.0) { lastLog = Now(); fprintf(stderr, "vulkan: sem imagem da tela (%d falhas): quadro adiado, nada enviado\n", Porte::gAcqFailed.load()); }
             fresh = true;                                  // the new picture is still waiting to be shown
             nextDue = Now() + 0.02;                        // try again in a little while (no busy loop of recreations)
-            last = Now() - (Porte::gMenuOpen ? 1.0 / 60 : 0.25) + 0.02;
+            last = Now() - (Porte::gMenuOpen ? 1.0 / std::max(30, Porte::gMenuHz.load()) : 0.25) + 0.02;
             acqRetryAt = Now() + 0.02;
             continue;
         }

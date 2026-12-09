@@ -10,6 +10,7 @@
 #pragma once
 
 #include <atomic>
+#include <mutex>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -62,7 +63,8 @@ extern std::atomic<bool> gGenOn;       // frame generation on (and not fast-forw
 extern std::atomic<int> gRate;         // frames per second when generating
 extern std::atomic<bool> gVsync;       // no tearing (mailbox), else immediate
 extern std::atomic<bool> gHold;        // menu open with "pause": keep showing the last image
-extern std::atomic<bool> gMenuOpen;    // redraw at least 60 times a second
+extern std::atomic<bool> gMenuOpen;    // redraw at least gMenuHz times a second
+extern std::atomic<int> gMenuHz;       // (0.5) the menu's frame rate: the player's (their smoothness, else the monitor's)
 extern std::atomic<int> gFrameSkip;    // stats: frames the presenter dropped (more than one waiting)
 extern std::atomic<int> gIngested;     // stats: new pictures the presenter got
 // (02/12) stats: time between two new pictures reaching the presenter (a picture held on the screen = a big gap)
@@ -88,8 +90,13 @@ inline std::atomic<bool> gLatRec{ false };
 extern const uint8_t* gAtlas;
 extern int gAtlasW, gAtlasH;
 // achievement pictures (RGBA8, kPicsW x kPicsW, cells of kPicCell), set before the core starts
-constexpr int kPicsW = 512, kPicCell = 128;
+// (0.5) 1024 x 1024: the achievements in the top half, the save states' miniatures (kMiniW x kMiniH, 4 a row) from
+// kMiniY down. gPicsVer goes up when something in it changed (the presenter sends it again); gPicsMutex guards the writes
+constexpr int kPicsW = 1024, kPicCell = 128;
+constexpr int kMiniY = 512, kMiniW = 240, kMiniH = 144, kMiniPorLinha = 4;
 extern const uint8_t* gPics;
+inline std::atomic<int> gPicsVer{ 0 };
+inline std::mutex gPicsMutex;
 // (04/12) sleep 'seconds' with a high-resolution waitable timer (~0.5 ms accuracy) instead of sleeping 1 ms short and
 // spinning: the frame limiter and the presenter spun 1-1.5 ms before every deadline. Returns false when no such timer
 // (older Windows, or PORTE_ESPERA_ANTIGA=1): the caller keeps its old way. Defined in main.cpp
