@@ -971,6 +971,14 @@ static std::string Utf16Name(const u8* p, int maxChars)
     return out;
 }
 
+static double NowSec();
+static int gMenuDiscoGen = 0;   // (0.5) bumped when a state is saved / loaded or the mod changes: the caches below read again
+template <class V, class F> static const V& Cacheado(V& val, double& at, int& gen, F&& ler)
+{
+    const double now = NowSec();
+    if (at <= 0 || now - at > 1.5 || gen != gMenuDiscoGen) { val = ler(); at = now; gen = gMenuDiscoGen; }
+    return val;
+}
 struct GameSaveInfo { bool ok = false; std::string name; int game = 0, hours = 0, minutes = 0, caught = 0, species = 0, stamps = 0; u32 money = 0; };
 static u64 gProgramId = 0;
 static Uint64 gSessionStart = 0;   // when the game started running (Jogo > Tempo nesta sessão)
@@ -983,6 +991,23 @@ static std::string GameSavePath()
     return FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) + p;
 }
 
+// (0.5) the summary of a save file's bytes (the game's save, or one of its backups); ok = it looks like a real save
+static GameSaveInfo ResumoDoSave(const std::vector<u8>& d)
+{
+    GameSaveInfo r;
+    const SaveLayout* L = LayoutOfFile(d.size());
+    if (!L) return r;
+    r.name = Utf16Name(&d[L->my + 0x38], 13);
+    r.game = d[L->my + 4];
+    r.hours = d[L->playtime] | (d[L->playtime + 1] << 8);
+    r.minutes = d[L->playtime + 2];
+    r.species = L->species;
+    r.caught = CountBits(&d[L->zukan + 0x88], L->species);
+    r.money = d[L->misc + 4] | (d[L->misc + 5] << 8) | (d[L->misc + 6] << 16) | ((u32)d[L->misc + 7] << 24);
+    r.stamps = PassportStamps(d[L->misc + 8] | (d[L->misc + 9] << 8) | (d[L->misc + 10] << 16) | ((u32)d[L->misc + 11] << 24));
+    r.ok = !r.name.empty() && r.minutes < 60 && r.money <= 9999999 && r.game >= 30 && r.game <= 33;
+    return r;
+}
 static GameSaveInfo ReadGameSave()
 {
     static GameSaveInfo cached;
@@ -994,25 +1019,78 @@ static GameSaveInfo ReadGameSave()
     if (st.st_mtime == cachedTime && path == cachedPath) return cached;
     cachedTime = st.st_mtime;
     cachedPath = path;
-    cached = {};
     std::ifstream f(P(path), std::ios::binary);
     std::vector<u8> d((std::istreambuf_iterator<char>(f)), {});
-    const SaveLayout* L = LayoutOfFile(d.size());
-    if (!L) return cached;
-    cached.name = Utf16Name(&d[L->my + 0x38], 13);
-    cached.game = d[L->my + 4];
-    cached.hours = d[L->playtime] | (d[L->playtime + 1] << 8);
-    cached.minutes = d[L->playtime + 2];
-    cached.species = L->species;
-    cached.caught = CountBits(&d[L->zukan + 0x88], L->species);
-    cached.money = d[L->misc + 4] | (d[L->misc + 5] << 8) | (d[L->misc + 6] << 16) | ((u32)d[L->misc + 7] << 24);
-    cached.stamps = PassportStamps(d[L->misc + 8] | (d[L->misc + 9] << 8) | (d[L->misc + 10] << 16) | ((u32)d[L->misc + 11] << 24));
-    cached.ok = !cached.name.empty() && cached.minutes < 60 && cached.money <= 9999999 && cached.game >= 30 && cached.game <= 33;
+    cached = ResumoDoSave(d);
     return cached;
 }
 // Saves > backups: a copy of the game's save file in <data>\backups\<game>\main_<date>.bin (the 10 newest are kept;
 // nothing is written when the save did not change since the newest copy)
 static std::string SaveBackupDir() { return gDataDir + "backups\\" + (Jogos::gAtual ? std::string(Jogos::gAtual->nome) : std::string("jogo")) + "\\"; }
+// (0.5) Saves > Backups guardados: the copies in the backups folder (newest first), each with what it holds
+static void Toast(const std::string& s, Uint64 ms);
+static void ToastT(const std::string& titulo, const std::string& s, Uint64 ms);
+struct BackupInfo { std::string path, quando; GameSaveInfo g; };
+static std::vector<BackupInfo> ListaBackupsDisco()
+{
+    namespace fs = std::filesystem;
+    std::vector<BackupInfo> out;
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (const auto& e : fs::directory_iterator(fs::path(Widen(SaveBackupDir())), ec))
+        if (e.is_regular_file() && e.path().filename().wstring().rfind(L"main_", 0) == 0 && e.path().extension() == L".bin")
+            files.push_back(e.path());
+    std::sort(files.rbegin(), files.rend());
+    for (const fs::path& f : files)
+    {
+        BackupInfo b;
+        b.path = Narrow(f.wstring());
+        const std::string n = Narrow(f.filename().wstring());   // main_YYYYMMDD_HHMMSS.bin
+        if (n.size() >= 20)
+            b.quando = n.substr(11, 2) + "/" + n.substr(9, 2) + "/" + n.substr(5, 4) + "  " + n.substr(14, 2) + ":" + n.substr(16, 2);
+        std::ifstream in(f, std::ios::binary);
+        std::vector<u8> d((std::istreambuf_iterator<char>(in)), {});
+        b.g = ResumoDoSave(d);
+        out.push_back(std::move(b));
+    }
+    return out;
+}
+static std::vector<BackupInfo> ListaBackups()
+{
+    static std::vector<BackupInfo> v;
+    static double at = 0;
+    static int gen = -1;
+    return Cacheado(v, at, gen, ListaBackupsDisco);
+}
+static bool BackupGameSave();
+static void ReiniciaJogo();
+// restore a backup: the save of now is backed up first, the copy goes in through a temporary, and the game restarts
+// (it reads the save again when it starts). A backup that does not look like a save of this game is refused
+static void RestauraBackup(const std::string& path)
+{
+    std::ifstream in(P(path), std::ios::binary);
+    std::vector<u8> d((std::istreambuf_iterator<char>(in)), {});
+    if (!ResumoDoSave(d).ok) { Toast(T("Esse backup não parece um save válido: nada foi trocado", "That backup does not look like a valid save: nothing was replaced"), 4000); return; }
+    BackupGameSave();   // (the save of now, in case the player wants it back)
+    const std::string fin = GameSavePath(), tmp = fin + ".restaurando";
+    bool ok = false;
+    {
+        std::ofstream o(P(tmp), std::ios::binary);
+        o.write((const char*)d.data(), (std::streamsize)d.size());
+        o.close();
+        ok = !o.fail();
+    }
+    if (!ok || !FileUtil::Rename(tmp, fin))
+    {
+        FileUtil::Delete(tmp);
+        Toast(T("Não consegui trocar o save (disco cheio ou sem permissão?): o save de antes continua", "Could not replace the save (disk full or no permission?): the previous save is kept"), 5000);
+        return;
+    }
+    gMenuDiscoGen++;
+    fprintf(stderr, "save: backup restaurado (%s), reiniciando\n", path.c_str());
+    ReiniciaJogo();
+    ToastT(T("RESTAURADO", "RESTORED"), T("Save do backup: o jogo reiniciou", "Save from the backup: the game restarted"), 4000);
+}
 static bool BackupGameSave()
 {
     std::ifstream f(P(GameSavePath()), std::ios::binary);
@@ -1054,6 +1132,7 @@ static bool BackupGameSave()
         ok = back == d;
     }
     if (ok) { fs::rename(tmp, fin, ec); ok = !ec; }
+    gMenuDiscoGen++;   // (0.5) the backups list reads again
     if (!ok)
     {
         fs::remove(tmp, ec);
@@ -1076,14 +1155,6 @@ static fs_m::path ModActiveDir()
     return fs_m::path(Widen(FileUtil::GetUserPath(FileUtil::UserPath::LoadDir) + "mods/" + b));
 }
 static fs_m::path ModLibDir() { return fs_m::path(Widen(gDataDir + "mods\\" + (Jogos::gAtual ? std::string(Jogos::gAtual->nome) : std::string("jogo")))); }
-static double NowSec();
-static int gMenuDiscoGen = 0;   // (0.5) bumped when a state is saved / loaded or the mod changes: the caches below read again
-template <class V, class F> static const V& Cacheado(V& val, double& at, int& gen, F&& ler)
-{
-    const double now = NowSec();
-    if (at <= 0 || now - at > 1.5 || gen != gMenuDiscoGen) { val = ler(); at = now; gen = gMenuDiscoGen; }
-    return val;
-}
 static std::string ModActiveNameDisco();
 static std::string ModActiveName()
 {
@@ -1225,7 +1296,7 @@ struct MenuItem
     int slot = -1;           // state cards: the slot; layout cards: the layout; presets: the preset
 };
 // (0.5) the kinds of things on a tab
-enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress };
+enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress, K_Slider };
 static double NowSec();   // (defined with the presentation code)
 static void OptsArr(MenuItem& m, const char* const* names, int n, int idx)
 {
@@ -2656,6 +2727,7 @@ static void ApplyInterp()
 // (0.5, Astra F10) Tela > Tela dinâmica for the scene of now: the battle's layout (the player's kept aside in
 // gLayoutKeep) or the player's back. Called when the scene changes AND when the option changes in the menu (turning
 // it off in a battle used to leave the battle layout on; 1 -> 2 in a battle did nothing until the next battle)
+static void ReiniciaJogo() { Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); }
 static void TelaDinamica()
 {
     if (gCfg.dualWindow || gPhoto.on) return;
@@ -2737,8 +2809,7 @@ static std::vector<MenuItem> BuildItems(int page)
                "Pauses the game and frees the camera: WASD moves, arrows or the right mouse button turn, the wheel zooms, H shows the interface, F12 takes the picture. Needs the interpolation on"));
         acao(T("Captura de tela", "Screenshot"), H_Shot, [] { gMenu.open = false; RequestShot(ShotPath()); },
              T("Uma imagem da tela vai para a pasta capturas (Sobre > Abrir a pasta de dados).", "A picture of the screen goes to the capturas folder (About > Open the data folder)."));
-        acao(T("Reiniciar o jogo", "Restart the game"), -1, [] {
-            Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); gMenu.open = false; Toast(T("Reiniciando…", "Restarting…")); },
+        acao(T("Reiniciar o jogo", "Restart the game"), -1, [] { gMenu.open = false; ReiniciaJogo(); Toast(T("Reiniciando…", "Restarting…")); },
              T("Volta para a tela de título. O que não foi salvo se perde.", "Back to the title screen. Anything not saved is lost."));
         acao(T("Sair", "Quit"), -1, [] { gRunning = false; },
              T("Fecha o jogo. Com \"Salvar estado ao sair\" ligado (Sistema), o estado automático é salvo antes.",
@@ -2830,6 +2901,28 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back({ T("Abrir a pasta de backups", "Open the backups folder"), "", nullptr, [] {
             CreateDirectoryW(Widen(gDataDir + "backups").c_str(), nullptr); CreateDirectoryW(Widen(SaveBackupDir()).c_str(), nullptr); OpenPath(SaveBackupDir()); } });
         it.back().kind = K_Action;
+        {   // (0.5) the kept backups: choosing one twice (within 5 s) restores it
+            const std::vector<BackupInfo> bs = ListaBackups();
+            if (!bs.empty()) it.push_back(Titulo(T("BACKUPS GUARDADOS", "KEPT BACKUPS")));
+            static std::string pendente;
+            static double pendenteAte = 0;
+            for (const BackupInfo& b : bs)
+            {
+                char tm[32];
+                snprintf(tm, sizeof(tm), "%dh %02dmin", b.g.hours, b.g.minutes);
+                const std::string val = b.g.ok ? b.g.name + "  ·  " + tm + "  ·  " + std::to_string(b.g.caught) + T(" na Pokédex", " in the Pokédex")
+                                               : T("não parece um save", "does not look like a save");
+                const std::string path = b.path;
+                it.push_back({ b.quando, val, nullptr, [path] {
+                                   if (pendente == path && NowSec() < pendenteAte) { pendente.clear(); gMenu.open = false; RestauraBackup(path); return; }
+                                   pendente = path;
+                                   pendenteAte = NowSec() + 5;
+                                   Toast(T("Escolha de novo para restaurar este backup (o jogo reinicia)", "Choose it again to restore this backup (the game restarts)"), 5000);
+                               }, false,
+                               T("Volta o save para este backup. O save de agora vira um backup antes, e o jogo reinicia. Escolha duas vezes para confirmar.",
+                                 "Takes the save back to this backup. The save of now becomes a backup first, and the game restarts. Choose it twice to confirm.") });
+            }
+        }
         it.push_back(Paragrafo(T("Os estados salvos ficam no Início.", "The save states are on the Home tab.")));
         break;
     }
@@ -3132,6 +3225,7 @@ static std::vector<MenuItem> BuildItems(int page)
                            if (gMuteSaved >= 0) gMuteSaved = std::clamp(gMuteSaved + d * 0.05f, 0.f, 1.f);
                            else v.volume.SetValue(std::clamp(v.volume.GetValue() + d * 0.05f, 0.f, 1.f));
                        } }); it.back().bar = std::clamp(volEscolhido, 0.f, 1.f); it.back().def = "100%";
+        it.back().kind = K_Slider;   // (0.5) the big bar on top of the tab
         it.push_back({ T("Silenciar sem foco", "Mute when in the background"), OnOff(gCfg.muteUnfocused),
                        [](int) { gCfg.muteUnfocused = !gCfg.muteUnfocused; }, nullptr, false,
                        T("Sem som enquanto você usa outro programa (o jogo continua rodando)",
@@ -3374,8 +3468,17 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back({ T("Desbloqueadas", "Unlocked"), std::to_string(n) + " / " + std::to_string(kAchCount), nullptr, nullptr, false, how });
         it.back().kind = K_Progress;
         it.back().bar = kAchCount ? n / (float)kAchCount : 0.f;
-        for (int i = 0; i < kAchCount; i++)
+        // (0.5) RECENTES (the unlocked ones, newest first), then AINDA FALTAM (with how far along each is)
+        std::vector<int> ordem;
+        for (int i = 0; i < kAchCount; i++) if (gAch.got.count(kAch[i].id)) ordem.push_back(i);
+        std::sort(ordem.begin(), ordem.end(), [](int a, int b) { return gAch.got.at(kAch[a].id) > gAch.got.at(kAch[b].id); });
+        const size_t nGot = ordem.size();
+        for (int i = 0; i < kAchCount; i++) if (!gAch.got.count(kAch[i].id)) ordem.push_back(i);
+        for (size_t q = 0; q < ordem.size(); q++)
         {
+            const int i = ordem[q];
+            if (q == 0 && nGot) it.push_back(Titulo(T("RECENTES", "RECENT")));
+            if (q == nGot) it.push_back(Titulo(T("AINDA FALTAM", "STILL TO GO")));
             auto g = gAch.got.find(kAch[i].id);
             std::string val;
             if (g != gAch.got.end())
@@ -3593,7 +3696,7 @@ static std::vector<MenuItem> VisibleItems(int page)
             m.opts = { OnOff(false), OnOff(true) };
             m.optIdx = m.value == OnOff(true) ? 1 : 0;
         }
-        const std::string g = !m.grupo.empty() ? m.grupo : (m.basic || m.kind != K_Row) ? std::string() : cur;
+        const std::string g = !m.grupo.empty() ? m.grupo : (m.basic || (m.kind != K_Row && m.kind != K_Slider)) ? std::string() : cur;
         if (!g.empty())
         {
             auto it = std::find(groups.begin(), groups.end(), g);
@@ -3895,7 +3998,7 @@ static void DrawMenu(int w, int h)
     // layout: where each thing goes (content coordinates: y from the top of the view, before scrolling)
     std::vector<Rect> L(n, Rect { 0, 0, 0, 0 });
     const bool inicio = gMenu.page == P_Game && gMenu.sub < 0;
-    const bool umaColuna = gMenu.sub >= 0 || gMenu.page == P_Trophies || gMenu.page == P_About || V.w < 560 * s;
+    const bool umaColuna = gMenu.sub >= 0 || gMenu.page == P_Trophies || gMenu.page == P_About || gMenu.page == P_Saves || V.w < 560 * s;
     auto rowH = [&](const MenuItem& m) { return (m.sub.empty() ? 52 : 66) * s; };
     auto flow = [&](const std::vector<int>& idx, float x0, float wv, float y) {
         int k = 0;
@@ -3916,13 +4019,13 @@ static void DrawMenu(int w, int h)
             case K_Info: cols = wv >= 620 * s ? 4 : 3; ih = 76 * s; break;
             case K_Layout: cols = wv >= 640 * s ? 6 : 3; ih = 100 * s; break;
             case K_Hero: ih = 128 * s; break;
-            case K_Progress: ih = 86 * s; break;
+            case K_Progress: case K_Slider: ih = 86 * s; break;
             case K_Action: case K_Chip: case K_Back: cols = 0; ih = (kind == K_Action ? 46 : 42) * s; break;   // in a row, as wide as the text
             default: break;
             }
             // the run of things of the same kind
             int e = k;
-            while (e < (int)idx.size() && items[idx[e]].kind == kind && (kind != K_Title && kind != K_Text && kind != K_Hero && kind != K_Progress || e == k)) e++;
+            while (e < (int)idx.size() && items[idx[e]].kind == kind && (kind != K_Title && kind != K_Text && kind != K_Hero && kind != K_Progress && kind != K_Slider || e == k)) e++;
             if (cols == 0)   // pills / buttons: wrapped like words
             {
                 float x = x0;
@@ -4110,6 +4213,22 @@ static void DrawMenu(int w, int h)
             Text(it.value, r.x + 106 * s, r.y + 78 * s, Fit(it.value, 15 * s, r.w - 124 * s), WithAlpha(pal.onHeader, 0.85f), 0, F_Bold);
             break;
         }
+        case K_Slider:   // (0.5) a big bar (Som > Volume): the value big, a thick track with a knob; ‹ › halves of the bar
+        {
+            if (sel) Box({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, 23 * s, pal.rowSel, ring, 3 * s);
+            else RoundRect(r, 20 * s, hv ? Mix(pal.row, pal.accent, 0.07f) : pal.row);
+            Text(SemTecla(it.label), r.x + 18 * s, r.y + 14 * s, 16 * s, pal.text, 0, F_Bold);
+            Text(it.value, r.x + r.w - 18 * s, r.y + 8 * s, 28 * s, pal.accent, 2, F_Title);
+            const Rect bar { r.x + 18 * s, r.y + r.h - 30 * s, r.w - 36 * s, 14 * s };
+            const float f = std::clamp(it.bar, 0.f, 1.f);
+            RoundRect(bar, 7 * s, pal.chip);
+            if (f > 0) RoundRect({ bar.x, bar.y, std::max(bar.h, bar.w * f), bar.h }, 7 * s, pal.accent);
+            Disc(bar.x + bar.w * f, bar.y + bar.h / 2, 11 * s, pal.card);
+            Disc(bar.x + bar.w * f, bar.y + bar.h / 2, 7 * s, pal.accent);
+            gMenu.leftRects[i] = { r.x, r.y, r.w / 2, r.h };
+            gMenu.rightRects[i] = { r.x + r.w / 2, r.y, r.w / 2, r.h };
+            break;
+        }
         case K_Progress:
         {
             if (sel) RoundRect({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, 23 * s, ring);
@@ -4217,7 +4336,18 @@ static void DrawMenu(int w, int h)
             Text(l, px, yy, 14 * s, pal.asideText, 0, F_Text);
             yy += 20 * s;
         }
-        if (!it.def.empty() && it.kind == K_Row) { yy += 6 * s; Text(T("Padrão: ", "Default: ") + it.def, px, yy, Fit(T("Padrão: ", "Default: ") + it.def, 13 * s, pw), pal.dim, 0, F_Bold); yy += 20 * s; }
+        if (!it.def.empty() && (it.kind == K_Row || it.kind == K_Slider))
+        {
+            yy += 6 * s;
+            Text(T("Padrão: ", "Default: ") + it.def, px, yy, Fit(T("Padrão: ", "Default: ") + it.def, 13 * s, pw), pal.dim, 0, F_Bold);
+            yy += 20 * s;
+            if (it.change && it.value != it.def)   // (0.5) how to get it back: Y / Delete
+            {
+                const std::string volta = (gPad ? PadIcon(SDL_CONTROLLER_BUTTON_Y) : std::string("Delete")) + T("  volta ao padrão", "  back to default");
+                Text(volta, px, yy, Fit(volta, 13 * s, pw), pal.h2, 0, F_Bold);
+                yy += 20 * s;
+            }
+        }
         if (!it.sub.empty()) { yy += 4 * s; Text(it.sub, px, yy, Fit(it.sub, 13 * s, pw), pal.h2, 0, F_Bold); }
         if (it.kind == K_Action && !it.value.empty())
             Text(T("Atalho: ", "Shortcut: ") + it.value, px, A.y + A.h - 34 * s, 13 * s, pal.dim, 0, F_Bold);
@@ -4489,6 +4619,37 @@ static int NavMove(const std::vector<MenuItem>& items, int dx, int dy)
     return dy ? NextSelectable(items, cur, dy) : cur;
 }
 
+// (0.5) the selected setting back to its default (the "Padrão" of the description): through its list, or step by step
+// until it shows the default (it stops when the value stops changing or comes back to where it was)
+static void VoltaPadrao()
+{
+    auto items = VisibleItems(gMenu.page);
+    if (gMenu.sel >= (int)items.size()) return;
+    MenuItem m = items[gMenu.sel];
+    if (!m.change || m.def.empty() || m.value == m.def) return;
+    if (!m.opts.empty())
+        for (int k = 0; k < (int)m.opts.size(); k++)
+            if (m.opts[k] == m.def) { ApplyOpt(m, k); Toast(SemTecla(m.label) + ": " + m.def); return; }
+    const std::string label = m.label, start = m.value;
+    auto valor = [&] { for (const MenuItem& x : VisibleItems(gMenu.page)) if (x.label == label) return x.value; return std::string(); };
+    for (int dir : { -1, 1 })
+    {
+        std::string last = valor();
+        for (int k = 0; k < 400; k++)
+        {
+            for (MenuItem& x : VisibleItems(gMenu.page)) if (x.label == label) { x.change(dir); break; }
+            const std::string v = valor();
+            if (v == m.def) { ApplyLive(); Toast(SemTecla(label) + ": " + m.def); return; }
+            if (v == last || v == start) break;   // (clamped, or round)
+            last = v;
+        }
+        // back to where it was before trying the other way
+        for (int k = 0; k < 400 && valor() != start; k++)
+            for (MenuItem& x : VisibleItems(gMenu.page)) if (x.label == label) { x.change(-dir); break; }
+    }
+    ApplyLive();
+}
+
 static void MenuKey(SDL_Scancode sc)
 {
     auto items = VisibleItems(gMenu.page);
@@ -4536,6 +4697,7 @@ static void MenuKey(SDL_Scancode sc)
         if (gMenu.sub >= 0 && sc != SDL_SCANCODE_F1) SubVolta();   // (0.5) out of a group first
         else if (sc != SDL_SCANCODE_BACKSPACE) gMenu.open = false;
         break;
+    case SDL_SCANCODE_DELETE: VoltaPadrao(); break;   // (0.5) the default back
     case SDL_SCANCODE_UP: gMenu.sel = NavMove(items, 0, -1); break;
     case SDL_SCANCODE_DOWN: gMenu.sel = NavMove(items, 0, 1); break;
     case SDL_SCANCODE_LEFT:
@@ -4848,6 +5010,7 @@ static void PadMenuButton(int b)
     case SDL_CONTROLLER_BUTTON_B: MenuKey(SDL_SCANCODE_RETURN); break;   // 3DS A position confirms
     case SDL_CONTROLLER_BUTTON_A: MenuKey(SDL_SCANCODE_ESCAPE); break;   // (0.5) back: out of a group first, then the game
     case SDL_CONTROLLER_BUTTON_GUIDE: case SDL_CONTROLLER_BUTTON_RIGHTSTICK: gMenu.open = false; break;
+    case SDL_CONTROLLER_BUTTON_Y: MenuKey(SDL_SCANCODE_DELETE); break;   // (0.5) the default back
     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: MenuKey(SDL_SCANCODE_Q); break;
     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: MenuKey(SDL_SCANCODE_E); break;
     default: break;
@@ -6179,6 +6342,33 @@ int main(int argc, char** argv)
             }
             else if (cqState == 1 && el >= (Uint64)(ts * 1000 + ms)) { push(SDL_MOUSEBUTTONUP); cqState = 2; }
         }
+        // (0.5) testing aid: PORTE_TECLAS="SEC:Name;SEC:Name" keys to the open menu (SDL scancode names: Delete, Left...)
+        if (const char* tk = GETENV_ONCE("PORTE_TECLAS"))
+        {
+            static std::vector<std::pair<float, std::string>> ks;
+            static size_t kn = 0;
+            static bool kp = false;
+            if (!kp)
+            {
+                kp = true;
+                for (std::string rest = tk; !rest.empty();)
+                {
+                    const size_t sc = rest.find(';');
+                    const std::string one = rest.substr(0, sc);
+                    const size_t c = one.find(':');
+                    if (c != std::string::npos) ks.push_back({ (float)atof(one.substr(0, c).c_str()), one.substr(c + 1) });
+                    rest = sc == std::string::npos ? "" : rest.substr(sc + 1);
+                }
+            }
+            const Uint64 el = SDL_GetTicks64() - start;
+            if (kn < ks.size() && el >= (Uint64)(ks[kn].first * 1000))
+            {
+                std::lock_guard<std::recursive_mutex> lk(gUiMutex);
+                if (gMenu.open) MenuKey(SDL_GetScancodeFromName(ks[kn].second.c_str()));
+                fprintf(stderr, "teste: tecla %s\n", ks[kn].second.c_str());
+                kn++;
+            }
+        }
         // (0.5) testing aid: PORTE_CLIQUEJ="SEC:X:Y;SEC:X:Y..." real left clicks (SDL events, 60 ms each) at window point
         // (X, Y) - the menu's mouse handling as the player's mouse gets it
         if (const char* cj = GETENV_ONCE("PORTE_CLIQUEJ"))
@@ -6300,7 +6490,7 @@ int main(int argc, char** argv)
                     {
                         auto items = viewOf(page, sub);
                         while (++sel < (int)items.size())
-                            if (items[sel].change && !items[sel].header && items[sel].kind == K_Row) { found = true; label = items[sel].label; break; }
+                            if (items[sel].change && !items[sel].header && (items[sel].kind == K_Row || items[sel].kind == K_Slider)) { found = true; label = items[sel].label; break; }
                         if (!found)
                         {
                             int chips = 0;
