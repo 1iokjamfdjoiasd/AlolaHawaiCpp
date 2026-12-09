@@ -4394,6 +4394,7 @@ static void DrawOverlay(int w, int h)
     {
         const Uint64 now = SDL_GetTicks64();
         constexpr Uint64 kShow = 4500;
+        if (gAch.showing >= 0 && gMenu.open) gAch.showSince = now;   // (0.5) never over the open menu: it waits, from the start
         if (gAch.showing >= 0 && now - gAch.showSince > kShow) gAch.showing = -1;
         if (gAch.showing < 0 && !gAch.queue.empty() && !gMenu.open)
         {
@@ -4401,7 +4402,7 @@ static void DrawOverlay(int w, int h)
             gAch.queue.erase(gAch.queue.begin());
             gAch.showSince = now;
         }
-        if (gAch.showing >= 0)
+        if (gAch.showing >= 0 && !gMenu.open)
         {
             const float age = (float)(now - gAch.showSince);
             const float in = std::clamp(age / 250.f, 0.f, 1.f), out = std::clamp((kShow - age) / 400.f, 0.f, 1.f);
@@ -4598,9 +4599,24 @@ static void MenuClick(float x, float y, int wheel)
         {
             gMenu.sel = i;
             if (items[i].header) return;
-            if (gMenu.leftRects[i].Contains(x, y)) { MenuChange(items[i], -1); return; }
-            if (gMenu.rightRects[i].Contains(x, y)) { MenuChange(items[i], 1); return; }
             if (IsToggle(items[i])) { MenuChange(items[i], 1); return; }   // (0.5) a switch: anywhere on its row
+            // (0.5) a setting with "‹ value ›": a click on its name only selects it (it used to count as "next", so a
+            // click on the left of the row went up). On the value: a number goes down on its left half and up on its
+            // right half; a list: ‹ back, › forward, the value in the middle opens the list
+            const Rect& lb = gMenu.leftRects[i];
+            const Rect& rb = gMenu.rightRects[i];
+            if (items[i].change && lb.w > 0 && rb.w > 0)
+            {
+                const float v0 = lb.x, v1 = rb.x + rb.w, slack = (v1 - v0) * 0.25f + 12.f;
+                if (x < v0 - slack) return;   // the name: selected, nothing changes
+                if (items[i].opts.empty()) { MenuChange(items[i], x < (v0 + v1) / 2 ? -1 : 1); return; }
+                if (x < lb.x + lb.w) { MenuChange(items[i], -1); return; }
+                if (x >= rb.x) { MenuChange(items[i], 1); return; }
+                OpenPopup(i, items[i]);
+                return;
+            }
+            if (lb.Contains(x, y)) { MenuChange(items[i], -1); return; }
+            if (rb.Contains(x, y)) { MenuChange(items[i], 1); return; }
             if (items[i].change && (gMenu.valueRects[i].Contains(x, y) || !items[i].activate))
             {
                 if (!items[i].opts.empty()) OpenPopup(i, items[i]);   // a list: the dropdown with its choices
@@ -6128,6 +6144,82 @@ int main(int argc, char** argv)
             }
             else if (tapState == 1 && el >= (Uint64)(ts * 1000 + 150)) { gWindow.TouchReleased(); tapState = 2; }
         }
+        // (0.5) testing aid: PORTE_CLIQUE="SEC:X:Y:MS" a REAL left click (SDL mouse events, the way the player's mouse
+        // comes in) on the bottom screen at 3DS point (X, Y), held MS milliseconds
+        if (const char* cq = GETENV_ONCE("PORTE_CLIQUE"))
+        {
+            static int cqState = 0;
+            static int cqX = 0, cqY = 0;
+            float ts = 0, tx = 0, ty = 0, ms = 0;
+            sscanf(cq, "%f:%f:%f:%f", &ts, &tx, &ty, &ms);
+            const Uint64 el = SDL_GetTicks64() - start;
+            auto push = [&](Uint32 type) {
+                SDL_Event ev {};
+                ev.type = type;
+                ev.button.windowID = SDL_GetWindowID(gWindow.win);
+                ev.button.button = SDL_BUTTON_LEFT;
+                ev.button.state = type == SDL_MOUSEBUTTONDOWN ? SDL_PRESSED : SDL_RELEASED;
+                ev.button.clicks = 1;
+                ev.button.x = cqX;
+                ev.button.y = cqY;
+                SDL_PushEvent(&ev);
+            };
+            if (cqState == 0 && el >= (Uint64)(ts * 1000))
+            {
+                const auto& r = gWindow.GetFramebufferLayout().bottom_screen;
+                int ww, wh, dw, dh;
+                SDL_GetWindowSize(gWindow.win, &ww, &wh);
+                gWindow.DrawableSize(dw, dh);
+                const float fx = r.left + tx / 320.f * (r.right - r.left), fy = r.top + ty / 240.f * (r.bottom - r.top);
+                cqX = (int)std::lround(fx * ww / std::max(1, dw));
+                cqY = (int)std::lround(fy * wh / std::max(1, dh));
+                push(SDL_MOUSEBUTTONDOWN);
+                fprintf(stderr, "teste: clique em %d,%d (janela) por %.0f ms\n", cqX, cqY, ms);
+                cqState = 1;
+            }
+            else if (cqState == 1 && el >= (Uint64)(ts * 1000 + ms)) { push(SDL_MOUSEBUTTONUP); cqState = 2; }
+        }
+        // (0.5) testing aid: PORTE_CLIQUEJ="SEC:X:Y;SEC:X:Y..." real left clicks (SDL events, 60 ms each) at window point
+        // (X, Y) - the menu's mouse handling as the player's mouse gets it
+        if (const char* cj = GETENV_ONCE("PORTE_CLIQUEJ"))
+        {
+            struct Cl { float t; int x, y; };
+            static std::vector<Cl> cls;
+            static size_t next = 0;
+            static bool parsed = false, up = false;
+            if (!parsed)
+            {
+                parsed = true;
+                for (const char* c = cj; *c;)
+                {
+                    Cl k {};
+                    if (sscanf(c, "%f:%d:%d", &k.t, &k.x, &k.y) == 3) cls.push_back(k);
+                    const char* sc = strchr(c, ';');
+                    if (!sc) break;
+                    c = sc + 1;
+                }
+            }
+            const Uint64 el = SDL_GetTicks64() - start;
+            if (next < cls.size())
+            {
+                const Cl& k = cls[next];
+                const Uint64 at = (Uint64)(k.t * 1000);
+                if (!up && el >= at || up && el >= at + 60)
+                {
+                    SDL_Event ev {};
+                    ev.type = up ? SDL_MOUSEBUTTONUP : SDL_MOUSEBUTTONDOWN;
+                    ev.button.windowID = SDL_GetWindowID(gWindow.win);
+                    ev.button.button = SDL_BUTTON_LEFT;
+                    ev.button.state = up ? SDL_RELEASED : SDL_PRESSED;
+                    ev.button.clicks = 1;
+                    ev.button.x = k.x;
+                    ev.button.y = k.y;
+                    SDL_PushEvent(&ev);
+                    if (up) { fprintf(stderr, "teste: clique na janela %d,%d\n", k.x, k.y); next++; }
+                    up = !up;
+                }
+            }
+        }
         // testing aid: PORTE_TESTOPTS=N changes options once a second, 6 times, from N seconds on
         if (const char* to = GETENV_ONCE("PORTE_TESTOPTS"))
         {
@@ -6395,6 +6487,12 @@ int main(int argc, char** argv)
             }
             const int shown = (int)std::lround(gPresents.exchange(0) / secs);
             if (hidden) fprintf(stderr, "stats: tela %d FPS (menu %s)\n", shown, gMenu.open ? "aberto" : "fechado");   // (testing: the menu's rate)
+            if (hidden && getenv("PORTE_LAYOUT_LOG"))   // (testing) where the touch thinks the bottom screen is
+            {
+                const auto& fl = gWindow.GetFramebufferLayout();
+                fprintf(stderr, "layout: janela %ux%u  cima %u,%u-%u,%u  baixo %u,%u-%u,%u\n", fl.width, fl.height, fl.top_screen.left, fl.top_screen.top,
+                        fl.top_screen.right, fl.top_screen.bottom, fl.bottom_screen.left, fl.bottom_screen.top, fl.bottom_screen.right, fl.bottom_screen.bottom);
+            }
             gAccGameFrames = 0;
             gAccSpeed = gAccTime = 0;
             // what the screen shows in total first, then what the game itself draws
