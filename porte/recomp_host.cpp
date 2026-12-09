@@ -807,7 +807,7 @@ bool Start(Core::System& system, const std::wstring& exeDir)
     }
     const Jogos::Jogo& jogo = *Jogos::gAtual;
     fprintf(stderr, "recomp: jogo Pokémon %s, código nativo %ls\n", jogo.nome, jogo.dll);
-    if (!gDll) gDll = LoadLibraryW((exeDir + jogo.dll).c_str());
+    if (!gDll) gDll = LoadLibraryW((Jogos::PastaMontada(exeDir) + jogo.dll).c_str());   // (09/12) RecompLauncher: <dados>\build
     if (!gDll)
     {
         fprintf(stderr, "recomp: momiji_nativo.dll não encontrada ao lado do exe: só JIT\n");

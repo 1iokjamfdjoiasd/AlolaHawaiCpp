@@ -1638,7 +1638,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
             DestroyWindow(w);
         }
         // (03/12) a newer version on GitHub? (in the background; nothing happens without network)
-        if (!getenv("LAUNCHER_SEM_ATUALIZA"))
+        // (09/12) a folder installed by RecompLauncher (it has its recompdata\) is updated by it, never by this launcher
+        if (!getenv("LAUNCHER_SEM_ATUALIZA") && !Jogos::SobRecompLauncher() && !Existe(gDir + L"recompdata"))
             if (HANDLE t = CreateThread(nullptr, 0, ChecaAtualizacao, w, 0, nullptr)) CloseHandle(t);
     }
 

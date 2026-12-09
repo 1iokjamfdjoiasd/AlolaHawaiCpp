@@ -133,6 +133,15 @@ static std::string gDataDir;   // ends with a backslash
 static std::string DataDir()
 {
     if (const char* over = getenv("PORTE_DATA")) return std::string(over) + "\\";   // testing aid
+    // (09/12) RecompLauncher: everything the game writes (config, saves, states, logs) goes in the data folder it gives
+    // (it moves, backs up and uninstalls the game as one folder)
+    if (const wchar_t* rl = _wgetenv(L"RECOMPLAUNCHER_DATA"); rl && *rl)
+    {
+        std::wstring d = rl;
+        if (d.back() != L'\\' && d.back() != L'/') d += L'\\';
+        CreateDirectoryW(d.c_str(), nullptr);
+        return Narrow(d);
+    }
     PWSTR roaming = nullptr;
     std::wstring base = L".";
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) base = roaming;
@@ -4370,8 +4379,60 @@ static LONG WINAPI CrashFinal(EXCEPTION_POINTERS* e)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// (09/12) RecompLauncher's setup step: "PokemonUltraMoon-Recomp.exe --prepare ..." (one program for the game and its
+// setup, as its guide asks) runs the package's Instalador.exe without a window, passing the arguments and its output
+// through (progress lines), and returns its exit code
+static int Preparar()
+{
+    wchar_t exe[MAX_PATH * 2] = L"";
+    GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
+    std::wstring dir = exe;
+    dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);   // <pacote>\bin\  ->  <pacote>\Instalador.exe
+    std::wstring inst = dir + L"..\\Instalador.exe";
+    if (GetFileAttributesW(inst.c_str()) == INVALID_FILE_ATTRIBUTES) inst = dir + L"Instalador.exe";
+    std::wstring cmd = L"\"" + inst + L"\"";
+    int n = 0;
+    if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &n))
+    {
+        for (int i = 1; i < n; i++)   // each argument quoted the way CommandLineToArgvW reads it back
+        {
+            const std::wstring a = wa[i];
+            std::wstring q = L"\"";
+            size_t bs = 0;
+            for (wchar_t c : a)
+            {
+                if (c == L'\\') { bs++; continue; }
+                q.append(c == L'"' ? bs * 2 + 1 : bs, L'\\');
+                bs = 0;
+                q += c;
+            }
+            q.append(bs * 2, L'\\');
+            cmd += L" " + q + L"\"";
+        }
+        LocalFree(wa);
+    }
+    STARTUPINFOW si { sizeof(si) };
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION pi {};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, dir.c_str(), &si, &pi))
+    {
+        printf("The setup program (Instalador.exe) was not found next to the game. Download the package again.\n");
+        return 3;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)code;
+}
+
 int main(int argc, char** argv)
 {
+    if (argc > 1 && strcmp(argv[1], "--prepare") == 0) return Preparar();   // (09/12) RecompLauncher's setup step
     SetUnhandledExceptionFilter(CrashFinal);
     gMainThreadId = GetCurrentThreadId();
     AddVectoredExceptionHandler(0, [](EXCEPTION_POINTERS* e) -> LONG {
@@ -4410,7 +4471,8 @@ int main(int argc, char** argv)
             return 4;
         }
     }
-    if (!hidden || getenv("PORTE_TESTE_ATUALIZA")) ChecaAtualizacaoJogo();   // (03/12) a newer version? (background)
+    // (09/12) never under RecompLauncher: it installs every release by itself (its rule: no self-update there)
+    if ((!hidden || getenv("PORTE_TESTE_ATUALIZA")) && !Jogos::SobRecompLauncher()) ChecaAtualizacaoJogo();   // (03/12) a newer version? (background)
     if (getenv("PORTE_SCALE")) Settings::values.resolution_factor.SetValue(atoi(getenv("PORTE_SCALE")));
     // (testing aid, 22/11) PORTE_API=software|opengl: another renderer, to compare the picture (e.g. the gray skin)
     if (const char* api = getenv("PORTE_API"))
@@ -4465,7 +4527,7 @@ int main(int argc, char** argv)
         dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);
         for (const Jogos::Jogo& j : Jogos::kJogos)
         {
-            const std::string installed = Narrow(dir + L"jogo\\" + j.cxi);
+            const std::string installed = Narrow(Jogos::PastaMontada(dir) + L"jogo\\" + j.cxi);
             if (FileUtil::Exists(installed)) { rom = installed; break; }
         }
     }
@@ -4541,7 +4603,7 @@ int main(int argc, char** argv)
         const char* rec = getenv("PORTE_RECOMP");
         // which game (read from the ROM's header): each one has its own native code
         if (const Jogos::Jogo* j = Jogos::Por(Jogos::TitleDoArquivo(Widen(rom)))) Jogos::gAtual = j;
-        bool nativeDll = GetFileAttributesW((dir + Jogos::gAtual->dll).c_str()) != INVALID_FILE_ATTRIBUTES;
+        bool nativeDll = GetFileAttributesW((Jogos::PastaMontada(dir) + Jogos::gAtual->dll).c_str()) != INVALID_FILE_ATTRIBUTES;
         {
             // (05/12) an update of this game installed: the installed native code is of the base version (refused by the
             // version check) - the JIT then (fast), not the interpreter alone (~70%)
