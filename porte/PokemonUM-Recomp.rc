@@ -1,6 +1,8 @@
 // Icon + version information of the Ultra Moon recompiled test (UTF-16 strings)
 #include <winver.h>
 1 ICON "PokemonUM.ico"
+// (0.5) the menu fonts: Nunito + Anton as a distance-field atlas (fontes/gerar_fontes.py; SIL OFL 1.1)
+2 RCDATA "fontes/ui_fontes.bin"
 1 VERSIONINFO
 FILEVERSION 0,1,0,0
 PRODUCTVERSION 0,1,0,0

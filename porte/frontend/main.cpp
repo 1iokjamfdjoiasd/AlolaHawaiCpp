@@ -5,6 +5,7 @@
 // the game's own progress (Saves tab), themes and Portuguese / English.
 
 #include <algorithm>
+#include <unordered_map>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -58,7 +59,7 @@
 #include "core/memory.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/process.h"
-#include "font_atlas.h"
+// (0.5) the menu fonts come from the exe resource 2 (InitUi); font_atlas.h (DejaVu) is no longer used
 #include "geocap.h"
 #include "interp_rec.h"
 #include "porte_log.h"
@@ -215,6 +216,8 @@ struct Config
     bool saveBackup = true;      // copy the game's save to backups\<game> when the game opens
     int uiScale = 100;           // menu size, %
     int accent = 0;              // menu accent colour (0 = the theme's)
+    int temaMenu = 0;            // (0.5) menu theme: 0 light (sun), 1 dark (moon)
+    int destaque = 0;            // (0.5) menu accent colour (kDestaques)
     bool menuAnim = true;        // menu animations
     bool shotHiRes = false;      // screenshots: the top screen at the internal resolution
     bool padTouch = true;        // the PS4 / PS5 controller's touchpad touches the bottom screen
@@ -329,6 +332,8 @@ static void LoadConfig()
     auto num = [&](const char* k, int def) { auto it = kv.find(k); return it == kv.end() ? def : atoi(it->second.c_str()); };
     gCfg.lang = num("idioma", gCfg.lang);
     gCfg.theme = num("tema", gCfg.theme);
+    gCfg.temaMenu = std::clamp(num("tema_menu", gCfg.temaMenu), 0, 1);
+    gCfg.destaque = std::clamp(num("destaque_menu", gCfg.destaque), 0, 6);
     gCfg.glass = std::clamp(num("transparencia_menu", gCfg.glass), 0, 3);
     gCfg.showFps = num("mostrar_fps", gCfg.showFps) != 0;
     gCfg.turboToggle = num("turbo_alterna", gCfg.turboToggle) != 0;
@@ -406,7 +411,7 @@ static void SaveConfig()
     if (getenv("PORTE_HIDDEN")) return;   // background tests never write the settings (they mute the sound)
     std::ofstream f(P(ConfigPath()));
     f << "# " << kVersion << "\n"
-      << "idioma=" << gCfg.lang << "\n" << "tema=" << gCfg.theme << "\n" << "transparencia_menu=" << gCfg.glass << "\n"
+      << "idioma=" << gCfg.lang << "\n" << "tema=" << gCfg.theme << "\n" << "tema_menu=" << gCfg.temaMenu << "\n" << "destaque_menu=" << gCfg.destaque << "\n" << "transparencia_menu=" << gCfg.glass << "\n"
       << "mostrar_fps=" << gCfg.showFps << "\n" << "turbo_alterna=" << gCfg.turboToggle << "\n"
       << "gerar_quadros=" << gCfg.frameGen << "\n" << "fps_gerador=" << gCfg.fgRate << "\n" << "interpolacao_fps=" << gCfg.interpFps << "\n" << "tela_16_9=" << gCfg.widescreen << "\n" << "vsync=" << gCfg.vsync << "\n" << "pausar_no_menu=" << gCfg.pauseInMenu << "\n" << "resolucao_acelerar=" << gCfg.turboRes << "\n"
       << "slot_estado=" << gCfg.stateSlot << "\n" << "janela_w=" << gCfg.winW << "\n" << "janela_h=" << gCfg.winH << "\n"
@@ -551,11 +556,36 @@ static const Theme kThemes[] = {
 // Aparência > Cor de destaque: 0 = the theme's own, then fixed colours
 static const Color kAccents[] = { { 0, 0, 0, 1 }, { 0.35f, 0.62f, 1.00f, 1 }, { 0.66f, 0.48f, 1.00f, 1 }, { 0.30f, 0.85f, 0.55f, 1 },
                                   { 1.00f, 0.40f, 0.40f, 1 }, { 0.98f, 0.78f, 0.28f, 1 }, { 1.00f, 0.50f, 0.78f, 1 }, { 0.30f, 0.85f, 0.85f, 1 } };
+// (0.5) the A2 menu: a light theme (sun) and a dark one (moon), plus the accent colour (Aparência)
+static Color Hex(unsigned v, float a = 1) { return { ((v >> 16) & 255) / 255.f, ((v >> 8) & 255) / 255.f, (v & 255) / 255.f, a }; }
+static const unsigned kDestaques[] = { 0x0b8a83, 0xc8553d, 0x3a6fd8, 0x7a4fc9, 0x2f9e5b, 0xd6457a, 0xd99a1e };
+static const char* kDestaquesPt[] = { "Verde-água", "Coral", "Azul", "Roxo", "Verde", "Rosa", "Dourado" };
+static const char* kDestaquesEn[] = { "Teal", "Coral", "Blue", "Purple", "Green", "Pink", "Gold" };
+struct A2Pal
+{
+    Color accent, onHeader, card, row, rowSel, chip, text, dim, h2, value, aside, asideTitle, asideText, presetSel, presetLine, yellow, danger;
+    bool dark;
+};
+static const A2Pal& Pal()
+{
+    static A2Pal p;
+    const Color acc = Hex(kDestaques[std::clamp(gCfg.destaque, 0, (int)std::size(kDestaques) - 1)]);
+    const bool claroNoTopo = acc.r * 0.3f + acc.g * 0.59f + acc.b * 0.11f > 0.62f;   // light accent: dark text on it
+    if (gCfg.temaMenu == 1)
+        p = { acc, claroNoTopo ? Hex(0x0b1b27) : Hex(0xf3ead9), Hex(0x13283a), Hex(0x18304a), Hex(0x24456a), Hex(0x24456a), Hex(0xf3ead9),
+              Hex(0xa9c2c9), Hex(0xff9b7a), Hex(0xffd166), Hex(0x1c3650), Hex(0xffd166), Hex(0xcfdde2), Hex(0x24456a), Hex(0xff9b7a),
+              Hex(0xffd166), Hex(0xff8a7a), true };
+    else
+        p = { acc, claroNoTopo ? Hex(0x1f2a2e) : Hex(0xfff8ec), Hex(0xfff8ec), Hex(0xfbf0dc), Hex(0xffffff), Hex(0xf3e6cf), Hex(0x1f2a2e),
+              Hex(0x5b6b6e), Hex(0xc8553d), Hex(0x0b6e69), Hex(0xfde4cf), Hex(0x0b4f4b), Hex(0x3d4a4d), Hex(0xffe2b8), Hex(0xc8553d),
+              Hex(0xffd166), Hex(0xc8553d), false };
+    return p;
+}
 static const Theme& Th()
 {
     static Theme t;
-    t = kThemes[std::clamp(gCfg.theme, 0, (int)std::size(kThemes) - 1)];
-    if (gCfg.accent > 0 && gCfg.accent < (int)std::size(kAccents)) t.accent = kAccents[gCfg.accent];
+    const A2Pal& p = Pal();
+    t = { p.dark ? "Escuro" : "Claro", p.accent, p.dark ? Hex(0x0b1b27) : Hex(0x1d3b45), p.card, p.row, p.text, p.dim };
     return t;
 }
 
@@ -572,14 +602,51 @@ struct Ui
 };
 static Ui gUi;
 
+// (0.5) the menu fonts, in the exe as resource 2 (fontes/ui_fontes.bin, made by fontes/gerar_fontes.py): a distance-field
+// atlas of three styles - F_Text Nunito ExtraBold, F_Bold Nunito Black, F_Title Anton. A letter a style lacks (arrows...)
+// is taken from another style
+enum FontFace { F_Text = 0, F_Bold = 1, F_Title = 2, F_Count = 3 };
+struct FontGlyph { u32 cp; u16 x, y, w, h; float ox, oy, adv; };
+struct FontFaceData { std::vector<FontGlyph> g; int low[256]; std::unordered_map<u32, int> high; };
+static FontFaceData gFaces[F_Count];
+static float gFontBase = 48.f;
+static int gFontAtlasW = 1, gFontAtlasH = 1;
+static int gFace = F_Text;   // the style Text / TextWidth use when none is given (FaceScope changes it for a block)
+struct FaceScope { int old; explicit FaceScope(int f) : old(gFace) { gFace = f; } ~FaceScope() { gFace = old; } };
+
 static bool InitUi()
 {
-    std::fill(std::begin(gUi.glyph), std::end(gUi.glyph), -1);
-    for (int i = 0; i < (int)std::size(kFontGlyphs); i++)
-        if (kFontGlyphs[i].cp < 256) gUi.glyph[kFontGlyphs[i].cp] = i;
-    Porte::gAtlas = kFontAtlas;
-    Porte::gAtlasW = kFontAtlasW;
-    Porte::gAtlasH = kFontAtlasH;
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(2), MAKEINTRESOURCEW(10) /* RT_RCDATA */);
+    HGLOBAL hg = r ? LoadResource(nullptr, r) : nullptr;
+    const u8* p = hg ? (const u8*)LockResource(hg) : nullptr;
+    const size_t size = r ? SizeofResource(nullptr, r) : 0;
+    if (!p || size < 20 || memcmp(p, "AFN1", 4) != 0) { fprintf(stderr, "menu: fontes não encontradas no exe\n"); return false; }
+    auto rd = [&](size_t& o, void* d, size_t n) { if (o + n <= size) memcpy(d, p + o, n); o += n; };
+    size_t o = 4;
+    u16 w = 0, h = 0, faces = 0;
+    float range = 0;
+    rd(o, &w, 2); rd(o, &h, 2); rd(o, &faces, 2); rd(o, &gFontBase, 4); rd(o, &range, 4);
+    for (int f = 0; f < (int)faces && f < F_Count; f++)
+    {
+        u16 n = 0;
+        rd(o, &n, 2);
+        FontFaceData& fd = gFaces[f];
+        std::fill(std::begin(fd.low), std::end(fd.low), -1);
+        fd.g.resize(n);
+        for (int i = 0; i < n; i++)
+        {
+            FontGlyph& g = fd.g[i];
+            rd(o, &g.cp, 4); rd(o, &g.x, 2); rd(o, &g.y, 2); rd(o, &g.w, 2); rd(o, &g.h, 2);
+            rd(o, &g.ox, 4); rd(o, &g.oy, 4); rd(o, &g.adv, 4);
+            if (g.cp < 256) fd.low[g.cp] = i; else fd.high[g.cp] = i;
+        }
+    }
+    if (o + (size_t)w * h > size) { fprintf(stderr, "menu: atlas das fontes incompleto\n"); return false; }
+    gFontAtlasW = w;
+    gFontAtlasH = h;
+    Porte::gAtlas = p + o;   // (the resource stays mapped for the whole run)
+    Porte::gAtlasW = w;
+    Porte::gAtlasH = h;
     return true;
 }
 
@@ -625,22 +692,26 @@ static std::vector<u32> DecodeUtf8(const std::string& s)
         else if ((c >> 5) == 6 && i + 1 < s.size()) { cp = ((c & 0x1F) << 6) | (s[i + 1] & 0x3F); n = 2; }
         else if ((c >> 4) == 14 && i + 2 < s.size()) { cp = ((c & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F); n = 3; }
         else if ((c >> 3) == 30) n = 4;
-        // arrows have no glyph in the atlas: draw them as Latin-1 lookalikes
-        if (cp == 0x2190) cp = '<';
-        else if (cp == 0x2192) cp = '>';
-        else if (cp == 0x2191) cp = '^';
-        else if (cp == 0x2193) cp = 'v';
-        else if (cp == 0x2026) cp = '.';
         out.push_back(cp);
         i += n;
     }
     return out;
 }
+static const FontGlyph* GlyphIn(int f, u32 cp)
+{
+    const FontFaceData& fd = gFaces[f];
+    if (cp < 256) return fd.low[cp] >= 0 ? &fd.g[fd.low[cp]] : nullptr;
+    auto it = fd.high.find(cp);
+    return it != fd.high.end() ? &fd.g[it->second] : nullptr;
+}
+// the letter in the current style, else in another one, else '?'
 static const FontGlyph* Glyph(u32 cp)
 {
-    int i = cp < 256 ? gUi.glyph[cp] : -1;
-    if (i < 0) i = gUi.glyph['?'];
-    return &kFontGlyphs[i];
+    static const FontGlyph none {};
+    if (const FontGlyph* g = GlyphIn(gFace, cp)) return g;
+    for (int f = 0; f < F_Count; f++) if (const FontGlyph* g = GlyphIn(f, cp)) return g;
+    if (const FontGlyph* g = GlyphIn(gFace, '?')) return g;
+    return &none;
 }
 // Controller buttons drawn as icons inside any text: PadIcon(code) gives a private-use
 // character (U+E000 + code) that Text / TextWidth turn into the icon (defined below).
@@ -652,14 +723,15 @@ static float PadIconWidth(int code, float size);
 static void PadIconDraw(int code, float x, float y, float size, float alpha);
 static float TextWidth(const std::string& s, float size)
 {
-    float k = size / kFontSize, w = 0;
+    float k = size / gFontBase, w = 0;
     for (u32 cp : DecodeUtf8(s)) w += IsPadIcon(cp) ? PadIconWidth(cp - 0xE000, size) : Glyph(cp)->adv * k;
     return w;
 }
+static float TextWidth(const std::string& s, float size, int face) { FaceScope fs(face); return TextWidth(s, size); }
 // top of the text at y; align 0 = left, 1 = centre, 2 = right of x
 static void Text(const std::string& s, float x, float y, float size, Color c, int align = 0)
 {
-    float k = size / kFontSize;
+    float k = size / gFontBase;
     if (align == 1) x -= TextWidth(s, size) / 2;
     else if (align == 2) x -= TextWidth(s, size);
     for (u32 cp : DecodeUtf8(s))
@@ -671,12 +743,13 @@ static void Text(const std::string& s, float x, float y, float size, Color c, in
             continue;
         }
         const FontGlyph* g = Glyph(cp);
-        if (cp != ' ')
-            Quad({ x + g->ox * k, y - 2 * k, g->w * k, kFontCellH * k }, 1, c, g->x / (float)kFontAtlasW,
-                 g->y / (float)kFontAtlasH, (g->x + g->w) / (float)kFontAtlasW, (g->y + kFontCellH) / (float)kFontAtlasH);
+        if (g->w > 0)
+            Quad({ x + g->ox * k, y + g->oy * k, g->w * k, g->h * k }, 1, c, g->x / (float)gFontAtlasW,
+                 g->y / (float)gFontAtlasH, (g->x + g->w) / (float)gFontAtlasW, (g->y + g->h) / (float)gFontAtlasH);
         x += g->adv * k;
     }
 }
+static void Text(const std::string& s, float x, float y, float size, Color c, int align, int face) { FaceScope fs(face); Text(s, x, y, size, c, align); }
 static float Fit(const std::string& s, float size, float maxW)
 {
     float w = TextWidth(s, size);
@@ -1118,7 +1191,16 @@ struct MenuItem
     // (04/12, v0.3, Astra 7ª #01) set the choice 'idx' of the dropdown at once (instead of change() step by step:
     // the audio output reopened every device in between)
     std::function<void(int)> pick;
+    // (0.5, menu A2) how it is shown: a setting row, a button, a card... (VisibleItems / DrawMenu)
+    int kind = 0;            // K_Row...
+    bool basic = false;      // on the tab's first view (Básico), even inside a section (the rest: behind its "Avançado" chip)
+    std::string grupo;       // the "Avançado" chip it belongs to (empty: the Header before it, or Básico)
+    std::string secao;       // a title over it on the first view ("VELOCIDADE"...), shown when it changes
+    int estilo = 0;          // buttons: 1 = main (accent), 2 = danger (red); cards: 1 = the chosen one
+    int slot = -1;           // state cards: the slot; layout cards: the layout; presets: the preset
 };
+// (0.5) the kinds of things on a tab
+enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress };
 static double NowSec();   // (defined with the presentation code)
 static void OptsArr(MenuItem& m, const char* const* names, int n, int idx)
 {
@@ -1151,7 +1233,8 @@ static int FirstSelectable(const std::vector<MenuItem>& items)
     return 0;
 }
 
-enum Page { P_Game, P_Saves, P_Trophies, P_Graphics, P_Screen, P_Sound, P_System, P_Controls, P_Look, P_About, P_Count };
+// (0.5) the tabs in the A2 order: Início, Gráficos, Tela, Som, Controles, Saves, Sistema, Aparência, Conquistas, Sobre
+enum Page { P_Game, P_Graphics, P_Screen, P_Sound, P_Controls, P_Saves, P_System, P_Look, P_Trophies, P_About, P_Count };
 
 struct Menu
 {
@@ -1172,8 +1255,16 @@ struct Menu
     int tabDir = 0;
     float selX = 0, selY = 0, selW = 0, selH = 0;      // the selection highlight (it glides to the selected row)
     bool selInit = false;
+    int sub = -1;                // (0.5) the "Avançado" group open on this tab (-1: the tab's first view)
+    int selChip = -1;            // (0.5) coming back from a group: its chip gets selected
+    float scrollY = 0;           // (0.5) the content scrolled, in pixels
+    std::vector<Rect> navRects;  // (0.5) where each thing is (also off screen): the arrows move by place
 };
 static Menu gMenu;
+static bool gPadHeld[B_Count] = {};   // the 3DS buttons the controller holds now (PadSet)
+// (0.5, Astra F1 / F3) the menu opening or the window losing focus: every key, the touch on both windows and what the
+// controller held are let go (the touch stayed pressed when the button was released over the open menu)
+static void SoltaTudo();
 
 // The menu, toasts and FPS text are changed by the main thread and drawn by the
 // presentation thread: both hold this lock while they use them.
@@ -1276,8 +1367,8 @@ public:
 
 static std::string PageName(int p)
 {
-    static const char* pt[] = { "Jogo", "Saves", "Conquistas", "Gráficos", "Tela", "Som", "Sistema", "Controles", "Aparência", "Sobre" };
-    static const char* en[] = { "Game", "Saves", "Achievements", "Graphics", "Screen", "Sound", "System", "Controls", "Look", "About" };
+    static const char* pt[] = { "Início", "Gráficos", "Tela", "Som", "Controles", "Saves", "Sistema", "Aparência", "Conquistas", "Sobre" };
+    static const char* en[] = { "Home", "Graphics", "Screen", "Sound", "Controls", "Saves", "System", "Look", "Achievements", "About" };
     return EN() ? en[p] : pt[p];
 }
 
@@ -2414,6 +2505,63 @@ static void ApplyInterp()
 #endif
 }
 
+// (0.5, Astra F10) Tela > Tela dinâmica for the scene of now: the battle's layout (the player's kept aside in
+// gLayoutKeep) or the player's back. Called when the scene changes AND when the option changes in the menu (turning
+// it off in a battle used to leave the battle layout on; 1 -> 2 in a battle did nothing until the next battle)
+static void TelaDinamica()
+{
+    if (gCfg.dualWindow || gPhoto.on) return;
+    auto& lo = Settings::values.layout_option;
+    if (gInBattle && gCfg.dynScreen > 0)
+    {
+        if (gLayoutKeep < 0) gLayoutKeep = (int)lo.GetValue();
+        lo.SetValue(gCfg.dynScreen == 1 ? Settings::LayoutOption::LargeScreen : Settings::LayoutOption::SingleScreen);
+    }
+    else if (gLayoutKeep >= 0)
+    {
+        lo.SetValue((Settings::LayoutOption)gLayoutKeep);
+        gLayoutKeep = -1;
+    }
+    ApplyLive();
+}
+
+// (0.5) where a setting goes on its tab: on the first view (basic, under a title) or behind an "Avançado" chip (grupo).
+// Matched by the start of its name (names with a shortcut end in " (key)")
+static void Lugar(std::vector<MenuItem>& it, const std::string& nome, bool basic, const std::string& secao, const std::string& grupo = "")
+{
+    for (MenuItem& m : it)
+        if (m.label.rfind(nome, 0) == 0) { m.basic = basic; m.secao = secao; m.grupo = grupo; }
+}
+static MenuItem Titulo(const std::string& s) { MenuItem m; m.label = s; m.kind = K_Title; return m; }
+static MenuItem Paragrafo(const std::string& s) { MenuItem m; m.label = s; m.kind = K_Text; return m; }
+// Gráficos: the presets (resolution, smoothness and the options that go with them); 5 = Personalizado (custom)
+struct Predef { const char* pt; const char* en; int res; int fps; bool fxaa; };
+static const Predef kPredefs[] = { { "Ultra Qualidade", "Ultra Quality", 6, 240, false }, { "Qualidade", "Quality", 5, 200, false },
+                                   { "Equilibrado", "Balanced", 3, 120, false }, { "Desempenho", "Performance", 2, 60, true },
+                                   { "Extremamente Leve", "Ultra Light", 1, 0, true } };
+static int PredefAtual()
+{
+    for (int k = 0; k < (int)std::size(kPredefs); k++)
+        if ((int)Settings::values.resolution_factor.GetValue() == kPredefs[k].res && gCfg.interpFps == kPredefs[k].fps && gCfg.fxaa == kPredefs[k].fxaa &&
+            (kPredefs[k].fps == 0 || gCfg.autoBudget) && gCfg.semBorrao)
+            return k;
+    return (int)std::size(kPredefs);   // Personalizado
+}
+static void ApplyInterp();
+static void AplicaPredef(int k)
+{
+    const Predef& p = kPredefs[k];
+    Settings::values.resolution_factor.SetValue((u32)p.res);
+    const bool fpsMudou = gCfg.interpFps != p.fps;
+    gCfg.interpFps = p.fps;
+    if (p.fps) gCfg.autoBudget = true;
+    gCfg.fxaa = p.fxaa;
+    gCfg.semBorrao = true;
+    Recomp::SemBorrao(true);
+    ApplyInterp();
+    if (fpsMudou) Toast(T("A fluidez nova vale ao reiniciar o jogo ou carregar um estado", "The new smoothness takes effect on restart or state load"));
+}
+
 static std::vector<MenuItem> BuildItems(int page)
 {
     using namespace Settings;
@@ -2423,104 +2571,147 @@ static std::vector<MenuItem> BuildItems(int page)
     switch (page)
     {
     case P_Game:
-        it.push_back({ T("Continuar", "Resume"), "", nullptr, [] { gMenu.open = false; } });
-        it.push_back({ T("Slot do estado", "State slot"), std::to_string(gCfg.stateSlot) + "  (" + SlotText(gCfg.stateSlot) + ")",
-                       [](int d) { gCfg.stateSlot = (gCfg.stateSlot - 1 + d + 10) % 10 + 1; SaveConfig(); }, nullptr }); { std::vector<std::string> o; for (int k = 1; k <= 10; k++) o.push_back(std::to_string(k)); it.back().opts = o; it.back().optIdx = gCfg.stateSlot - 1; }
-        it.push_back({ WithKey(T("Salvar estado", "Save state"), H_Save), "", nullptr, [] { SaveState(gCfg.stateSlot); gMenu.open = false; } });
-        it.push_back({ WithKey(T("Carregar estado", "Load state"), H_Load), "", nullptr, [] { LoadState(gCfg.stateSlot); gMenu.open = false; } });
-        it.push_back({ WithKey(T("Captura de tela", "Screenshot"), H_Shot), "", nullptr, [] { gMenu.open = false; RequestShot(ShotPath()); } });
-        it.push_back({ WithKey(T("Modo foto", "Photo mode"), H_Photo), "", nullptr, [] { gMenu.open = false; StartPhoto(); }, false,
-                       T("Pausa o jogo e solta a câmera: WASD anda, setas ou botão direito do mouse giram, roda dá zoom, H mostra a interface, F12 fotografa. Precisa da interpolação ligada",
-                         "Pauses the game and frees the camera: WASD moves, arrows or the right mouse button turn, the wheel zooms, H shows the interface, F12 takes the picture. Needs the interpolation on") });
-        it.push_back({ T("Capturas em alta resolução", "High resolution screenshots"), OnOff(gCfg.shotHiRes), [](int) { gCfg.shotHiRes = !gCfg.shotHiRes; }, nullptr, false,
-                       T("Só a tela de cima, na resolução interna (ex.: 3x = 1200x720; com 16:9, 1280x720). Desligado = a janela como está",
-                         "Only the top screen, at the internal resolution (e.g. 3x = 1200x720; with 16:9, 1280x720). Off = the window as it is") });
+    {
+        // the actions (left column), the saved states as cards (the actions use the chosen one), the mods
+        auto acao = [&](const std::string& label, int hot, std::function<void()> f, const std::string& hint) {
+            it.push_back({ label, hot >= 0 ? HotName(hot) : "", nullptr, std::move(f), false, hint });
+            it.back().kind = K_Action;
+        };
+        acao(T("Continuar", "Resume"), -1, [] { gMenu.open = false; }, T("Volta para o jogo.", "Back to the game."));
+        it.back().estilo = 1;
+        it.back().value = PadIcon(SDL_CONTROLLER_BUTTON_START);
+        acao(T("Salvar estado", "Save state"), H_Save, [] { SaveState(gCfg.stateSlot); gMenu.open = false; },
+             T("Salva o jogo agora no estado escolhido nos cartões (", "Saves the game now in the state chosen on the cards (") + std::to_string(gCfg.stateSlot) + ").");
+        acao(T("Carregar estado", "Load state"), H_Load, [] { LoadState(gCfg.stateSlot); gMenu.open = false; },
+             T("Volta para o estado escolhido nos cartões (", "Goes back to the state chosen on the cards (") + std::to_string(gCfg.stateSlot) + ").");
+        acao(T("Modo foto", "Photo mode"), H_Photo, [] { gMenu.open = false; StartPhoto(); },
+             T("Pausa o jogo e solta a câmera: WASD anda, setas ou botão direito do mouse giram, roda dá zoom, H mostra a interface, F12 fotografa. Precisa da interpolação ligada",
+               "Pauses the game and frees the camera: WASD moves, arrows or the right mouse button turn, the wheel zooms, H shows the interface, F12 takes the picture. Needs the interpolation on"));
+        acao(T("Captura de tela", "Screenshot"), H_Shot, [] { gMenu.open = false; RequestShot(ShotPath()); },
+             T("Uma imagem da tela vai para a pasta capturas (Sobre > Abrir a pasta de dados).", "A picture of the screen goes to the capturas folder (About > Open the data folder)."));
+        acao(T("Reiniciar o jogo", "Restart the game"), -1, [] {
+            Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); gMenu.open = false; Toast(T("Reiniciando…", "Restarting…")); },
+             T("Volta para a tela de título. O que não foi salvo se perde.", "Back to the title screen. Anything not saved is lost."));
+        acao(T("Sair", "Quit"), -1, [] { gRunning = false; },
+             T("Fecha o jogo. Com \"Salvar estado ao sair\" ligado (Sistema), o estado automático é salvo antes.",
+               "Closes the game. With \"Save state on exit\" on (System), the automatic state is saved first."));
+        it.back().estilo = 2;
+
+        it.push_back(Titulo(T("ESTADOS SALVOS", "SAVE STATES")));
+        for (int s = 1; s <= 11; s++)
         {
-            const Uint64 secs = gSessionStart ? (SDL_GetTicks64() - gSessionStart) / 1000 : 0;
-            char b[32];
-            snprintf(b, sizeof(b), "%lluh %02llumin", (unsigned long long)(secs / 3600), (unsigned long long)(secs / 60 % 60));
-            it.push_back({ T("Tempo nesta sessão", "Time this session"), b, nullptr, nullptr, false,
-                           T("Desde que o jogo foi aberto agora (o tempo total do save está na aba Saves)", "Since the game was opened this time (the save's total time is on the Saves tab)") });
+            const bool autom = s == 11;
+            it.push_back({ autom ? T("Automático", "Automatic") : T("Estado ", "State ") + std::to_string(s), SlotText(s), nullptr,
+                           autom ? std::function<void()>([] { LoadState(11); gMenu.open = false; })
+                                 : std::function<void()>([s] { gCfg.stateSlot = s; SaveConfig(); }),
+                           false,
+                           autom ? T("Salvo sozinho quando o jogo fecha (Sistema > Salvar estado ao sair). Escolher este cartão volta para ele.",
+                                     "Saved by itself when the game closes (System > Save state on exit). Choosing this card goes back to it.")
+                                 : T("O estado que Salvar e Carregar usam.", "The state Save and Load use.") });
+            it.back().kind = K_Card;
+            it.back().slot = s;
+            it.back().estilo = s == gCfg.stateSlot ? 1 : 0;
         }
-        it.push_back({ WithKey(T("Tela cheia", "Fullscreen"), H_Full), OnOff(gCfg.fullscreen), [](int) { SetFullscreen(!gCfg.fullscreen); SaveConfig(); }, nullptr });
-        it.push_back({ T("Reiniciar o jogo", "Restart the game"), "", nullptr, [] {
-            Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); gMenu.open = false; Toast(T("Reiniciando…", "Restarting…")); } });
-        it.push_back({ T("Sair", "Quit"), "", nullptr, [] { gRunning = false; } });
         {
-            it.push_back(Header(T("Mods (valem ao reiniciar o jogo)", "Mods (take effect when the game restarts)")));
+            it.push_back(Titulo(T("MODS", "MODS")));
             const std::string active = ModActiveName();
             const std::vector<std::string> mods = ModList();   // (one list: begin / end of two different temporaries crashed)
             it.push_back({ T("Jogo original (sem mod)", "Original game (no mod)"), active.empty() ? T("Ativo", "Active") : "", nullptr,
-                           [] { if (ModSet("")) Toast(T("Sem mod: reinicie o jogo (Jogo > Reiniciar)", "No mod: restart the game (Game > Restart)")); } });
+                           [] { if (ModSet("")) Toast(T("Sem mod: reinicie o jogo (Início > Reiniciar)", "No mod: restart the game (Home > Restart)")); }, false,
+                           T("Trocar de mod vale ao reiniciar o jogo.", "Changing the mod takes effect when the game restarts.") });
             if (!active.empty() && std::find(mods.begin(), mods.end(), active) == mods.end())
                 it.push_back({ active, T("Ativo", "Active"), nullptr, nullptr, false, T("O mod que está em uso agora", "The mod in use now") });
             for (const std::string& m : mods)
             {
                 const bool code = ModHasCode(ModLibDir() / fs_m::path(Widen(m)));
                 it.push_back({ m, code ? T("tem código: não funciona", "has code: will not work") : T("Ligar", "Turn on"), nullptr,
-                               [m] { if (ModSet(m)) Toast(T("Mod ligado: reinicie o jogo (Jogo > Reiniciar)", "Mod on: restart the game (Game > Restart)")); }, false,
-                               T("Enter liga este mod (o que estava ativo volta para a biblioteca)", "Enter turns this mod on (the active one goes back to the library)") });
+                               [m] { if (ModSet(m)) Toast(T("Mod ligado: reinicie o jogo (Início > Reiniciar)", "Mod on: restart the game (Home > Restart)")); }, false,
+                               T("Liga este mod (o que estava ativo volta para a biblioteca)", "Turns this mod on (the active one goes back to the library)") });
             }
             it.push_back({ T("Abrir a pasta de mods", "Open the mods folder"), "", nullptr, [] { ModReadme(); OpenPath(Narrow(ModLibDir().wstring())); }, false,
                            T("Uma pasta por mod, com a pasta romfs do mod dentro. Mods de código (exefs) não funcionam aqui", "One folder per mod, with the mod's romfs folder inside. Code mods (exefs) do not work here") });
         }
         break;
+    }
 
     case P_Saves:
     {
         // the game's own save (what the game wrote the last time the player saved)
         const GameSaveInfo g = ReadGameSave();
-        it.push_back(Header(T("Seu save", "Your save")));
+        it.push_back(Titulo(T("SEU SAVE", "YOUR SAVE")));
+        auto info = [&](const std::string& label, const std::string& value, const std::string& hint) {
+            it.push_back({ label, value, nullptr, nullptr, false, hint });
+            it.back().kind = K_Info;
+        };
         if (!g.ok)
-            it.push_back({ T("Nenhum save do jogo ainda", "No game save yet"), "", nullptr, nullptr, false,
-                           T("Aparece aqui depois que você salvar dentro do jogo (menu X > Salvar)", "Shows up here once you save in the game (X menu > Save)") });
+            it.push_back(Paragrafo(T("Nenhum save do jogo ainda. Ele aparece aqui depois que você salvar dentro do jogo (menu X > Salvar).",
+                                     "No game save yet. It shows up here once you save in the game (X menu > Save).")));
         else
         {
             const std::string note = T("Do arquivo de save: muda quando você salva dentro do jogo", "From the save file: changes when you save in the game");
             // (a save made in another of the four games, e.g. Ultra Sun's in Ultra Moon, says where it came from)
             const bool other = Jogos::gAtual && GameNameOf(g.game) != Jogos::gAtual->nome;
-            it.push_back({ T("Treinador", "Trainer"), other ? g.name + T("  (save vindo do ", "  (save from ") + GameNameOf(g.game) + ")" : g.name,
-                           nullptr, nullptr, false, note });
+            info(T("Treinador", "Trainer"), g.name, other ? T("Save vindo do ", "Save from ") + GameNameOf(g.game) + ". " + note : note);
             char tm[32];
             snprintf(tm, sizeof(tm), "%dh %02dmin", g.hours, g.minutes);
-            it.push_back({ T("Tempo de jogo", "Play time"), tm, nullptr, nullptr, false, note });
-            it.push_back({ T("Pokédex (capturados)", "Pokédex (caught)"), std::to_string(g.caught) + " / " + std::to_string(g.species), nullptr, nullptr, false, note });
+            info(T("Tempo de jogo", "Play time"), tm, note);
+            info(T("Pokédex", "Pokédex"), std::to_string(g.caught) + " / " + std::to_string(g.species), T("Pokémon capturados. ", "Pokémon caught. ") + note);
             const int islands = __builtin_popcount((g.stamps >> 1) & 0xF);
-            it.push_back({ T("Desafio das ilhas", "Island challenge"),
-                           (g.stamps >> 5 & 1) ? T("Campeão de Alola!", "Alola Champion!") : std::to_string(islands) + T(" de 4 ilhas", " of 4 islands"),
-                           nullptr, nullptr, false, T("Pelos selos do Passaporte de Treinador", "From the Trainer Passport stamps") });
+            info(T("Desafio das ilhas", "Island challenge"), (g.stamps >> 5 & 1) ? T("Campeão!", "Champion!") : std::to_string(islands) + T(" de 4", " of 4"),
+                 T("Pelos selos do Passaporte de Treinador", "From the Trainer Passport stamps"));
             std::string money = std::to_string(g.money);
             for (int k = (int)money.size() - 3; k > 0; k -= 3) money.insert(k, ".");
-            it.push_back({ T("Dinheiro", "Money"), "$ " + money, nullptr, nullptr, false, note });
-            it.push_back({ T("Selos do passaporte", "Passport stamps"), std::to_string(__builtin_popcount(g.stamps)) + " / 15", nullptr, nullptr, false, note });
+            info(T("Dinheiro", "Money"), "$ " + money, note);
+            info(T("Selos", "Stamps"), std::to_string(__builtin_popcount(g.stamps)) + " / 15", T("Selos do Passaporte de Treinador. ", "Trainer Passport stamps. ") + note);
         }
         if (gBattles < 0 && Jogos::gAtual) StatsLoad();
-        it.push_back({ T("Batalhas contadas", "Battles counted"), std::to_string(std::max(0LL, gBattles)), nullptr, nullptr, false,
-                       T("Toda batalha (selvagem ou com treinador) desde que o contador começou neste PC", "Every battle (wild or trainer) since the counter started on this PC") });
-        it.push_back({ T("Backup automático ao abrir", "Automatic backup when opening"), OnOff(gCfg.saveBackup), [](int) { gCfg.saveBackup = !gCfg.saveBackup; }, nullptr, false,
-                       T("Cada vez que o jogo abre, uma cópia do save vai para a pasta backups (as 10 mais novas; só quando o save mudou)",
-                         "Each time the game opens, a copy of the save goes to the backups folder (the 10 newest; only when the save changed)") });
-        it.push_back({ T("Fazer backup do save agora", "Back up the save now"), "", nullptr, [] {
-            Toast(BackupGameSave() ? T("Backup feito", "Backup done") : T("Nada novo: o último backup já é igual ao save", "Nothing new: the last backup equals the save")); } });
-        it.push_back({ T("Abrir a pasta de backups", "Open the backups folder"), "", nullptr, [] {
-            CreateDirectoryW(Widen(gDataDir + "backups").c_str(), nullptr); CreateDirectoryW(Widen(SaveBackupDir()).c_str(), nullptr); OpenPath(SaveBackupDir()); } });
-        it.push_back(Header(T("Estados salvos", "Save states")));
-        it.push_back({ T("Estado automático (ao sair)", "Automatic state (on exit)"), SlotText(11), nullptr,
-                       [] { LoadState(11); gMenu.open = false; }, false, T("Enter carrega. Ligue em Sistema > Salvar estado ao sair", "Enter loads it. Turn on System > Save state on exit") });
-        for (int s = 1; s <= 10; s++)
-            it.push_back({ T("Estado ", "State ") + std::to_string(s), SlotText(s), nullptr,
-                           [s] { gCfg.stateSlot = s; LoadState(s); gMenu.open = false; },
-                           false, T("Enter carrega este estado", "Enter loads this state") });
+        info(T("Batalhas", "Battles"), std::to_string(std::max(0LL, gBattles)),
+             T("Toda batalha (selvagem ou com treinador) desde que o contador começou neste PC", "Every battle (wild or trainer) since the counter started on this PC"));
         it.push_back({ T("Abrir a pasta do save do jogo", "Open the game's save folder"), "", nullptr, [] {
             std::string p = GameSavePath();
             OpenPath(p.substr(0, p.find_last_of('/'))); } });
+        it.back().kind = K_Action;
+        it.push_back(Titulo(T("BACKUP", "BACKUP")));
+        it.push_back({ T("Backup automático ao abrir", "Automatic backup when opening"), OnOff(gCfg.saveBackup), [](int) { gCfg.saveBackup = !gCfg.saveBackup; }, nullptr, false,
+                       T("Cada vez que o jogo abre, uma cópia do save vai para a pasta backups (as 10 mais novas; só quando o save mudou)",
+                         "Each time the game opens, a copy of the save goes to the backups folder (the 10 newest; only when the save changed)") });
+        it.back().def = T("Ligado", "On");
+        it.push_back({ T("Fazer backup do save agora", "Back up the save now"), "", nullptr, [] {
+            Toast(BackupGameSave() ? T("Backup feito", "Backup done") : T("Nada novo: o último backup já é igual ao save", "Nothing new: the last backup equals the save")); } });
+        it.back().kind = K_Action;
+        it.push_back({ T("Abrir a pasta de backups", "Open the backups folder"), "", nullptr, [] {
+            CreateDirectoryW(Widen(gDataDir + "backups").c_str(), nullptr); CreateDirectoryW(Widen(SaveBackupDir()).c_str(), nullptr); OpenPath(SaveBackupDir()); } });
+        it.back().kind = K_Action;
+        it.push_back(Paragrafo(T("Os estados salvos ficam no Início.", "The save states are on the Home tab.")));
         break;
     }
 
     case P_Graphics:
     {
+        // (0.5) the presets on top
+        {
+            const int cur = PredefAtual();
+            static const char* desc[] = { "6× · 240 FPS", "5× · 200 FPS", "3× · 120 FPS", "2× · 60 FPS", "1× · 30 FPS" };
+            for (int k = 0; k <= (int)std::size(kPredefs); k++)
+            {
+                const bool pers = k == (int)std::size(kPredefs);
+                it.push_back({ pers ? T("Personalizado", "Custom") : T(kPredefs[k].pt, kPredefs[k].en), pers ? T("seu ajuste", "your own") : desc[k], nullptr,
+                               pers ? std::function<void()>([] { Toast(T("Mude qualquer opção abaixo: a predefinição vira Personalizado", "Change any option below: the preset becomes Custom")); })
+                                    : std::function<void()>([k] { AplicaPredef(k); }),
+                               false,
+                               pers ? T("O seu ajuste: aparece sozinho quando você muda uma das opções de uma predefinição.",
+                                        "Your own setup: it shows by itself when you change one of a preset's options.")
+                                    : T("Resolução ", "Resolution ") + std::to_string(kPredefs[k].res) + "×, " +
+                                          (kPredefs[k].fps ? T("fluidez ", "smoothness ") + std::to_string(kPredefs[k].fps) + " FPS"
+                                                           : T("sem interpolação (30, o original)", "no interpolation (30, the original)")) +
+                                          (kPredefs[k].fxaa ? T(", FXAA ligado", ", FXAA on") : "") + T(" e remover borrão.", " and remove blur.") });
+                it.back().kind = K_Preset;
+                it.back().slot = k;
+                it.back().estilo = k == cur ? 1 : 0;
+            }
+        }
         // --- smoothness ---
-        it.push_back(Header(T("Fluidez (FPS)", "Smoothness (FPS)")));
+        it.push_back(Header(T("Fluidez", "Smoothness")));
 #ifdef PORTE_SEM_GERADOR
         {
             // our interpolation: the game stays at 30, the in-between pictures are drawn by mixing its matrices
@@ -2534,7 +2725,7 @@ static std::vector<MenuItem> BuildItems(int page)
                              : std::to_string(r) + " FPS"; };
             const int cur = curIdx();
             const std::string val = cur == NR ? T("Personalizado (", "Custom (") + std::to_string(gCfg.interpFps) + " FPS)" : rateName(gCfg.interpFps);
-            it.push_back({ T("Interpolação", "Interpolation"), val,
+            it.push_back({ T("Fluidez (FPS)", "Smoothness (FPS)"), val,
                            [](int d) {   // (reads the current value each step: a dropdown calls this several times)
                                const int i = curIdx(), n = i == NR ? NR + 1 : NR;
                                gCfg.interpFps = rates[(i + d + n) % n];
@@ -2621,6 +2812,7 @@ static std::vector<MenuItem> BuildItems(int page)
                        T("Suaviza os degraus nas bordas dos objetos. Mais útil em resolução baixa (1x-2x); quase não pesa", "Smooths the steps along the edges of objects. Most useful at a low resolution (1x-2x); almost free") });
         it.back().def = T("Desligado", "Off");
         // (04/12) the blur some areas get at higher resolutions (Ultra Sun / Ultra Moon only; Recomp::SemBorrao)
+        if (!Jogos::gAtual || Jogos::gAtual->tidLow == 0x001B5100 || Jogos::gAtual->tidLow == 0x001B5000)
         it.push_back({ T("Remover borrão (Ultra Sun / Ultra Moon)", "Remove blur (Ultra Sun / Ultra Moon)"), OnOff(gCfg.semBorrao),
                        [](int) { gCfg.semBorrao = !gCfg.semBorrao; Recomp::SemBorrao(gCfg.semBorrao); }, nullptr, false,
                        T("Tira o borrão que algumas áreas ganham em resolução alta (um defeito de escala). Só nos Ultra; no Sun e no Moon não muda nada",
@@ -2630,6 +2822,9 @@ static std::vector<MenuItem> BuildItems(int page)
                        Toggle([&] { return v.filter_mode.GetValue(); }, [&](bool b) { v.filter_mode.SetValue(b); }) });
         it.push_back({ T("Escala inteira", "Integer scaling"), OnOff(v.use_integer_scaling.GetValue()),
                        Toggle([&] { return v.use_integer_scaling.GetValue(); }, [&](bool b) { v.use_integer_scaling.SetValue(b); }) });
+        it.push_back({ T("Capturas em alta resolução", "High resolution screenshots"), OnOff(gCfg.shotHiRes), [](int) { gCfg.shotHiRes = !gCfg.shotHiRes; }, nullptr, false,
+                       T("Só a tela de cima, na resolução interna (ex.: 3x = 1200x720; com 16:9, 1280x720). Desligado = a janela como está",
+                         "Only the top screen, at the internal resolution (e.g. 3x = 1200x720; with 16:9, 1280x720). Off = the window as it is") });
 
         // --- textures ---
         it.push_back(Header(T("Texturas", "Textures")));
@@ -2646,17 +2841,17 @@ static std::vector<MenuItem> BuildItems(int page)
                        Toggle([&] { return v.preload_textures.GetValue(); }, [&](bool b) { v.preload_textures.SetValue(b); }), nullptr, true });
 
         // --- stereoscopic 3D ---
-        it.push_back(Header(T("3D estereoscópico", "Stereoscopic 3D")));
+        it.push_back(Header(T("3D e shaders", "3D and shaders")));
         static const char* s3[] = { "Desligado", "Lado a lado", "Lado a lado inteiro", "Anaglifo", "Entrelaçado", "Entrelaçado invertido" };
         static const char* s3En[] = { "Off", "Side by side", "Side by side (full)", "Anaglyph", "Interlaced", "Reverse interlaced" };
-        it.push_back({ T("Modo", "Mode"), (EN() ? s3En : s3)[std::min(5, (int)v.render_3d.GetValue())], Cycle(v.render_3d, 6), nullptr, false,
+        it.push_back({ T("3D estereoscópico", "Stereoscopic 3D"), (EN() ? s3En : s3)[std::min(5, (int)v.render_3d.GetValue())], Cycle(v.render_3d, 6), nullptr, false,
                        T("Com o 3D ligado o gerador de quadros pausa (mostra só os quadros do jogo)",
                          "With 3D on the frame generator pauses (only the game's own frames)") }); OptsArr(it.back(), EN() ? s3En : s3, 6, std::min(5, (int)v.render_3d.GetValue()));
-        it.push_back({ T("Intensidade", "Depth"), std::to_string(v.factor_3d.GetValue()) + "%",
-                       [&](int d) { v.factor_3d.SetValue((u32)std::clamp((int)v.factor_3d.GetValue() + d * 10, 0, 100)); } }); it.back().bar = v.factor_3d.GetValue() / 100.f;
-
-        // --- shaders (advanced) ---
-        it.push_back(Header(T("Shaders (avançado)", "Shaders (advanced)")));
+        if (v.render_3d.GetValue() != Settings::StereoRenderOption::Off)   // (0.5) only with the 3D on
+        {
+            it.push_back({ T("Intensidade do 3D", "3D depth"), std::to_string(v.factor_3d.GetValue()) + "%",
+                           [&](int d) { v.factor_3d.SetValue((u32)std::clamp((int)v.factor_3d.GetValue() + d * 10, 0, 100)); } }); it.back().bar = v.factor_3d.GetValue() / 100.f;
+        }
         it.push_back({ T("Multiplicação precisa", "Accurate multiplication"), OnOff(v.shaders_accurate_mul.GetValue()),
                        Toggle([&] { return v.shaders_accurate_mul.GetValue(); }, [&](bool b) { v.shaders_accurate_mul.SetValue(b); }), nullptr, true });
         it.push_back({ T("Cache de shaders no disco", "Disk shader cache"), OnOff(v.use_disk_shader_cache.GetValue()),
@@ -2667,6 +2862,10 @@ static std::vector<MenuItem> BuildItems(int page)
                          "Ligado: não trava, mas o efeito sai com textura errada por meio segundo",
                          "Off (default): the first time an effect shows up the game waits for its shader (a short stutter, "
                          "right picture). On: no stutter, but the effect shows wrong textures for half a second") });
+        Lugar(it, T("Resolução interna", "Internal resolution"), true, "");
+        Lugar(it, T("Fluidez (FPS)", "Smoothness (FPS)"), true, "");
+        Lugar(it, T("VSync", "VSync"), true, "");
+        Lugar(it, T("Remover borrão", "Remove blur"), true, "");
         break;
     }
 
@@ -2686,12 +2885,21 @@ static std::vector<MenuItem> BuildItems(int page)
         {
             int cur = 0;
             for (int i = 0; i < 6; i++) if (v.layout_option.GetValue() == lo[i]) cur = i;
-            it.push_back({ WithKey(T("Disposição das telas", "Screen layout"), H_Layout), (EN() ? loEn : loPt)[cur],
-                           [&](int d) { int c = 0; for (int i = 0; i < 6; i++) if (v.layout_option.GetValue() == lo[i]) c = i;
-                                        v.layout_option.SetValue(lo[(c + d + 6) % 6]); } }); OptsArr(it.back(), EN() ? loEn : loPt, 6, cur);
-            it.push_back({ T("Personalizar posição das telas", "Customize the screens' places"), "", nullptr, [] { gMenu.open = false; StartLayoutEdit(); }, false,
-                           T("Arraste as telas com o mouse e use a roda para mudar o tamanho; Enter salva, Esc cancela. A tela de baixo pode ficar por cima da de cima (flutuante)",
-                             "Drag the screens with the mouse and use the wheel to resize; Enter saves, Esc cancels. The bottom screen can sit over the top one (floating)") });
+            it.push_back(Titulo(T("DISPOSIÇÃO DAS TELAS  ·  ", "SCREEN LAYOUT  ·  ") + HotName(H_Layout)));
+            for (int i = 0; i < 6; i++)
+            {
+                const bool custom = i == 5;
+                it.push_back({ (EN() ? loEn : loPt)[i], "", nullptr,
+                               custom ? std::function<void()>([] { Settings::values.layout_option.SetValue(LayoutOption::CustomLayout); ApplyLive(); gMenu.open = false; StartLayoutEdit(); })
+                                      : std::function<void()>([i] { Settings::values.layout_option.SetValue(lo[i]); ApplyLive(); }),
+                               false,
+                               custom ? T("Abre o editor: arraste as telas com o mouse e use a roda para mudar o tamanho; Enter salva, Esc cancela. A tela de baixo pode ficar por cima da de cima (flutuante)",
+                                          "Opens the editor: drag the screens with the mouse and use the wheel to resize; Enter saves, Esc cancels. The bottom screen can sit over the top one (floating)")
+                                      : T("Usa esta disposição das telas.", "Uses this screen layout.") });
+                it.back().kind = K_Layout;
+                it.back().slot = i;
+                it.back().estilo = i == cur ? 1 : 0;
+            }
             it.push_back({ T("Opacidade da tela de baixo", "Bottom screen opacity"), std::to_string(v.custom_second_layer_opacity.GetValue()) + "%",
                            [&](int d) { v.custom_second_layer_opacity.SetValue((u16)std::clamp((int)v.custom_second_layer_opacity.GetValue() + d * 10, 10, 100)); }, nullptr, false,
                            T("Na disposição personalizada, quando a tela de baixo fica por cima da de cima", "In the custom layout, when the bottom screen sits over the top one") });
@@ -2700,7 +2908,7 @@ static std::vector<MenuItem> BuildItems(int page)
         {
             static const char* dp[] = { "Desligada", "Batalha: tela de cima grande", "Batalha: só a tela de cima" };
             static const char* de[] = { "Off", "Battle: top screen large", "Battle: top screen only" };
-            it.push_back({ T("Tela dinâmica", "Dynamic screen"), (EN() ? de : dp)[gCfg.dynScreen], [](int d) { gCfg.dynScreen = (gCfg.dynScreen + d + 3) % 3; }, nullptr, false,
+            it.push_back({ T("Tela dinâmica", "Dynamic screen"), (EN() ? de : dp)[gCfg.dynScreen], [](int d) { gCfg.dynScreen = (gCfg.dynScreen + d + 3) % 3; TelaDinamica(); }, nullptr, false,
                            T("Nas batalhas a disposição muda sozinha e volta para a sua quando a batalha acaba", "In battles the layout changes by itself and goes back to yours when the battle ends") });
             OptsArr(it.back(), EN() ? de : dp, 3, gCfg.dynScreen); it.back().def = EN() ? de[0] : dp[0];
         }
@@ -2741,6 +2949,27 @@ static std::vector<MenuItem> BuildItems(int page)
                            T("Sem bordas: Alt+Tab instantâneo. Exclusiva: o jogo fica com o monitor só para ele (pode diminuir o atraso em alguns PCs); a tela pisca ao entrar e sair",
                              "Borderless: instant Alt+Tab. Exclusive: the game has the monitor to itself (may lower the delay on some PCs); the screen blinks when entering and leaving") });
             it.back().opts = fm; it.back().optIdx = gCfg.fsMode; it.back().def = fm[0];
+        }
+        // (0.5) the first view: the layouts and four switches; the rest behind its chip
+        {
+            const std::string pos = T("Posição e tamanho", "Position and size");
+            Lugar(it, T("16:9 de verdade", "Real 16:9"), true, T("BÁSICO", "BASIC"));
+            Lugar(it, T("Inverter telas", "Swap screens"), true, T("BÁSICO", "BASIC"));
+            Lugar(it, T("Mostrar FPS", "Show FPS"), true, T("BÁSICO", "BASIC"));
+            Lugar(it, T("Tela cheia", "Fullscreen"), true, T("BÁSICO", "BASIC"));
+            Lugar(it, T("Modo da tela cheia", "Fullscreen mode"), false, "", T("Tela cheia", "Fullscreen"));
+            Lugar(it, T("Duas janelas", "Two windows"), false, "", T("Duas janelas", "Two windows"));
+            Lugar(it, T("Disposição das telas", "Screen layout"), false, "", T("Duas janelas", "Two windows"));
+            Lugar(it, T("Tela dinâmica", "Dynamic screen"), false, "", T("Tela dinâmica", "Dynamic screen"));
+            Lugar(it, T("Opacidade da tela de baixo", "Bottom screen opacity"), false, "", pos);
+            Lugar(it, T("Telas em pé", "Upright screens"), false, "", pos);
+            Lugar(it, T("Proporção", "Aspect ratio"), false, "", pos);
+            Lugar(it, T("Tamanho da tela grande", "Large screen size"), false, "", pos);
+            Lugar(it, T("Posição da tela pequena", "Small screen position"), false, "", pos);
+            Lugar(it, T("Espaço entre as telas", "Gap between screens"), false, "", pos);
+            Lugar(it, T("Cor do fundo", "Background color"), false, "", pos);
+            // the layout title and cards first, then the basic switches
+            std::stable_partition(it.begin(), it.end(), [](const MenuItem& m) { return m.kind == K_Layout || m.kind == K_Title; });
         }
         break;
     }
@@ -2805,6 +3034,7 @@ static std::vector<MenuItem> BuildItems(int page)
                 else if (idx - 1 < (int)devs.size()) setDev(devs[idx - 1]);   // (the "disconnected" entry: nothing to do)
             };
         }
+        it.push_back(Header(T("Microfone", "Microphone")));
         {
             // microphone (the game asks for it in a few places): off, static noise or a real microphone (+ which one)
             static const char* mp[] = { "Automático", "Desligado", "Ruído (simulado)", "Microfone real" };
@@ -2840,6 +3070,7 @@ static std::vector<MenuItem> BuildItems(int page)
                 it.back().opts = o; it.back().optIdx = c;
             }
         }
+        it.push_back(Header(T("Emulação do som", "Audio emulation")));
         it.push_back({ T("Esticar o som (sem estalos)", "Audio stretching"), OnOff(v.enable_audio_stretching.GetValue()),
                        Toggle([&] { return v.enable_audio_stretching.GetValue(); }, [&](bool b) { v.enable_audio_stretching.SetValue(b); }) });
         // (04/12, Astra 7ª #17) only the HLE sound follows this setting: with LLE it is shown as such, not as a switch that
@@ -2850,10 +3081,10 @@ static std::vector<MenuItem> BuildItems(int page)
                            T("Acompanha a velocidade quando o jogo fica lento", "Follows the speed when the game slows down") });
         else
             it.push_back({ T("Som em tempo real", "Realtime audio"), T("só no HLE", "HLE only"), nullptr, nullptr, false,
-                           T("Esta opção só vale com a Emulação do som em HLE (abaixo)", "This option only works with Audio emulation set to HLE (below)") });
-        static const char* ae[] = { "HLE (rápido)", "LLE (preciso)", "LLE em várias threads" };
+                           T("Esta opção só vale com o modo da emulação do som em HLE (abaixo)", "This option only works with the audio emulation mode set to HLE (below)") });
+        static const char* ae[] = { "HLE (rápido)", "LLE (preciso)", "LLE em várias threads" };   // (0.5) under its own chip
         static const char* aeEn[] = { "HLE (fast)", "LLE (accurate)", "LLE multithreaded" };
-        it.push_back({ T("Emulação do som", "Audio emulation"), (EN() ? aeEn : ae)[(int)v.audio_emulation.GetValue()], Cycle(v.audio_emulation, 3), nullptr, true }); OptsArr(it.back(), EN() ? aeEn : ae, 3, (int)v.audio_emulation.GetValue());
+        it.push_back({ T("Modo da emulação do som", "Audio emulation mode"), (EN() ? aeEn : ae)[(int)v.audio_emulation.GetValue()], Cycle(v.audio_emulation, 3), nullptr, true }); OptsArr(it.back(), EN() ? aeEn : ae, 3, (int)v.audio_emulation.GetValue());
         break;
     }
 
@@ -2956,6 +3187,31 @@ static std::vector<MenuItem> BuildItems(int page)
             CreateDirectoryW(Widen(gDataDir + "log").c_str(), nullptr); OpenPath(gDataDir + "log"); } });
         it.push_back({ T("Modo New 3DS", "New 3DS mode"), OnOff(v.is_new_3ds.GetValue()),
                        Toggle([&] { return v.is_new_3ds.GetValue(); }, [&](bool b) { v.is_new_3ds.SetValue(b); }), nullptr, true });
+        {   // (0.5) Básico: speed, and opening / closing; the rest behind its chip
+            const std::string vel = T("VELOCIDADE", "SPEED"), abre = T("AO ABRIR E FECHAR", "OPENING AND CLOSING");
+            if (!NovaVersao().empty()) { it[0].kind = K_Action; it[0].estilo = 1; it[0].basic = true; }
+            Lugar(it, T("Limite de velocidade", "Speed limit"), true, vel);
+            Lugar(it, T("Velocidade do acelerar", "Fast-forward speed"), true, vel);
+            Lugar(it, T("Resolução ao acelerar", "Resolution while fast-forwarding"), true, vel);
+            Lugar(it, WithKey(T("Acelerar", "Fast-forward"), H_Turbo), true, vel);
+            Lugar(it, T("Continuar de onde parou", "Continue where you left off"), true, abre);
+            Lugar(it, T("Salvar estado ao sair", "Save state on exit"), true, abre);
+            Lugar(it, T("Pausar com o menu aberto", "Pause while the menu is open"), true, abre);
+            Lugar(it, T("Pausar sem foco", "Pause when in the background"), true, abre);
+            Lugar(it, T("Acelerar batalhas sozinho", "Fast-forward battles by themselves"), false, "", T("Acelerar", "Fast-forward"));
+            Lugar(it, T("Acelerar só em batalha", "Fast-forward only in battles"), false, "", T("Acelerar", "Fast-forward"));
+            Lugar(it, T("Voltar no tempo", "Rewind"), false, "", T("Voltar no tempo", "Rewind"));
+            Lugar(it, T("Pontos do rewind", "Rewind points"), false, "", T("Voltar no tempo", "Rewind"));
+            Lugar(it, T("Quanto guardar", "How much to keep"), false, "", T("Voltar no tempo", "Rewind"));
+            Lugar(it, T("Clock da CPU", "Emulated CPU clock"), false, "", T("Desempenho", "Performance"));
+            Lugar(it, T("Prioridade do processo", "Process priority"), false, "", T("Desempenho", "Performance"));
+            Lugar(it, T("Modo New 3DS", "New 3DS mode"), false, "", T("Desempenho", "Performance"));
+            Lugar(it, "Discord", false, "", "Discord");
+            Lugar(it, T("Log avançado", "Advanced log"), false, "", T("Relatar problemas", "Report problems"));
+            Lugar(it, T("Abrir a pasta de logs", "Open the logs folder"), false, "", T("Relatar problemas", "Report problems"));
+            // the basic ones in their two titled blocks
+            std::stable_partition(it.begin(), it.end(), [&](const MenuItem& m) { return m.kind == K_Action || m.secao == vel; });
+        }
         break;
     }
 
@@ -2968,6 +3224,8 @@ static std::vector<MenuItem> BuildItems(int page)
                                           : T("Esperando o jogo carregar o save para ler o progresso.",
                                               "Waiting for the game to load the save to read the progress.");
         it.push_back({ T("Desbloqueadas", "Unlocked"), std::to_string(n) + " / " + std::to_string(kAchCount), nullptr, nullptr, false, how });
+        it.back().kind = K_Progress;
+        it.back().bar = kAchCount ? n / (float)kAchCount : 0.f;
         for (int i = 0; i < kAchCount; i++)
         {
             auto g = gAch.got.find(kAch[i].id);
@@ -2997,21 +3255,23 @@ static std::vector<MenuItem> BuildItems(int page)
     {
         const std::string menuHint = PadIcon(SDL_CONTROLLER_BUTTON_GUIDE) + T(" ou ", " or ") + PadIcon(SDL_CONTROLLER_BUTTON_RIGHTSTICK) +
                                      T(" abrem o menu  ·  ", " open the menu  ·  ") + PadIcon(SDL_CONTROLLER_BUTTON_LEFTSTICK) + T(" = Circle Pad", " = Circle Pad");
-        it.push_back(Header(T("Controle", "Controller")));
-        it.push_back({ T("Conectado", "Connected"), [] {
+        it.push_back({ T("Controle conectado", "Connected controller"), [] {
             for (int i = 0; i < SDL_NumJoysticks(); i++)
                 if (SDL_IsGameController(i)) return std::string(SDL_GameControllerNameForIndex(i));
             return T("nenhum", "none"); }(), nullptr, nullptr, false, menuHint });
+        it.back().kind = K_Info;
+        it.back().basic = true;
         {
             std::string val = gCfg.padNames == 0 ? T("Automático (", "Automatic (") + PadStyleName(PadStyle()) + ")" : PadStyleName(gCfg.padNames);
             it.push_back({ T("Ícones dos botões", "Button icons"), val, [](int d) { gCfg.padNames = (gCfg.padNames + d + 4) % 4; }, nullptr, false,
                            T("Como os botões aparecem: do controle conectado (Automático), Xbox, PlayStation ou Nintendo. Só muda o desenho, não o que cada botão faz.",
                              "How the buttons are shown: like the connected controller (Automatic), Xbox, PlayStation or Nintendo. Only the drawing changes, not what each button does.") }); it.back().opts = { T("Automático", "Automatic"), "Xbox", "PlayStation", "Nintendo" }; it.back().optIdx = gCfg.padNames;
         }
+        if (PadStyle() == 2)   // (0.5) only with a PlayStation controller
         it.push_back({ T("Touchpad como toque (PS4 / PS5)", "Touchpad as touch (PS4 / PS5)"), OnOff(gCfg.padTouch), [](int) { gCfg.padTouch = !gCfg.padTouch; }, nullptr, false,
                        T("O touchpad do DualShock 4 / DualSense toca a tela de baixo: a posição do dedo no touchpad = o ponto na tela",
                          "The DualShock 4 / DualSense touchpad touches the bottom screen: the finger's place on the pad = the point on the screen") });
-        it.back().def = T("Ligado", "On");
+        if (PadStyle() == 2) it.back().def = T("Ligado", "On");
         {   // (03/12) Controles > Giroscópio: the game parts that use the 3DS's motion sensor (the Poké Finder...)
             static const char* gp[] = { "Sensor do controle", "Analógico direito", "Desligado" };
             static const char* ge[] = { "Controller sensor", "Right stick", "Off" };
@@ -3030,6 +3290,7 @@ static std::vector<MenuItem> BuildItems(int page)
                        T("Quanto o analógico precisa inclinar para o personagem andar. Menor = responde mais cedo; maior = ignora controle gasto (drift)",
                          "How far the stick must tilt before the character walks. Lower = reacts sooner; higher = ignores a worn stick (drift)") });
         it.back().bar = (gCfg.deadzone - 10) / 80.f; it.back().def = "45%";
+        it.push_back(Header(T("Botões do 3DS", "3DS buttons")));
         for (int b = 0; b < kPadBtns; b++)
         {
             std::string val = gMenu.waitPad == b ? T("aperte um botão…", "press a button…") : PadLabel(gCfg.pad[b]);
@@ -3067,12 +3328,22 @@ static std::vector<MenuItem> BuildItems(int page)
     }
 
     case P_Look:
-        it.push_back({ T("Tema", "Theme"), Th().name, [](int d) { gCfg.theme = (gCfg.theme + d + (int)std::size(kThemes)) % (int)std::size(kThemes); } }); { std::vector<std::string> o; for (const Theme& t : kThemes) o.push_back(t.name); it.back().opts = o; it.back().optIdx = gCfg.theme; }
+    {
+        // (0.5) two themes, the accent colour as dots, and the rest as before
+        it.push_back({ T("Tema", "Theme"), gCfg.temaMenu ? T("Escuro (lua)", "Dark (moon)") : T("Claro (sol)", "Light (sun)"),
+                       [](int d) { gCfg.temaMenu = (gCfg.temaMenu + d + 2) % 2; }, nullptr, false,
+                       T("Claro: creme com o sol. Escuro: azul-noite com a lua.", "Light: cream with the sun. Dark: night blue with the moon.") });
+        it.back().opts = { T("Claro (sol)", "Light (sun)"), T("Escuro (lua)", "Dark (moon)") }; it.back().optIdx = gCfg.temaMenu; it.back().def = T("Claro (sol)", "Light (sun)");
+        it.push_back({ T("Cor de destaque", "Accent colour"), (EN() ? kDestaquesEn : kDestaquesPt)[gCfg.destaque],
+                       [](int d) { gCfg.destaque = (gCfg.destaque + d + (int)std::size(kDestaques)) % (int)std::size(kDestaques); }, nullptr, false,
+                       T("A cor do cabeçalho, da aba escolhida e do contorno da opção selecionada.", "The colour of the header, the chosen tab and the outline of the selected option.") });
+        OptsArr(it.back(), EN() ? kDestaquesEn : kDestaquesPt, (int)std::size(kDestaques), gCfg.destaque); it.back().def = EN() ? kDestaquesEn[0] : kDestaquesPt[0];
         {
             static const char* gl[] = { "Nada", "Pouco", "Médio", "Bastante" };
             static const char* glEn[] = { "None", "A little", "Medium", "A lot" };
             it.push_back({ T("Jogo atrás do menu", "Game behind the menu"), (EN() ? glEn : gl)[gCfg.glass],
-                           [](int d) { gCfg.glass = std::clamp(gCfg.glass + d, 0, 3); } }); OptsArr(it.back(), EN() ? glEn : gl, 4, gCfg.glass);
+                           [](int d) { gCfg.glass = std::clamp(gCfg.glass + d, 0, 3); }, nullptr, false,
+                           T("Quanto do jogo aparece em volta do menu.", "How much of the game shows around the menu.") }); OptsArr(it.back(), EN() ? glEn : gl, 4, gCfg.glass);
         }
         {
             static const int sc[] = { 80, 90, 100, 115, 130 };
@@ -3085,31 +3356,41 @@ static std::vector<MenuItem> BuildItems(int page)
                 gCfg.uiScale = sc[std::clamp(c + d, 0, 4)]; }, nullptr, false, T("Textos e botões do menu maiores ou menores", "Bigger or smaller menu text and buttons") });
             it.back().opts = o; it.back().optIdx = cur; it.back().def = "100%";
         }
-        {
-            static const char* cp[] = { "Do tema", "Azul", "Roxo", "Verde", "Vermelho", "Dourado", "Rosa", "Ciano" };
-            static const char* ce[] = { "Theme's", "Blue", "Purple", "Green", "Red", "Gold", "Pink", "Cyan" };
-            it.push_back({ T("Cor de destaque", "Accent colour"), (EN() ? ce : cp)[gCfg.accent], [](int d) { gCfg.accent = (gCfg.accent + d + 8) % 8; } });
-            OptsArr(it.back(), EN() ? ce : cp, 8, gCfg.accent); it.back().def = EN() ? ce[0] : cp[0];
-        }
-        it.push_back({ T("Animações do menu", "Menu animations"), OnOff(gCfg.menuAnim), [](int) { gCfg.menuAnim = !gCfg.menuAnim; } });
+        it.push_back({ T("Animações do menu", "Menu animations"), OnOff(gCfg.menuAnim), [](int) { gCfg.menuAnim = !gCfg.menuAnim; }, nullptr, false,
+                       T("O menu aparece e troca de aba deslizando.", "The menu fades in and slides between tabs.") });
         it.back().def = T("Ligado", "On");
         it.push_back({ T("Idioma / Language", "Idioma / Language"), EN() ? "English" : "Português", [](int) { gCfg.lang = EN() ? 0 : 1; } }); it.back().opts = { "Português", "English" }; it.back().optIdx = EN() ? 1 : 0;
         break;
+    }
 
     case P_About:
-        it.push_back({ kVersion, "", nullptr, nullptr });
-        it.push_back({ T("Núcleo: Azahar 2126.2 (GPLv2+)", "Core: Azahar 2126.2 (GPLv2+)"), "", nullptr, [] { OpenPath("https://azahar-emu.org"); } });
-        it.push_back({ T("Fonte do menu: DejaVu Sans", "Menu font: DejaVu Sans"), "", nullptr, nullptr });
-        it.push_back({ T("Trapaças (Gateway): abrir o arquivo", "Cheats (Gateway): open the file"), "", nullptr, [] {
+    {
+        it.push_back({ "Alola PC " PORTE_VERSAO, std::string("MotoResenhaZ  ·  ") + kGameName, nullptr, nullptr, false,
+                       T("Pokémon Sun, Moon, Ultra Sun e Ultra Moon no PC: o código do jogo traduzido para C no seu PC, a partir da sua cópia.",
+                         "Pokémon Sun, Moon, Ultra Sun and Ultra Moon on PC: the game's code translated to C on your PC, from your own copy.") });
+        it.back().kind = K_Hero;
+        it.push_back(Titulo(T("CRÉDITOS", "CREDITS")));
+        it.push_back({ T("Núcleo", "Core"), "Azahar 2126.2 (GPLv2+)", nullptr, [] { OpenPath("https://azahar-emu.org"); }, false,
+                       T("O emulador que cuida do sistema do 3DS (som, gráficos, arquivos). Abre o site dele.", "The emulator that handles the 3DS system (sound, graphics, files). Opens its site.") });
+        it.push_back({ T("Fontes do menu", "Menu fonts"), "Nunito  ·  Anton (SIL OFL 1.1)", nullptr, nullptr, false,
+                       T("Nunito para o texto e Anton para os títulos, do Google Fonts.", "Nunito for the text and Anton for the titles, from Google Fonts.") });
+        it.push_back({ T("Código", "Code"), "github.com/1iokjamfdjoiasd/AlolaHawaiCpp", nullptr, [] { OpenPath("https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp"); }, false,
+                       T("O projeto é aberto (GPLv2+). Abre a página dele.", "The project is open source (GPLv2+). Opens its page.") });
+        it.push_back(Titulo(T("PASTAS E ARQUIVOS", "FOLDERS AND FILES")));
+        it.push_back({ T("Abrir a pasta de dados", "Open the data folder"), "", nullptr, [] { OpenPath(gDataDir); }, false,
+                       T("Configurações, saves, estados, capturas e logs.", "Settings, saves, states, screenshots and logs.") });
+        it.back().kind = K_Action;
+        it.push_back({ T("Trapaças (Gateway)", "Cheats (Gateway)"), "", nullptr, [] {
             char n[32];
             snprintf(n, sizeof(n), "%016llX.txt", (unsigned long long)gProgramId);
             std::string p = FileUtil::GetUserPath(FileUtil::UserPath::CheatsDir) + n;
             if (!FileUtil::Exists(p)) { std::ofstream f(P(p)); f << "# [Nome da trapaça]\n# código\n"; }
-            OpenPath(p); }, false, T("Valem ao reiniciar o jogo", "Take effect when the game restarts") });
-        it.push_back({ T("Abrir a pasta de dados", "Open the data folder"), "", nullptr, [] { OpenPath(gDataDir); } });
-        it.push_back({ T("Pokémon é marca da Nintendo, Game Freak e The Pokémon Company.", "Pokémon is a trademark of Nintendo, Game Freak and The Pokémon Company."), "", nullptr, nullptr });
-        it.push_back({ T("Projeto não oficial. Não inclui o jogo.", "Unofficial project. The game is not included."), "", nullptr, nullptr });
+            OpenPath(p); }, false, T("Abre o arquivo de trapaças deste jogo. Valem ao reiniciar o jogo.", "Opens this game's cheats file. They take effect when the game restarts.") });
+        it.back().kind = K_Action;
+        it.push_back(Paragrafo(T("Pokémon é marca da Nintendo, Game Freak e The Pokémon Company. Projeto não oficial, sem ligação com elas. Não inclui o jogo: use a sua própria cópia.",
+                                 "Pokémon is a trademark of Nintendo, Game Freak and The Pokémon Company. Unofficial project, not affiliated with them. The game is not included: use your own copy.")));
         break;
+    }
     }
     return it;
 }
@@ -3124,32 +3405,110 @@ static void MenuActivate(MenuItem& m)
     else if (m.change) { m.change(1); ApplyLive(); }
 }
 
-// what the menu shows of a page: the items with the folded sections left out; section titles fold on Enter / click
-static std::set<std::string> gCollapsed;   // "page|title" of the folded sections
+// (0.5) what the menu shows of a tab: its first view (the basic settings, cards, buttons and one chip per "Avançado"
+// group) or, after a chip, that group's settings (gMenu.sub). Section titles and paragraphs are not selectable
+static bool IsToggle(const MenuItem& m) { return m.opts.size() == 2 && m.opts[0] == OnOff(false) && m.opts[1] == OnOff(true); }
+static std::string SemTecla(const std::string& s)   // "Salvar estado (F5)" -> "Salvar estado" (only a shortcut's key goes)
+{
+    if (s.size() > 3 && s.back() == ')')
+        if (size_t p = s.rfind(" ("); p != std::string::npos)
+        {
+            const std::string k = s.substr(p + 2, s.size() - p - 3);
+            for (int h = 0; h < H_Count; h++) if (k == HotName(h)) return s.substr(0, p);
+        }
+    return s;
+}
+static void SubVolta()
+{
+    gMenu.selChip = gMenu.sub;
+    gMenu.sub = -1;
+    gMenu.scrollY = 0;
+    gMenu.popup = -1;
+    gMenu.tabT = NowSec();
+    gMenu.tabDir = -1;
+    gMenu.selInit = false;
+}
 static std::vector<MenuItem> VisibleItems(int page)
 {
     auto all = BuildItems(page);
-    std::vector<MenuItem> out;
-    bool skip = false;
+    struct E { MenuItem m; std::string g; };
+    std::vector<E> es;
+    std::vector<std::string> groups;
+    std::vector<std::vector<std::string>> names;
+    std::string cur;
     for (MenuItem& m : all)
     {
-        if (m.header)
-        {
-            const std::string key = std::to_string(page) + "|" + m.label;
-            m.collapsed = gCollapsed.count(key) != 0;
-            skip = m.collapsed;
-            m.activate = [key] { if (gCollapsed.count(key)) gCollapsed.erase(key); else gCollapsed.insert(key); };
-            out.push_back(std::move(m));
-            continue;
-        }
+        if (m.header) { cur = m.label; continue; }
         if (m.restart && m.sub.empty()) m.sub = T("Vale ao reiniciar o jogo", "Restart required");
         if (m.opts.empty() && m.change && m.bar < 0 && (m.value == OnOff(true) || m.value == OnOff(false)))
         {
             m.opts = { OnOff(false), OnOff(true) };
             m.optIdx = m.value == OnOff(true) ? 1 : 0;
         }
-        if (!skip) out.push_back(std::move(m));
+        const std::string g = !m.grupo.empty() ? m.grupo : (m.basic || m.kind != K_Row) ? std::string() : cur;
+        if (!g.empty())
+        {
+            auto it = std::find(groups.begin(), groups.end(), g);
+            if (it == groups.end()) { groups.push_back(g); names.emplace_back(); it = groups.end() - 1; }
+            names[it - groups.begin()].push_back(SemTecla(m.label));
+        }
+        es.push_back({ std::move(m), g });
     }
+    std::vector<MenuItem> out;
+    if (gMenu.sub >= (int)groups.size()) gMenu.sub = -1;
+    if (gMenu.sub < 0)
+    {
+        std::string lastSec;
+        bool basicTitle = false;
+        for (E& e : es)
+        {
+            if (!e.g.empty()) continue;
+            if (!e.m.secao.empty() && e.m.secao != lastSec) { out.push_back(Titulo(e.m.secao)); lastSec = e.m.secao; }
+            else if (e.m.secao.empty() && e.m.kind == K_Row && !groups.empty() && !basicTitle && lastSec.empty())
+            {
+                out.push_back(Titulo(T("BÁSICO", "BASIC")));
+                basicTitle = true;
+            }
+            out.push_back(std::move(e.m));
+        }
+        if (!groups.empty())
+        {
+            out.push_back(Titulo(T("AVANÇADO", "ADVANCED")));
+            for (int k = 0; k < (int)groups.size(); k++)
+            {
+                MenuItem c;
+                c.label = groups[k];
+                c.value = std::to_string(names[k].size());
+                c.kind = K_Chip;
+                c.slot = k;
+                c.activate = [k] {
+                    gMenu.sub = k; gMenu.sel = 0; gMenu.scrollY = 0; gMenu.popup = -1;
+                    gMenu.tabT = NowSec(); gMenu.tabDir = 1; gMenu.selInit = false;
+                };
+                std::string list;
+                for (size_t n = 0; n < names[k].size(); n++) list += (n ? ", " : "") + names[k][n];
+                c.hint = list + ".";
+                out.push_back(std::move(c));
+            }
+        }
+        if (gMenu.selChip >= 0)   // back from a group: its chip selected
+        {
+            for (int i = 0; i < (int)out.size(); i++) if (out[i].kind == K_Chip && out[i].slot == gMenu.selChip) gMenu.sel = i;
+            gMenu.selChip = -1;
+        }
+    }
+    else
+    {
+        MenuItem b;
+        b.label = T("Voltar", "Back");
+        b.value = groups[gMenu.sub];
+        b.kind = K_Back;
+        b.activate = [] { SubVolta(); };
+        b.hint = T("Volta para a primeira tela da aba.", "Back to the tab's first view.");
+        out.push_back(std::move(b));
+        for (E& e : es) if (e.g == groups[gMenu.sub]) out.push_back(std::move(e.m));
+    }
+    for (MenuItem& m : out) if (m.kind == K_Title || m.kind == K_Text) m.header = true;   // (not selectable)
     return out;
 }
 
@@ -3176,6 +3535,9 @@ static void SetPage(int p)
     gMenu.tabDir = p > gMenu.page ? 1 : -1;
     gMenu.page = p;
     gMenu.sel = gMenu.scroll = 0;
+    gMenu.sub = -1;
+    gMenu.selChip = -1;
+    gMenu.scrollY = 0;
     gMenu.popup = -1;
     gMenu.tabT = NowSec();
     gMenu.selInit = false;
@@ -3224,334 +3586,541 @@ static void Box(const Rect& r, float radius, Color fill, Color border, float bw)
     RoundRect({ r.x + bw, r.y + bw, r.w - 2 * bw, r.h - 2 * bw }, std::max(0.f, radius - bw), fill);
 }
 
-// draws the menu over the game (the layout: title bar, tabs, the list on the left with folding sections, the
-// description of the selected setting on the right, Continue / Quit at the bottom)
+// (0.5) any four-cornered shape, flat colour (the slanted header, the tabs, the sun's rays); corners clockwise
+static void Poly4(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, Color c)
+{
+    if (!gUi.out) return;
+    c.a *= gUi.alpha;
+    auto V = [&](float x, float y) { return Porte::UiVert{ x + gUi.ox, y + gUi.oy, 0, 0, 0, 0, 1, 1, c.r, c.g, c.b, c.a, 0.f, 0.f }; };
+    const Porte::UiVert a = V(x0, y0), b = V(x1, y1), cc = V(x2, y2), d = V(x3, y3);
+    gUi.out->insert(gUi.out->end(), { a, b, cc, a, cc, d });
+}
+// a rectangle slanted like the A2 header (the top moved right by 'lean' pixels)
+static void Slant(const Rect& r, float lean, Color c) { Poly4(r.x + lean, r.y, r.x + r.w + lean, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h, c); }
+static void Disc(float cx, float cy, float rad, Color c) { RoundRect({ cx - rad, cy - rad, rad * 2, rad * 2 }, rad, c); }
+
+// the sun (light theme) or the moon (dark theme), as in the drawings
+static void A2Emblema(float x, float y, float s, bool lua, Color fundo)
+{
+    const float cx = x + s / 2, cy = y + s / 2;
+    if (!lua)
+    {
+        const Color raio = Hex(0xffd166);
+        for (int k = 0; k < 8; k++)
+        {
+            const float a = k * 3.14159265f / 4, ca = std::cos(a), sa = std::sin(a);
+            const float r0 = s * 0.31f, r1 = s * 0.48f, hw = s * 0.045f;   // a ray: from r0 to r1, half width hw
+            auto P = [&](float r, float t) { return std::pair<float, float>{ cx + ca * r - sa * t, cy + sa * r + ca * t }; };
+            auto [ax, ay] = P(r0, -hw); auto [bx, by] = P(r1, -hw); auto [ex, ey] = P(r1, hw); auto [dx, dy] = P(r0, hw);
+            Poly4(ax, ay, bx, by, ex, ey, dx, dy, raio);
+        }
+        Disc(cx, cy, s * 0.24f, Hex(0xff9f43));
+    }
+    else
+    {
+        Disc(cx, cy, s * 0.36f, Hex(0xffd166));
+        Disc(cx + s * 0.16f, cy - s * 0.12f, s * 0.31f, fundo);
+    }
+}
+
+// the miniature of a screen layout (the layout cards on the Tela tab)
+static void A2MiniLayout(int i, const Rect& r, Color top, Color bot)
+{
+    const float W = r.w, H = r.h;
+    auto T2 = [&](float x, float y, float w, float h, Color c) { RoundRect({ r.x + x * W, r.y + y * H, w * W, h * H }, std::min(W, H) * 0.05f, c); };
+    switch (i)
+    {
+    case 0: T2(0.24f, 0.04f, 0.52f, 0.44f, top); T2(0.30f, 0.52f, 0.40f, 0.44f, bot); break;   // stacked
+    case 1: T2(0.08f, 0.10f, 0.84f, 0.80f, top); break;                                       // single
+    case 2: T2(0.04f, 0.14f, 0.66f, 0.72f, top); T2(0.74f, 0.52f, 0.22f, 0.34f, bot); break;   // large + small
+    case 3: T2(0.03f, 0.28f, 0.50f, 0.44f, top); T2(0.56f, 0.30f, 0.41f, 0.40f, bot); break;   // side by side
+    case 4: T2(0.04f, 0.12f, 0.62f, 0.76f, top); T2(0.70f, 0.12f, 0.26f, 0.36f, top); T2(0.70f, 0.52f, 0.26f, 0.36f, bot); break;   // hybrid
+    default: T2(0.08f, 0.10f, 0.84f, 0.80f, top); T2(0.56f, 0.50f, 0.32f, 0.34f, WithAlpha(bot, 0.85f)); break;   // custom
+    }
+}
+
+// draws the menu over the game: the A2 design (estudo/ui_05): a cream card, a slanted header with the tabs, the tab's
+// content on the left and the description of the selected thing on the right
 static void DrawMenu(int w, int h)
 {
-    const Theme& th = Th();
-    static const float glassAlpha[] = { 1.0f, 0.90f, 0.78f, 0.62f };
+    const A2Pal& pal = Pal();
+    static const float glassAlpha[] = { 0.92f, 0.80f, 0.66f, 0.50f };
     const double nowT = NowSec();
     const float dtA = gMenu.lastT > 0 ? (float)std::min(0.1, nowT - gMenu.lastT) : 1.f;
     gMenu.lastT = nowT;
-    // opening: the whole menu fades in and rises a little (0.22 s)
-    static const double testSlow = getenv("PORTE_MENU_LENTO") ? std::max(1.0, atof(getenv("PORTE_MENU_LENTO"))) : 1.0;   // (test) slower animations
+    static const double testSlow = getenv("PORTE_MENU_LENTO") ? std::max(1.0, atof(getenv("PORTE_MENU_LENTO"))) : 1.0;
     const double slow = gCfg.menuAnim ? testSlow : 1e-4;   // Aparência > Animações do menu (off: everything at once)
     const float eOpen = gMenu.openT > 0 ? EaseOut((float)((nowT - gMenu.openT) / (0.22 * slow))) : 1.f;
     gUi.alpha = eOpen;
     gUi.ox = 0;
+    // the game behind, darkened (Aparência > Jogo atrás do menu)
+    FillRect({ 0, 0, (float)w, (float)h }, WithAlpha(pal.dark ? Hex(0x06121a) : Hex(0x10262d), glassAlpha[std::clamp(gCfg.glass, 0, 3)]));
     gUi.oy = (1 - eOpen) * std::min(w, h) * 0.03f;
-    FillRect({ 0, -gUi.oy, (float)w, (float)h }, WithAlpha(th.bg, glassAlpha[gCfg.glass]));
 
-    const float u = std::clamp(std::clamp(std::min(h / 27.f, w / 36.f), 9.f, 34.f) * gCfg.uiScale / 100.f, 7.f, 44.f);   // base unit (Aparência > Tamanho do menu)
-    const float bw = std::max(1.f, u * 0.07f);                              // border width
+    const float s = std::clamp(std::min(w / 1280.f, h / 720.f) * gCfg.uiScale / 100.f, 0.45f, 3.f);   // 1 = the 1280x720 drawing
     auto items = VisibleItems(gMenu.page);
-    if (gMenu.sel >= (int)items.size()) gMenu.sel = std::max(0, (int)items.size() - 1);
-    if (!items.empty() && items[gMenu.sel].header && !items[gMenu.sel].activate) gMenu.sel = NextSelectable(items, gMenu.sel, 1);
-    const bool dark = th.bg.r + th.bg.g + th.bg.b < 1.5f;
-    const Color rowC = Mix(th.card, th.bg, 0.35f), btnC = Mix(th.card, th.text, dark ? 0.10f : 0.06f);
-    const Color lineC = WithAlpha(th.text, 0.14f);
+    const int n = (int)items.size();
+    if (gMenu.sel >= n) gMenu.sel = std::max(0, n - 1);
+    if (n && items[gMenu.sel].header) gMenu.sel = NextSelectable(items, gMenu.sel, 1);
     auto hov = [&](const Rect& r) { return r.Contains(gMenu.mx, gMenu.my); };
 
-    // the whole frame
-    const float m = u * 0.7f;
-    Rect P { m, m, w - 2 * m, h - 2 * m };
-    RoundRect(P, u * 0.6f, WithAlpha(th.panel, 0.97f));
+    // ---- the card
+    const float mx = std::max(16.f, 56 * s), myTop = std::max(12.f, 40 * s), myBot = std::max(16.f, 44 * s);
+    const Rect C { mx, myTop, w - 2 * mx, h - myTop - myBot };
+    const float R = 36 * s, HH = 128 * s;
+    RoundRect(C, R, pal.card);
 
-    // title bar: emblem, "POKÉMON <GAME> · PC RECOMP", version; an accent line under it
-    Rect H { P.x + u * 0.6f, P.y + u * 0.5f, P.w - u * 1.2f, u * 2.4f };
-    RoundRect(H, u * 0.45f, Mix(th.bg, th.panel, 0.4f));
-    FillRect({ H.x + u * 0.2f, H.y + H.h - u * 0.13f, H.w - u * 0.4f, u * 0.13f }, th.accent);
+    // ---- the header: the accent band (rounded on the left, slanted on the right) and the yellow stripe
     {
-        const float cx = H.x + u * 1.45f, cy = H.y + H.h * 0.47f, r = u * 0.82f;
+        const float lean = HH * 0.2493f;   // tan 14°
+        const float bandR = C.x + C.w - 260 * s;   // its bottom-right corner
+        RoundRect({ C.x, C.y, R * 2.2f, HH + R }, R, pal.accent);
+        FillRect({ C.x, C.y + HH, R * 2.2f, R + 1 }, pal.card);   // (the band's rounded bottom covered: only the top is rounded)
+        Poly4(C.x + R, C.y, bandR + lean, C.y, bandR, C.y + HH, C.x + R, C.y + HH, pal.accent);
+        const float yx = C.x + C.w - 247 * s;   // the yellow stripe: 54 wide, slanted about its middle
+        Poly4(yx + lean / 2, C.y, yx + 54 * s + lean / 2, C.y, yx + 54 * s - lean / 2, C.y + HH, yx - lean / 2, C.y + HH, pal.yellow);
+    }
+    // emblem, game name, version and the time of this session
+    {
+        const float ix = C.x + 34 * s, iy = C.y + 18 * s, is = 46 * s;
+        A2Emblema(ix, iy, is, pal.dark, pal.accent);
         std::string nome = Jogos::gAtual ? Jogos::gAtual->nome : "Ultra Moon";
-        const bool sol = nome.find("Sun") != std::string::npos;
-        if (sol)
+        for (char& ch : nome) ch = (char)toupper((unsigned char)ch);
+        const float ts = 30 * s, tx = ix + is + 16 * s, tcy = iy + is / 2;
+        Text(nome, tx, tcy - ts * 0.62f, ts, pal.onHeader, 0, F_Title);
+        const Uint64 secs = gSessionStart ? (SDL_GetTicks64() - gSessionStart) / 1000 : 0;
+        char tb[48];
+        if (secs >= 3600) snprintf(tb, sizeof(tb), "%llu h %02llu min", (unsigned long long)(secs / 3600), (unsigned long long)(secs / 60 % 60));
+        else snprintf(tb, sizeof(tb), "%llu min", (unsigned long long)(secs / 60));
+        const std::string sub = std::string("Alola PC " PORTE_VERSAO "  ·  ") + tb;
+        Text(sub, tx + TextWidth(nome, ts, F_Title) + 16 * s, tcy - 14 * s * 0.55f, 14 * s, WithAlpha(pal.onHeader, 0.85f), 0, F_Bold);
+    }
+    // the tabs, slanted, between the shoulder buttons (Q / E on the keyboard)
+    {
+        const int ps = PadStyle();
+        const bool pad = gPad != nullptr;
+        const std::string lb = !pad ? "Q" : ps == 2 ? "L1" : ps == 3 ? "L" : "LB", rb = !pad ? "E" : ps == 2 ? "R1" : ps == 3 ? "R" : "RB";
+        float fs = 15 * s, padX = 14 * s, gap = 4 * s;
+        const float pillS = 12 * s;
+        const float avail = C.w - 260 * s - 34 * s * 2 + 40 * s;
+        float total = TextWidth(lb, pillS, F_Bold) + TextWidth(rb, pillS, F_Bold) + 40 * s;
+        for (int p = 0; p < P_Count; p++) total += TextWidth(PageName(p), fs, F_Bold) + padX * 2 + gap;
+        if (total > avail) { const float k = avail / total; fs *= k; padX *= k; gap *= k; }
+        const float ty = C.y + 82 * s, th = fs + 16 * s, lean = th * 0.2493f;
+        float x = C.x + 34 * s;
+        auto pill = [&](const std::string& t) {
+            const float pw = TextWidth(t, pillS, F_Bold) + 12 * s;
+            Rect r { x, ty + (th - pillS - 6 * s) / 2, pw, pillS + 6 * s };
+            RoundRect(r, 6 * s, pal.card);
+            Text(t, r.x + r.w / 2, r.y + 3 * s, pillS, pal.accent, 1, F_Bold);
+            x += pw + 6 * s;
+        };
+        pill(lb);
+        gMenu.tabRects.assign(P_Count, Rect { 0, 0, 0, 0 });
+        for (int p = 0; p < P_Count; p++)
         {
-            RoundRect({ cx - r * 0.62f, cy - r * 0.62f, r * 1.24f, r * 1.24f }, r, th.accent);           // the sun: a disc and a ring
-            Box({ cx - r, cy - r, r * 2, r * 2 }, r, WithAlpha(th.accent, 0.0f), WithAlpha(th.accent, 0.55f), bw * 1.5f);
+            const std::string name = PageName(p);
+            const float tw = TextWidth(name, fs, F_Bold) + padX * 2;
+            Rect r { x, ty, tw, th };
+            gMenu.tabRects[p] = r;
+            const bool cur = p == gMenu.page;
+            if (cur) Slant(r, lean, pal.card);
+            else if (hov(r)) Slant(r, lean, WithAlpha(pal.card, 0.22f));
+            Text(name, r.x + r.w / 2 + lean / 2, r.y + 8 * s, fs, cur ? pal.accent : pal.onHeader, 1, F_Bold);
+            x += tw + gap;
         }
-        else
-        {
-            RoundRect({ cx - r, cy - r, r * 2, r * 2 }, r, th.accent);                                      // the moon: a crescent
-            RoundRect({ cx - r * 0.55f, cy - r * 1.12f, r * 2, r * 2 }, r, Mix(th.bg, th.panel, 0.4f));
-        }
-        std::string up = nome;
-        for (char& ch : up) ch = (char)toupper((unsigned char)ch);
-        const std::string title = "POKÉMON " + up + "  ·  PC RECOMP";
-        const float ts = u * 1.02f;
-        Text(title, H.x + u * 2.75f, H.y + (H.h - ts) / 2 - u * 0.1f, Fit(title, ts, H.w * 0.62f), th.accent);
-        const std::string ver = "Alola PC Recomp " PORTE_VERSAO;   // (03/12) versao.h
-        Text(ver, H.x + H.w - u * 0.7f, H.y + (H.h - u * 0.72f) / 2 - u * 0.05f, u * 0.72f, th.dim, 2);
+        x += 6 * s;
+        pill(rb);
     }
 
-    // tabs (the font shrinks when they do not fit in one row)
-    gMenu.tabRects.assign(P_Count, Rect { 0, 0, 0, 0 });
-    const float tabY = H.y + H.h + u * 0.55f, tabH = u * 1.75f;
-    float tabFont = u * 0.8f, pad = u * 1.1f, gap = u * 0.25f;
-    {
-        float total = 0;
-        for (int p = 0; p < P_Count; p++) total += TextWidth(PageName(p), tabFont) + pad * 2 + gap;
-        const float avail = P.w - u * 1.2f;
-        if (total > avail) { const float k = avail / total; tabFont *= k; pad *= k; gap *= k; }
-    }
-    float tx = P.x + u * 0.6f;
-    for (int p = 0; p < P_Count; p++)
-    {
-        const std::string name = PageName(p);
-        const float tw = TextWidth(name, tabFont) + pad * 2;
-        Rect r { tx, tabY, tw, tabH };
-        gMenu.tabRects[p] = r;
-        const bool cur = p == gMenu.page;
-        RoundRect(r, u * 0.4f, cur ? Mix(btnC, th.accent, 0.18f) : hov(r) ? Mix(rowC, th.accent, 0.10f) : rowC);
-        FillRect({ r.x, r.y + r.h - u * 0.45f, r.w, u * 0.45f }, cur ? Mix(btnC, th.accent, 0.18f) : hov(r) ? Mix(rowC, th.accent, 0.10f) : rowC);   // (square bottom)
-        if (cur) FillRect({ r.x + pad * 0.5f, r.y + r.h - u * 0.16f, r.w - pad, u * 0.12f }, th.accent);
-        Text(name, r.x + r.w / 2, r.y + (tabH - tabFont) / 2 - u * 0.08f, tabFont, cur ? th.text : Mix(th.text, th.dim, 0.4f), 1);
-        tx += tw + gap;
-    }
-    FillRect({ P.x + u * 0.3f, tabY + tabH, P.w - u * 0.6f, bw }, lineC);
+    // ---- the content (left) and the description (right)
+    const Rect M { C.x + 34 * s, C.y + HH + 24 * s, C.w - 68 * s, C.h - HH - 46 * s };
+    const float asideW = M.w > 900 * s ? 260 * s : std::max(180 * s, M.w * 0.28f);
+    const Rect A { M.x + M.w - asideW, M.y, asideW, M.h };
+    const Rect V { M.x, M.y, M.w - asideW - 22 * s, M.h };   // the content's view
 
-    // the content: list (left) and description (right) - after a tab change it slides in from that side (0.2 s)
     const float eTab = gMenu.tabT > 0 ? EaseOut((float)((nowT - gMenu.tabT) / (0.2 * slow))) : 1.f;
     const float baseAlpha = gUi.alpha, baseOx = gUi.ox;
-    gUi.ox = baseOx + (1 - eTab) * u * 3.0f * gMenu.tabDir;
+    gUi.ox = baseOx + (1 - eTab) * 40 * s * gMenu.tabDir;
     gUi.alpha = baseAlpha * (0.25f + 0.75f * eTab);
-    const float footH = u * 3.0f;
-    const float cTop = tabY + tabH + u * 0.7f, cBot = P.y + P.h - footH;
-    Rect L { P.x + u * 0.6f, cTop, (P.w - u * 1.2f) * 0.58f, cBot - cTop };
-    Box(L, u * 0.4f, Mix(th.panel, th.bg, 0.25f), lineC, bw);
-    const float dx = L.x + L.w + u * 0.9f;
-    FillRect({ dx - u * 0.45f, cTop, bw, cBot - cTop }, lineC);
-    Rect D { dx, cTop, P.x + P.w - u * 0.6f - dx, cBot - cTop };
 
-    // rows: variable height (with a note: taller); the list scrolls by items
-    auto rowHeight = [&](const MenuItem& it) { return it.header ? u * 1.85f : (it.sub.empty() ? u * 2.15f : u * 2.65f) + (it.bar >= 0 ? u * 0.25f : 0); };
-    const float innerTop = L.y + u * 0.35f, innerBot = L.y + L.h - u * 0.35f, sbW = u * 0.32f;
-    const float rowX = L.x + u * 0.35f, rowW = L.w - u * 0.35f * 2 - sbW - u * 0.3f;
-    if (gMenu.sel < gMenu.scroll) gMenu.scroll = gMenu.sel;
-    for (;;)   // keep the selected row (and the section title above it) in view
+    // layout: where each thing goes (content coordinates: y from the top of the view, before scrolling)
+    std::vector<Rect> L(n, Rect { 0, 0, 0, 0 });
+    const bool inicio = gMenu.page == P_Game && gMenu.sub < 0;
+    const bool umaColuna = gMenu.sub >= 0 || gMenu.page == P_Trophies || gMenu.page == P_About || V.w < 560 * s;
+    auto rowH = [&](const MenuItem& m) { return (m.sub.empty() ? 52 : 66) * s; };
+    auto flow = [&](const std::vector<int>& idx, float x0, float wv, float y) {
+        int k = 0;
+        bool first = true;
+        while (k < (int)idx.size())
+        {
+            const MenuItem& m = items[idx[k]];
+            const int kind = m.kind;
+            int cols = 1;
+            float ih = rowH(m), gap = 10 * s;
+            switch (kind)
+            {
+            case K_Title: ih = 22 * s; if (!first) y += 10 * s; break;
+            case K_Text: ih = 18 * s * (float)Wrap(m.label, 14 * s, wv).size() + 4 * s; break;
+            case K_Preset: cols = wv >= 700 * s ? 6 : 3; ih = 68 * s; break;
+            case K_Row: cols = umaColuna ? 1 : 2; break;
+            case K_Card: cols = wv >= 620 * s ? 4 : 3; ih = 112 * s; gap = 12 * s; break;
+            case K_Info: cols = wv >= 620 * s ? 4 : 3; ih = 76 * s; break;
+            case K_Layout: cols = wv >= 640 * s ? 6 : 3; ih = 100 * s; break;
+            case K_Hero: ih = 128 * s; break;
+            case K_Progress: ih = 86 * s; break;
+            case K_Action: case K_Chip: case K_Back: cols = 0; ih = (kind == K_Action ? 46 : 42) * s; break;   // in a row, as wide as the text
+            default: break;
+            }
+            // the run of things of the same kind
+            int e = k;
+            while (e < (int)idx.size() && items[idx[e]].kind == kind && (kind != K_Title && kind != K_Text && kind != K_Hero && kind != K_Progress || e == k)) e++;
+            if (cols == 0)   // pills / buttons: wrapped like words
+            {
+                float x = x0;
+                for (int q = k; q < e; q++)
+                {
+                    const MenuItem& mm = items[idx[q]];
+                    const float fs = (kind == K_Action ? 16 : 15) * s;
+                    float pw = TextWidth(SemTecla(mm.label), fs, F_Bold) + 36 * s;
+                    if (kind == K_Chip) pw += TextWidth(mm.value, fs, F_Text) + 8 * s;
+                    if (kind == K_Back) pw = TextWidth("‹  " + mm.label, fs, F_Bold) + 36 * s;
+                    if (kind == K_Action && !mm.value.empty()) pw += TextWidth(mm.value, 13 * s, F_Bold) + 14 * s;
+                    pw = std::min(pw, wv);
+                    if (x > x0 && x + pw > x0 + wv) { x = x0; y += ih + gap; }
+                    L[idx[q]] = { x, y, pw, ih };
+                    x += pw + gap;
+                }
+                y += ih + gap;
+            }
+            else
+            {
+                // rows in two columns keep the order going across (left, right, next line)
+                const float cw = (wv - gap * (cols - 1)) / cols;
+                float lineH = 0;
+                for (int q = k; q < e; q++)
+                {
+                    const int c = (q - k) % cols;
+                    if (c == 0 && q > k) { y += lineH + gap; lineH = 0; }
+                    const float hh = kind == K_Row ? rowH(items[idx[q]]) : ih;
+                    L[idx[q]] = { x0 + c * (cw + gap), y, cw, hh };
+                    lineH = std::max(lineH, hh);
+                }
+                y += lineH + (kind == K_Title ? 6 * s : gap);
+            }
+            k = e;
+            first = false;
+        }
+        return y;
+    };
+    float contentH;
+    if (inicio)   // the actions as a column on the left, the rest on the right
     {
+        std::vector<int> acoes, resto;
+        for (int i = 0; i < n; i++) (items[i].kind == K_Action ? acoes : resto).push_back(i);
+        const float colW = std::min(360 * s, V.w * 0.36f);
         float y = 0;
-        for (int i = gMenu.scroll; i <= gMenu.sel && i < (int)items.size(); i++) y += rowHeight(items[i]) + u * 0.22f;
-        if (y <= innerBot - innerTop || gMenu.scroll >= gMenu.sel) break;
-        gMenu.scroll++;
+        for (int i : acoes) { L[i] = { 0, y, colW, 50 * s }; y += 60 * s; }
+        contentH = std::max(y, flow(resto, colW + 22 * s, V.w - colW - 22 * s, 0));
     }
-    gMenu.scroll = std::clamp(gMenu.scroll, 0, std::max(0, (int)items.size() - 1));
-    const size_t n = items.size();
+    else
+    {
+        std::vector<int> all(n);
+        for (int i = 0; i < n; i++) all[i] = i;
+        contentH = flow(all, 0, V.w, 0);
+    }
+    // scrolling: the selected thing (and the title just above it) in view
+    if (gMenu.sel < n && L[gMenu.sel].w > 0)
+    {
+        const Rect& r = L[gMenu.sel];
+        float top = r.y;
+        if (gMenu.sel > 0 && items[gMenu.sel - 1].kind == K_Title && L[gMenu.sel - 1].y < r.y) top = L[gMenu.sel - 1].y;
+        if (top - gMenu.scrollY < 0) gMenu.scrollY = top;
+        if (r.y + r.h - gMenu.scrollY > V.h) gMenu.scrollY = r.y + r.h - V.h;
+    }
+    gMenu.scrollY = std::clamp(gMenu.scrollY, 0.f, std::max(0.f, contentH - V.h));
     gMenu.itemRects.assign(n, Rect { 0, 0, 0, 0 });
     gMenu.valueRects.assign(n, Rect { 0, 0, 0, 0 });
     gMenu.leftRects.assign(n, Rect { 0, 0, 0, 0 });
     gMenu.rightRects.assign(n, Rect { 0, 0, 0, 0 });
-    float y = innerTop;
-    int lastShown = gMenu.scroll - 1;
-    for (int i = gMenu.scroll; i < (int)n; i++)
+    gMenu.navRects.assign(n, Rect { 0, 0, 0, 0 });
+    for (int i = 0; i < n; i++) if (L[i].w > 0) gMenu.navRects[i] = { V.x + L[i].x, V.y + L[i].y, L[i].w, L[i].h };
+
+    // ---- drawing each thing
+    const Color ring = pal.accent;
+    for (int i = 0; i < n; i++)
     {
+        if (L[i].w <= 0) continue;
+        const Rect r { V.x + L[i].x, V.y + L[i].y - gMenu.scrollY, L[i].w, L[i].h };
+        if (r.y < V.y - 1 || r.y + r.h > V.y + V.h + 1) continue;   // only what fits whole
         const MenuItem& it = items[i];
-        const float rh = rowHeight(it);
-        if (y + rh > innerBot) break;
-        lastShown = i;
-        Rect r { rowX, y, rowW, rh };
         gMenu.itemRects[i] = r;
         const bool sel = i == gMenu.sel, hv = hov(r);
-        if (it.header)
+        switch (it.kind)
         {
-            if (sel)
+        case K_Title:
+            Text(it.label, r.x, r.y + 2 * s, 15 * s, pal.h2, 0, F_Bold);
+            break;
+        case K_Text:
+        {
+            float yy = r.y;
+            for (const std::string& l : Wrap(it.label, 14 * s, r.w)) { Text(l, r.x, yy, 14 * s, pal.dim); yy += 18 * s; }
+            break;
+        }
+        case K_Action:
+        {
+            const bool main = it.estilo == 1, danger = it.estilo == 2;
+            const float fs = (inicio ? 18 : 16) * s;
+            Color bg = main ? pal.accent : danger ? WithAlpha(pal.chip, 0.0f) : pal.chip;
+            if (hv && !main) bg = danger ? WithAlpha(pal.danger, 0.10f) : Mix(pal.chip, pal.accent, 0.12f);
+            if (sel) RoundRect({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, 21 * s, ring);
+            if (main) { if (sel) RoundRect(r, 18 * s, pal.card); Slant({ r.x + 4 * s, r.y + 3 * s, r.w - 14 * s, r.h - 6 * s }, 6 * s, bg); }
+            else RoundRect(r, 18 * s, sel ? Mix(bg.a > 0 ? bg : pal.card, pal.card, 0.2f) : bg);
+            const Color tc = main ? pal.onHeader : danger ? pal.danger : pal.text;
+            Text(SemTecla(it.label), r.x + 20 * s, r.y + (r.h - fs) / 2 - 1 * s, fs, tc, 0, F_Bold);
+            if (!it.value.empty()) Text(it.value, r.x + r.w - 18 * s, r.y + (r.h - 13 * s) / 2, 13 * s, WithAlpha(tc, 0.75f), 2, F_Bold);
+            break;
+        }
+        case K_Chip: case K_Back:
+        {
+            if (sel) RoundRect({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, r.h, ring);
+            RoundRect(r, r.h / 2, sel ? pal.rowSel : hv ? Mix(pal.chip, pal.accent, 0.12f) : pal.chip);
+            const float fs = 15 * s, ty = r.y + (r.h - fs) / 2 - 1 * s;
+            if (it.kind == K_Back)
             {
-                if (!gMenu.selInit) { gMenu.selX = r.x; gMenu.selY = r.y; gMenu.selW = r.w; gMenu.selH = r.h; gMenu.selInit = true; }
-                const float k = 1 - std::exp(-dtA * 22.f);
-                gMenu.selX += (r.x - gMenu.selX) * k; gMenu.selY += (r.y - gMenu.selY) * k;
-                gMenu.selW += (r.w - gMenu.selW) * k; gMenu.selH += (r.h - gMenu.selH) * k;
+                Text("‹  " + it.label, r.x + 18 * s, ty, fs, pal.text, 0, F_Bold);
+                Text(it.value, r.x + r.w + 18 * s, r.y + (r.h - 24 * s) / 2 - 2 * s, Fit(it.value, 24 * s, V.x + V.w - r.x - r.w - 18 * s), pal.asideTitle, 0, F_Title);
             }
-            RoundRect(r, u * 0.3f, sel ? Mix(th.accent, th.panel, 0.55f) : Mix(th.accent, th.panel, hv ? 0.68f : 0.76f));
-            Tri(r.x + u * 1.0f, r.y + r.h / 2, u * 0.62f, it.collapsed ? 2 : 0, th.text);
-            Text(it.label, r.x + u * 1.9f, r.y + (r.h - u * 0.88f) / 2 - u * 0.08f, u * 0.88f, th.text);
-            y += rh + u * 0.22f;
-            continue;
+            else
+            {
+                Text(it.label, r.x + 18 * s, ty, fs, pal.text, 0, F_Bold);
+                Text(it.value, r.x + r.w - 18 * s, ty, fs, pal.dim, 2, F_Text);
+            }
+            break;
         }
-        const bool interactive = it.change || it.activate;
-        if (sel)
+        case K_Preset: case K_Card: case K_Layout: case K_Info:
         {
-            if (!gMenu.selInit) { gMenu.selX = r.x; gMenu.selY = r.y; gMenu.selW = r.w; gMenu.selH = r.h; gMenu.selInit = true; }
-            const float k = 1 - std::exp(-dtA * 22.f);   // glide toward the selected row
-            gMenu.selX += (r.x - gMenu.selX) * k; gMenu.selY += (r.y - gMenu.selY) * k;
-            gMenu.selW += (r.w - gMenu.selW) * k; gMenu.selH += (r.h - gMenu.selH) * k;
-            Box(r, u * 0.3f, Mix(rowC, th.accent, 0.10f), lineC, bw);   // (the gliding outline is drawn after all rows)
+            const bool chosen = it.estilo == 1;
+            const float rad = 20 * s;
+            if (sel) RoundRect({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, rad + 3 * s, ring);
+            Color bg = it.kind == K_Preset ? (chosen ? pal.presetSel : pal.chip) : pal.row;
+            if (sel) bg = it.kind == K_Preset && chosen ? pal.presetSel : pal.rowSel;
+            else if (hv && it.kind != K_Info) bg = Mix(bg, pal.accent, 0.08f);
+            if (chosen && it.kind != K_Info) Box(r, rad, bg, pal.presetLine, 3 * s);
+            else RoundRect(r, rad, bg);
+            if (it.kind == K_Preset)
+            {
+                Text(it.label, r.x + 12 * s, r.y + 12 * s, Fit(it.label, 15 * s, r.w - 24 * s), pal.text, 0, F_Bold);
+                Text(it.value, r.x + 12 * s, r.y + 36 * s, Fit(it.value, 12 * s, r.w - 24 * s), WithAlpha(pal.text, 0.8f), 0, F_Text);
+            }
+            else if (it.kind == K_Card)
+            {
+                static const unsigned cores[] = { 0x3b7f6a, 0x2d6a73, 0x4a8a77, 0x5a7a66, 0x3d6f80, 0x4f7f5e };
+                const bool vazio = it.value == T("vazio", "empty");
+                const Rect th { r.x + 10 * s, r.y + 10 * s, r.w - 20 * s, 50 * s };
+                RoundRect(th, 14 * s, vazio ? (pal.dark ? Hex(0x2a4560) : Hex(0xe9dcc3)) : Hex(cores[(it.slot - 1) % 6]));
+                const std::string num = it.slot == 11 ? "A" : std::to_string(it.slot);
+                Text(num, th.x + th.w / 2, th.y + 8 * s, 30 * s, vazio ? pal.dim : Hex(0xfff8ec), 1, F_Title);
+                Text(it.label, r.x + 12 * s, r.y + 68 * s, Fit(it.label, 15 * s, r.w - 24 * s), pal.text, 0, F_Bold);
+                Text(it.value, r.x + 12 * s, r.y + 88 * s, Fit(it.value, 12 * s, r.w - 24 * s), pal.dim, 0, F_Text);
+            }
+            else if (it.kind == K_Layout)
+            {
+                const Rect mr { r.x + 12 * s, r.y + 10 * s, r.w - 24 * s, 56 * s };
+                RoundRect(mr, 8 * s, pal.dark ? Hex(0x0e1f2b) : Hex(0xe9dcc3));
+                A2MiniLayout(it.slot, { mr.x + 4 * s, mr.y + 4 * s, mr.w - 8 * s, mr.h - 8 * s }, pal.accent, WithAlpha(pal.accent, 0.55f));
+                Text(it.label, r.x + r.w / 2, r.y + 74 * s, Fit(it.label, 12 * s, r.w - 16 * s), pal.text, 1, F_Bold);
+            }
+            else   // K_Info: a number of the save
+            {
+                Text(it.label, r.x + 14 * s, r.y + 12 * s, Fit(it.label, 12 * s, r.w - 28 * s), pal.dim, 0, F_Bold);
+                Text(it.value, r.x + 14 * s, r.y + 32 * s, Fit(it.value, 24 * s, r.w - 28 * s), pal.text, 0, F_Title);
+            }
+            break;
         }
-        else Box(r, u * 0.3f, hv ? Mix(rowC, th.accent, 0.06f) : rowC, lineC, bw);
-        // the value control on the right
-        const float vh = u * 1.5f, vw = std::min(rowW * 0.44f, u * 11.f);
-        const float barSpace = it.bar >= 0 ? u * 0.25f : 0;
-        Rect vb { r.x + r.w - vw - u * 0.45f, r.y + (r.h - barSpace - vh) / 2, vw, vh };
-        const float ts = u * 0.82f;
-        if (!it.value.empty() && it.change && it.bar >= 0)
+        case K_Hero:
         {
-            gMenu.valueRects[i] = vb;
-            Rect lb { vb.x, vb.y, vh * 1.1f, vh }, rb { vb.x + vb.w - vh * 1.1f, vb.y, vh * 1.1f, vh };
-            gMenu.leftRects[i] = lb;
-            gMenu.rightRects[i] = rb;
-            RoundRect(lb, u * 0.25f, hov(lb) ? Mix(btnC, th.accent, 0.3f) : btnC);
-            RoundRect(rb, u * 0.25f, hov(rb) ? Mix(btnC, th.accent, 0.3f) : btnC);
-            Tri(lb.x + lb.w / 2, lb.y + lb.h / 2, u * 0.55f, 1, th.text);
-            Tri(rb.x + rb.w / 2, rb.y + rb.h / 2, u * 0.55f, 2, th.text);
-            Text(it.value, vb.x + vb.w / 2, vb.y + (vh - ts) / 2 - u * 0.06f, Fit(it.value, ts, vb.w - vh * 2.6f), sel ? th.accent : th.text, 1);
-            // the bar under the row: how far along the setting is
-            const float bx = r.x + u * 0.6f, bxe = vb.x + vb.w, by = r.y + r.h - u * 0.42f;
-            FillRect({ bx, by, bxe - bx, std::max(1.f, u * 0.08f) }, WithAlpha(th.text, 0.18f));
-            const float f = std::clamp(it.bar, 0.f, 1.f);
-            FillRect({ bx, by, (bxe - bx) * f, std::max(1.f, u * 0.08f) }, th.accent);
-            RoundRect({ bx + (bxe - bx) * f - u * 0.17f, by - u * 0.13f, u * 0.34f, u * 0.34f }, u * 0.17f, th.accent);
+            RoundRect(r, 24 * s, pal.accent);
+            A2Emblema(r.x + 20 * s, r.y + 22 * s, 64 * s, pal.dark, pal.accent);
+            Text(it.label, r.x + 104 * s, r.y + 22 * s, Fit(it.label, 40 * s, r.w - 124 * s), pal.onHeader, 0, F_Title);
+            Text(it.value, r.x + 106 * s, r.y + 78 * s, Fit(it.value, 15 * s, r.w - 124 * s), WithAlpha(pal.onHeader, 0.85f), 0, F_Bold);
+            break;
         }
-        else if (!it.value.empty() && it.change)
+        case K_Progress:
         {
-            gMenu.valueRects[i] = vb;
-            RoundRect(vb, u * 0.25f, hov(vb) ? Mix(btnC, th.accent, 0.22f) : btnC);
-            Text(it.value, vb.x + u * 0.5f, vb.y + (vh - ts) / 2 - u * 0.06f, Fit(it.value, ts, vb.w - u * 1.9f), sel ? th.accent : th.text);
-            Tri(vb.x + vb.w - u * 0.75f, vb.y + vh / 2, u * 0.55f, 0, th.text);
+            if (sel) RoundRect({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, 23 * s, ring);
+            RoundRect(r, 20 * s, sel ? pal.rowSel : pal.row);
+            Text(it.label, r.x + 18 * s, r.y + 14 * s, 15 * s, pal.text, 0, F_Bold);
+            Text(it.value, r.x + r.w - 18 * s, r.y + 8 * s, 28 * s, pal.accent, 2, F_Title);
+            const Rect bar { r.x + 18 * s, r.y + r.h - 28 * s, r.w - 36 * s, 12 * s };
+            RoundRect(bar, 6 * s, pal.chip);
+            if (it.bar > 0) RoundRect({ bar.x, bar.y, std::max(bar.h, bar.w * std::clamp(it.bar, 0.f, 1.f)), bar.h }, 6 * s, pal.accent);
+            break;
         }
-        else if (!it.value.empty())
-            Text(it.value, r.x + r.w - u * 0.6f, r.y + (r.h - ts) / 2 - u * 0.06f, Fit(it.value, ts, vw), th.dim, 2);
-        else if (it.activate)
-            Tri(r.x + r.w - u * 0.9f, r.y + r.h / 2, u * 0.55f, 2, sel ? th.accent : th.dim);
-        // name (and the note under it)
-        const float labelW = (it.value.empty() ? r.w - u * 2.2f : vb.x - r.x - u * 1.0f);
-        if (it.sub.empty())
-            Text(it.label, r.x + u * 0.6f, r.y + (r.h - barSpace - ts) / 2 - u * 0.08f, Fit(it.label, ts, labelW), interactive ? th.text : th.dim);
-        else
+        default:   // K_Row: a setting
         {
-            Text(it.label, r.x + u * 0.6f, r.y + u * 0.32f, Fit(it.label, ts, labelW), interactive ? th.text : th.dim);
-            Text(it.sub, r.x + u * 0.6f, r.y + u * 0.32f + ts * 1.22f, Fit(it.sub, u * 0.62f, labelW), th.accent);
+            const bool interactive = it.change || it.activate;
+            if (sel) Box({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, 21 * s, pal.rowSel, ring, 3 * s);
+            else RoundRect(r, 18 * s, hv && interactive ? Mix(pal.row, pal.accent, 0.07f) : pal.row);
+            const float fs = 16 * s;
+            float valueX = r.x + r.w - 18 * s;   // where the value ends (right aligned)
+            float labelMax = r.w - 36 * s;
+            const float cy = r.y + (it.sub.empty() ? r.h / 2 : 24 * s);
+            if (IsToggle(it))
+            {
+                const bool on = it.optIdx == 1;
+                const Rect tr { valueX - 46 * s, cy - 13 * s, 46 * s, 26 * s };
+                RoundRect(tr, 13 * s, on ? pal.accent : (pal.dark ? Hex(0x0e1f2b) : Hex(0xd9ccb4)));
+                Disc(on ? tr.x + tr.w - 13 * s : tr.x + 13 * s, tr.y + 13 * s, 10 * s, pal.card);
+                gMenu.valueRects[i] = { tr.x - 6 * s, r.y, tr.w + 12 * s, r.h };
+                labelMax = tr.x - r.x - 30 * s;
+            }
+            else if (!it.value.empty())
+            {
+                const bool canChange = it.change != nullptr;
+                std::string val = it.value;
+                const float vmax = std::min(r.w * 0.5f, 260 * s);
+                float vs = Fit(canChange ? "‹ " + val + " ›" : val, fs, vmax);
+                const Color vc = canChange ? pal.value : it.activate ? pal.accent : pal.dim;
+                if (canChange)
+                {
+                    const float wl = TextWidth("‹ ", vs, F_Bold), wv = TextWidth(val, vs, F_Bold), wr = TextWidth(" ›", vs, F_Bold);
+                    const float x0 = valueX - wl - wv - wr;
+                    Text("‹", x0, cy - vs * 0.55f, vs, vc, 0, F_Bold);
+                    Text(val, x0 + wl, cy - vs * 0.55f, vs, vc, 0, F_Bold);
+                    Text("›", x0 + wl + wv + wr - TextWidth("›", vs, F_Bold), cy - vs * 0.55f, vs, vc, 0, F_Bold);
+                    gMenu.leftRects[i] = { x0 - 8 * s, r.y, wl + 10 * s, r.h };
+                    gMenu.rightRects[i] = { x0 + wl + wv, r.y, wr + 18 * s, r.h };
+                    if (!it.opts.empty()) gMenu.valueRects[i] = { x0 + wl, r.y, wv, r.h };
+                    labelMax = x0 - r.x - 30 * s;
+                }
+                else
+                {
+                    Text(val, valueX, cy - vs * 0.55f, vs, vc, 2, F_Bold);
+                    labelMax = valueX - TextWidth(val, vs, F_Bold) - r.x - 30 * s;
+                }
+            }
+            else if (it.activate)
+                Text("›", valueX, cy - fs * 0.6f, fs * 1.1f, sel ? pal.accent : pal.dim, 2, F_Bold);
+            const std::string lbl = it.label;
+            Text(lbl, r.x + 18 * s, cy - fs * 0.58f, Fit(lbl, fs, std::max(40 * s, labelMax)), interactive ? pal.text : pal.dim, 0, F_Text);
+            if (!it.sub.empty()) Text(it.sub, r.x + 18 * s, r.y + 40 * s, Fit(it.sub, 12 * s, std::max(40 * s, labelMax)), pal.h2, 0, F_Bold);
+            if (it.bar >= 0)
+            {
+                const Rect bar { r.x + 18 * s, r.y + r.h - 7 * s, r.w - 36 * s, 3 * s };
+                RoundRect(bar, 1.5f * s, WithAlpha(pal.text, 0.10f));
+                RoundRect({ bar.x, bar.y, bar.w * std::clamp(it.bar, 0.f, 1.f), bar.h }, 1.5f * s, WithAlpha(pal.accent, 0.8f));
+            }
+            break;
         }
-        y += rh + u * 0.22f;
+        }
     }
-    // the selection outline, gliding to the selected row - drawn last: only lines, nothing is covered
-    if (gMenu.selInit && gMenu.sel < (int)n && gMenu.itemRects[gMenu.sel].w > 0)
-    {
-        const float t = bw * 1.8f, x0 = gMenu.selX, y0 = gMenu.selY, ww = gMenu.selW, hh = gMenu.selH;
-        FillRect({ x0, y0, ww, t }, th.accent);
-        FillRect({ x0, y0 + hh - t, ww, t }, th.accent);
-        FillRect({ x0, y0, t, hh }, th.accent);
-        FillRect({ x0 + ww - t, y0, t, hh }, th.accent);
-    }
-    // scroll bar
-    if (n > 0)
-    {
-        Rect track { L.x + L.w - sbW - u * 0.3f, innerTop, sbW, innerBot - innerTop };
-        RoundRect(track, sbW / 2, WithAlpha(th.text, 0.08f));
-        const float shown = (float)std::max(1, lastShown - gMenu.scroll + 1);
-        const float th0 = std::clamp(shown / n, 0.08f, 1.f) * track.h;
-        const float maxScroll = std::max(1.f, (float)n - shown);
-        const float ty0 = track.y + (track.h - th0) * std::clamp(gMenu.scroll / maxScroll, 0.f, 1.f);
-        RoundRect({ track.x, ty0, track.w, th0 }, sbW / 2, WithAlpha(th.accent, 0.75f));
-        if (lastShown < (int)n - 1) Tri(L.x + L.w / 2, L.y + L.h + u * 0.45f, u * 0.5f, 0, th.accent);
-    }
+    // more below / above: a small arrow at the edge of the view
+    if (gMenu.scrollY > 1) Tri(V.x + V.w / 2, V.y - 8 * s, 10 * s, 3, pal.dim);
+    if (contentH - gMenu.scrollY > V.h + 1) Tri(V.x + V.w / 2, V.y + V.h + 10 * s, 10 * s, 0, pal.dim);
 
-    // description of the selected row
-    if (gMenu.sel < (int)n)
+    // ---- the description (right): what the selected thing is
+    RoundRect(A, 24 * s, pal.aside);
+    if (gMenu.sel < n)
     {
         const MenuItem& it = items[gMenu.sel];
-        float yy = D.y + u * 0.3f;
-        const float hs = u * 0.95f;
-        for (const std::string& l : Wrap(it.label, hs, D.w)) { Text(l, D.x, yy, hs, th.accent); yy += hs * 1.3f; }
-        yy += u * 0.5f;
+        const float px = A.x + 20 * s, pw = A.w - 40 * s;
+        float yy = A.y + 20 * s;
+        Text(T("SOBRE ESTA OPÇÃO", "ABOUT THIS OPTION"), px, yy, 12 * s, pal.h2, 0, F_Bold);
+        yy += 24 * s;
+        std::string titulo = it.kind == K_Back ? it.value : SemTecla(it.label);
+        if (it.kind == K_Card || it.kind == K_Info || it.kind == K_Progress) titulo = it.label;
+        for (char& ch : titulo) ch = (char)toupper((unsigned char)ch);
+        // (accented capitals: the Latin-1 lower case letters up)
+        std::string up;
+        for (u32 cp : DecodeUtf8(titulo))
+        {
+            if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) cp -= 0x20;
+            char b[4];
+            const int k = cp < 0x80 ? (b[0] = (char)cp, 1) : cp < 0x800 ? (b[0] = (char)(0xC0 | cp >> 6), b[1] = (char)(0x80 | (cp & 0x3F)), 2)
+                                                                 : (b[0] = (char)(0xE0 | cp >> 12), b[1] = (char)(0x80 | (cp >> 6 & 0x3F)), b[2] = (char)(0x80 | (cp & 0x3F)), 3);
+            up.append(b, k);
+        }
+        for (const std::string& l : Wrap(up, 26 * s, pw)) { Text(l, px, yy, Fit(l, 26 * s, pw), pal.asideTitle, 0, F_Title); yy += 32 * s; }
+        yy += 6 * s;
         std::string body = it.hint;
-        if (it.header) body = it.collapsed ? T("Seção recolhida. Enter (ou clique) mostra as opções dela.", "Folded section. Enter (or a click) shows its settings.")
-                                           : T("Enter (ou clique) recolhe esta seção.", "Enter (or a click) folds this section.");
-        else if (body.empty()) body = it.change ? T("Use ← → (ou clique) para mudar.", "Use ← → (or click) to change.")
-                                                : it.activate ? T("Enter (ou clique) para usar.", "Enter (or click) to use.") : "";
-        const float bs = u * 0.76f;
-        for (const std::string& l : Wrap(body, bs, D.w)) { if (yy > D.y + D.h - u * 4) break; Text(l, D.x, yy, bs, th.text); yy += bs * 1.38f; }
-        if (!it.sub.empty() || !it.def.empty())
+        if (body.empty())
+            body = "";   // (no generic button hints: the user's rule for the new menu)
+        if (it.kind == K_Chip) body = T("Nesta parte: ", "In here: ") + it.hint;
+        for (const std::string& l : Wrap(body, 14 * s, pw))
         {
-            yy += u * 0.5f;
-            FillRect({ D.x, yy, D.w, bw }, lineC);
-            yy += u * 0.7f;
-            if (!it.sub.empty()) { Text(it.sub, D.x, yy, Fit(it.sub, bs, D.w), th.accent); yy += bs * 1.6f; }
-            if (!it.def.empty()) Text(T("Padrão: ", "Default: ") + it.def, D.x, yy, bs, th.dim);
+            if (yy > A.y + A.h - 60 * s) break;
+            Text(l, px, yy, 14 * s, pal.asideText, 0, F_Text);
+            yy += 20 * s;
         }
-    }
-    // keys, at the bottom of the description
-    {
-        const std::string keys = T("Q / E abas  ·  ↑ ↓ escolhem  ·  ← → mudam  ·  Enter confirma  ·  Esc volta ao jogo",
-                                   "Q / E tabs  ·  ↑ ↓ choose  ·  ← → change  ·  Enter confirms  ·  Esc back to the game");
-        const float ks = u * 0.58f;
-        if (TextWidth(keys, ks) <= D.w) Text(keys, D.x, D.y + D.h - u * 0.75f, ks, th.dim);
-        else   // (narrow window: two lines at a readable size instead of one tiny line)
-        {
-            const auto lines = Wrap(keys, ks, D.w);
-            float ky = D.y + D.h - u * 0.75f - (lines.size() - 1) * ks * 1.3f;
-            for (const std::string& l : lines) { Text(l, D.x, ky, Fit(l, ks, D.w), th.dim); ky += ks * 1.3f; }
-        }
+        if (!it.def.empty() && it.kind == K_Row) { yy += 6 * s; Text(T("Padrão: ", "Default: ") + it.def, px, yy, Fit(T("Padrão: ", "Default: ") + it.def, 13 * s, pw), pal.dim, 0, F_Bold); yy += 20 * s; }
+        if (!it.sub.empty()) { yy += 4 * s; Text(it.sub, px, yy, Fit(it.sub, 13 * s, pw), pal.h2, 0, F_Bold); }
+        if (it.kind == K_Action && !it.value.empty())
+            Text(T("Atalho: ", "Shortcut: ") + it.value, px, A.y + A.h - 34 * s, 13 * s, pal.dim, 0, F_Bold);
     }
 
     gUi.ox = baseOx;
     gUi.alpha = baseAlpha;
-    // bottom: speed on the left, Continue / Quit on the right
-    if (!gFpsText.empty()) Text(gFpsText, P.x + u * 0.8f, P.y + P.h - footH / 2 - u * 0.36f, Fit(gFpsText, u * 0.66f, P.w * 0.45f), th.dim);
-    const float bH = u * 1.85f, bW = u * 6.6f, by2 = P.y + P.h - footH / 2 - bH / 2;
-    const char* labels[2] = { nullptr, nullptr };
-    const std::string cont = T("Continuar", "Continue"), quit = T("Sair do jogo", "Quit game");
-    Rect quitR { P.x + P.w - u * 0.6f - bW, by2, bW, bH }, contR { quitR.x - u * 0.6f - bW, by2, bW, bH };
-    gMenu.btnRects[0] = contR;
-    gMenu.btnRects[1] = quitR;
-    (void)labels;
-    for (int b = 0; b < 2; b++)
+    // under the card: the game's speed while it runs behind, or that it is paused
     {
-        const Rect& r = gMenu.btnRects[b];
-        Box(r, u * 0.3f, hov(r) ? Mix(btnC, th.accent, 0.28f) : btnC, hov(r) ? th.accent : lineC, bw);
-        const std::string& lbl = b == 0 ? cont : quit;
-        Text(lbl, r.x + r.w / 2, r.y + (r.h - u * 0.85f) / 2 - u * 0.08f, Fit(lbl, u * 0.85f, r.w - u), th.text, 1);
+        const bool pausado = gCfg.pauseInMenu;
+        const std::string pe = pausado ? T("jogo pausado ao fundo", "game paused behind") : gFpsText;
+        if (!pe.empty()) Text(pe, C.x + C.w - 24 * s, C.y + C.h + (myBot - 13 * s) / 2, 13 * s, Hex(0xd7ece8), 2, F_Bold);
     }
+    gMenu.btnRects[0] = gMenu.btnRects[1] = Rect { 0, 0, 0, 0 };
 
     {   // (testing aid) PORTE_MENUPOP=1: the selected row's dropdown opens once
         static bool popTest = getenv("PORTE_MENUPOP") != nullptr;
-        if (popTest && gMenu.sel < (int)n && !items[gMenu.sel].opts.empty() && gMenu.valueRects[gMenu.sel].w > 0)
+        if (popTest && gMenu.sel < n && !items[gMenu.sel].opts.empty() && gMenu.itemRects[gMenu.sel].w > 0)
         {
             popTest = false;
             OpenPopup(gMenu.sel, items[gMenu.sel]);
         }
     }
-    // the open dropdown: the choices under the value box (above it when there is no room), on top of everything
+    // the open dropdown: the choices under the row (above it when there is no room), on top of everything
     gMenu.popRects.clear();
     gMenu.popBox = Rect { 0, 0, 0, 0 };
-    if (gMenu.popup >= 0 && gMenu.popup < (int)n && !items[gMenu.popup].opts.empty() && gMenu.valueRects[gMenu.popup].w > 0)
+    if (gMenu.popup >= 0 && gMenu.popup < n && !items[gMenu.popup].opts.empty() && gMenu.itemRects[gMenu.popup].w > 0)
     {
         const MenuItem& it = items[gMenu.popup];
-        const Rect& vb = gMenu.valueRects[gMenu.popup];
+        const Rect& row = gMenu.itemRects[gMenu.popup];
         const int count = (int)it.opts.size();
-        const float oh = u * 1.4f;
-        const int maxVis = std::max(3, std::min(count, (int)((h - u * 2) / oh) - 1));
-        const int vis = std::min(count, std::min(maxVis, 9));
+        const float oh = 40 * s;
+        const int vis = std::min(count, std::max(3, std::min(9, (int)((h - 40 * s) / oh) - 1)));
         gMenu.popSel = std::clamp(gMenu.popSel, 0, count - 1);
         if (gMenu.popSel < gMenu.popScroll) gMenu.popScroll = gMenu.popSel;
         if (gMenu.popSel >= gMenu.popScroll + vis) gMenu.popScroll = gMenu.popSel - vis + 1;
         gMenu.popScroll = std::clamp(gMenu.popScroll, 0, std::max(0, count - vis));
-        const float bh = vis * oh + u * 0.4f;
-        float by = vb.y + vb.h + u * 0.15f;
-        const bool up = by + bh > h - u * 0.5f;
-        if (up) by = vb.y - u * 0.15f - bh;
+        const float bw = std::min(row.w, std::max(280 * s, row.w * 0.55f));
+        const float bh = vis * oh + 16 * s;
+        float by = row.y + row.h + 6 * s;
+        const bool up = by + bh > h - 12 * s;
+        if (up) by = row.y - 6 * s - bh;
         const float ePop = EaseOut((float)((nowT - gMenu.popT) / (0.14 * slow)));
-        Rect box { vb.x, by, vb.w, bh };
+        const Rect box { row.x + row.w - bw, by, bw, bh };
         gMenu.popBox = box;
         const float saveA = gUi.alpha, saveOy = gUi.oy;
         gUi.alpha = saveA * ePop;
-        gUi.oy = saveOy + (1 - ePop) * u * 0.6f * (up ? 1 : -1);
-        RoundRect({ box.x + u * 0.12f, box.y + u * 0.18f, box.w, box.h }, u * 0.3f, WithAlpha({ 0, 0, 0, 1 }, 0.35f));   // shadow
-        Box(box, u * 0.3f, Mix(th.panel, th.card, 0.5f), th.accent, bw * 1.4f);
+        gUi.oy = saveOy + (1 - ePop) * 14 * s * (up ? 1 : -1);
+        RoundRect({ box.x + 4 * s, box.y + 6 * s, box.w, box.h }, 20 * s, WithAlpha({ 0, 0, 0, 1 }, 0.25f));   // shadow
+        Box(box, 20 * s, pal.card, pal.accent, 3 * s);
         gMenu.popRects.assign(count, Rect { 0, 0, 0, 0 });
         for (int k = gMenu.popScroll; k < gMenu.popScroll + vis; k++)
         {
-            Rect orr { box.x + u * 0.2f, box.y + u * 0.2f + (k - gMenu.popScroll) * oh, box.w - u * 0.4f, oh - u * 0.08f };
+            const Rect orr { box.x + 8 * s, box.y + 8 * s + (k - gMenu.popScroll) * oh, box.w - 16 * s, oh - 4 * s };
             gMenu.popRects[k] = orr;
             const bool cur = k == it.optIdx, hl = k == gMenu.popSel || hov(orr);
-            if (hl) RoundRect(orr, u * 0.22f, WithAlpha(th.accent, 0.28f));
-            const float fs = u * 0.78f;
-            Text(it.opts[k], orr.x + u * 0.5f, orr.y + (orr.h - fs) / 2 - u * 0.06f, Fit(it.opts[k], fs, orr.w - u * 1.6f), cur ? th.accent : th.text);
-            if (cur) RoundRect({ orr.x + orr.w - u * 0.7f, orr.y + orr.h / 2 - u * 0.15f, u * 0.3f, u * 0.3f }, u * 0.15f, th.accent);   // the chosen one
+            if (hl) RoundRect(orr, 14 * s, pal.chip);
+            const float fs = 15 * s;
+            Text(it.opts[k], orr.x + 14 * s, orr.y + (orr.h - fs) / 2 - 1 * s, Fit(it.opts[k], fs, orr.w - 50 * s), cur ? pal.value : pal.text, 0, cur ? F_Bold : F_Text);
+            if (cur) Disc(orr.x + orr.w - 18 * s, orr.y + orr.h / 2, 5 * s, pal.accent);
         }
-        if (gMenu.popScroll > 0) Tri(box.x + box.w / 2, box.y + u * 0.12f, u * 0.4f, 3, th.dim);
-        if (gMenu.popScroll + vis < count) Tri(box.x + box.w / 2, box.y + box.h - u * 0.1f, u * 0.4f, 0, th.dim);
+        if (gMenu.popScroll > 0) Tri(box.x + box.w / 2, box.y + 5 * s, 9 * s, 3, pal.dim);
+        if (gMenu.popScroll + vis < count) Tri(box.x + box.w / 2, box.y + box.h - 5 * s, 9 * s, 0, pal.dim);
         gUi.alpha = saveA;
         gUi.oy = saveOy;
     }
+    (void)dtA;
     gUi.ox = gUi.oy = 0;
     gUi.alpha = 1;
 }
@@ -3656,6 +4225,42 @@ static void DrawOverlay(int w, int h)
 // ---------------------------------------------------------------------------
 // input
 // ---------------------------------------------------------------------------
+// (0.5) the arrows move to the nearest selectable thing in that direction (grids of cards, two columns of rows);
+// up / down with nothing there: the previous / next one in the list
+static int NavMove(const std::vector<MenuItem>& items, int dx, int dy)
+{
+    const int n = (int)items.size(), cur = gMenu.sel;
+    if (cur < 0 || cur >= n || (int)gMenu.navRects.size() != n || gMenu.navRects[cur].w <= 0)
+        return dy ? NextSelectable(items, cur, dy) : cur;
+    const Rect& a = gMenu.navRects[cur];
+    const float ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+    int best = -1;
+    float bestScore = 1e30f;
+    for (int i = 0; i < n; i++)
+    {
+        if (i == cur || (items[i].header && !items[i].activate) || gMenu.navRects[i].w <= 0) continue;
+        const Rect& b = gMenu.navRects[i];
+        const float bx = b.x + b.w / 2, by = b.y + b.h / 2;
+        float score;
+        if (dy)
+        {
+            const float d = (by - ay) * dy;
+            if (d < std::min(a.h, b.h) * 0.5f) continue;   // not below / above
+            const float ov = std::min(a.x + a.w, b.x + b.w) - std::max(a.x, b.x);   // shared width: same column
+            score = d + (ov > 0 ? 0.f : std::fabs(bx - ax) * 2.f);
+        }
+        else
+        {
+            const float d = (bx - ax) * dx;
+            if (d < 1 || std::fabs(by - ay) > std::max(a.h, b.h) * 0.6f) continue;   // only on the same line
+            score = d;
+        }
+        if (score < bestScore) { bestScore = score; best = i; }
+    }
+    if (best >= 0) return best;
+    return dy ? NextSelectable(items, cur, dy) : cur;
+}
+
 static void MenuKey(SDL_Scancode sc)
 {
     auto items = VisibleItems(gMenu.page);
@@ -3696,18 +4301,30 @@ static void MenuKey(SDL_Scancode sc)
         return;
     }
     gMenu.popup = -1;
+    const bool temSel = gMenu.sel < (int)items.size();
     switch (sc)
     {
-    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_F1: gMenu.open = false; break;
-    case SDL_SCANCODE_UP: gMenu.sel = NextSelectable(items, gMenu.sel, -1); break;
-    case SDL_SCANCODE_DOWN: gMenu.sel = NextSelectable(items, gMenu.sel, 1); break;
-    case SDL_SCANCODE_LEFT: if (gMenu.sel < (int)items.size()) MenuChange(items[gMenu.sel], -1); break;
-    case SDL_SCANCODE_RIGHT: if (gMenu.sel < (int)items.size()) MenuChange(items[gMenu.sel], 1); break;
+    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_F1: case SDL_SCANCODE_BACKSPACE:
+        if (gMenu.sub >= 0 && sc != SDL_SCANCODE_F1) SubVolta();   // (0.5) out of a group first
+        else if (sc != SDL_SCANCODE_BACKSPACE) gMenu.open = false;
+        break;
+    case SDL_SCANCODE_UP: gMenu.sel = NavMove(items, 0, -1); break;
+    case SDL_SCANCODE_DOWN: gMenu.sel = NavMove(items, 0, 1); break;
+    case SDL_SCANCODE_LEFT:
+        if (temSel && items[gMenu.sel].change) MenuChange(items[gMenu.sel], -1);
+        else gMenu.sel = NavMove(items, -1, 0);
+        break;
+    case SDL_SCANCODE_RIGHT:
+        if (temSel && items[gMenu.sel].change) MenuChange(items[gMenu.sel], 1);
+        else gMenu.sel = NavMove(items, 1, 0);
+        break;
     case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE:
-        if (gMenu.sel < (int)items.size())
+        if (temSel)
         {
-            if (!items[gMenu.sel].opts.empty() && items[gMenu.sel].change) OpenPopup(gMenu.sel, items[gMenu.sel]);
-            else MenuActivate(items[gMenu.sel]);
+            MenuItem& m = items[gMenu.sel];
+            if (IsToggle(m)) MenuChange(m, 1);   // (0.5) a switch flips at once
+            else if (!m.opts.empty() && m.change) OpenPopup(gMenu.sel, m);
+            else MenuActivate(m);
         }
         break;
     case SDL_SCANCODE_Q: case SDL_SCANCODE_PAGEUP: SetPage((gMenu.page - 1 + P_Count) % P_Count); break;
@@ -3753,10 +4370,11 @@ static void MenuClick(float x, float y, int wheel)
         if (gMenu.itemRects[i].Contains(x, y))
         {
             gMenu.sel = i;
-            if (items[i].header) { MenuActivate(items[i]); return; }   // fold / unfold
+            if (items[i].header) return;
             if (gMenu.leftRects[i].Contains(x, y)) { MenuChange(items[i], -1); return; }
             if (gMenu.rightRects[i].Contains(x, y)) { MenuChange(items[i], 1); return; }
-            if (items[i].change && gMenu.valueRects[i].Contains(x, y))
+            if (IsToggle(items[i])) { MenuChange(items[i], 1); return; }   // (0.5) a switch: anywhere on its row
+            if (items[i].change && (gMenu.valueRects[i].Contains(x, y) || !items[i].activate))
             {
                 if (!items[i].opts.empty()) OpenPopup(i, items[i]);   // a list: the dropdown with its choices
                 else MenuChange(items[i], 1);
@@ -3773,13 +4391,18 @@ static void OpenMenu()
     return;   // no menu for now
 #endif
     gMenu.open = true;
+    gMenu.sub = -1;
+    gMenu.scrollY = 0;
+    if (const char* p = getenv("PORTE_MENUPAGE")) { gMenu.page = std::clamp(atoi(p), 0, P_Count - 1); gMenu.sel = 0; }   // testing aid
+    if (const char* p = getenv("PORTE_MENUSUB")) gMenu.sub = atoi(p);                                                  // testing aid
+    if (const char* p = getenv("PORTE_MENUSEL")) gMenu.sel = atoi(p);                                                  // testing aid
     gMenu.waitKey = -1;
     gMenu.waitHot = -1;
     gMenu.waitPad = -1;
     gMenu.popup = -1;
     gMenu.openT = NowSec();
     gMenu.selInit = false;
-    InputCommon::GetKeyboard()->ReleaseAllKeys();
+    SoltaTudo();
 }
 
 // game controller -> the keys bound to the 3DS buttons (so remapping covers both)
@@ -3882,12 +4505,11 @@ static void PhotoPad(float dt, float speed, float turn, float mv[3])
     if (b && !bWas) StopPhoto();
     yWas = y; bWas = b;
 }
-static bool gPadHeld[B_Count] = {};
 static void PadSet(int b, bool down)
 {
+    if (gMenu.open && down) return;   // (0.5, Astra F3) not marked as held: the stick still held presses once the menu closes
     if (gPadHeld[b] == down) return;
     gPadHeld[b] = down;
-    if (gMenu.open && down) return;
     if (down) InputCommon::GetKeyboard()->PressKey(gCfg.keys[b]);
     else InputCommon::GetKeyboard()->ReleaseKey(gCfg.keys[b]);
 }
@@ -3929,6 +4551,13 @@ static void PollPadSticks()
     for (int b = 0; b < kPadBtns; b++)
         if (gCfg.pad[b] == kPadLT || gCfg.pad[b] == kPadRT) PadSet(b, gCfg.pad[b] == kPadLT ? ltNow : rtNow);
 }
+static void SoltaTudo()
+{
+    InputCommon::GetKeyboard()->ReleaseAllKeys();
+    gWindow.TouchReleased();
+    if (Window2Shown()) gWindow2.TouchReleased();
+    std::fill(std::begin(gPadHeld), std::end(gPadHeld), false);
+}
 // controller button pressed / released in the game: every 3DS button on it
 static void PadButton(int code, bool down)
 {
@@ -3944,7 +4573,8 @@ static void PadMenuButton(int b)
     case SDL_CONTROLLER_BUTTON_DPAD_LEFT: MenuKey(SDL_SCANCODE_LEFT); break;
     case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: MenuKey(SDL_SCANCODE_RIGHT); break;
     case SDL_CONTROLLER_BUTTON_B: MenuKey(SDL_SCANCODE_RETURN); break;   // 3DS A position confirms
-    case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_GUIDE: case SDL_CONTROLLER_BUTTON_RIGHTSTICK: gMenu.open = false; break;
+    case SDL_CONTROLLER_BUTTON_A: MenuKey(SDL_SCANCODE_ESCAPE); break;   // (0.5) back: out of a group first, then the game
+    case SDL_CONTROLLER_BUTTON_GUIDE: case SDL_CONTROLLER_BUTTON_RIGHTSTICK: gMenu.open = false; break;
     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: MenuKey(SDL_SCANCODE_Q); break;
     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: MenuKey(SDL_SCANCODE_E); break;
     default: break;
@@ -4459,6 +5089,11 @@ int main(int argc, char** argv)
     if ((gCfg.logAdv && !hidden) || getenv("PORTE_LOG"))
         if (PorteLog::Start(Widen(gDataDir))) PorteLog::Header(kVersion, kGameName, Widen(ConfigPath()));
     if (gCfg.lang < 0) gCfg.lang = 1;   // (23/11) English by default, whatever the Windows language (Português in the menu)
+    // (0.5) RecompLauncher tells how the game was started: from its big screen mode (full screen, for the controller)
+    // and which controller is plugged in (its button icons from the first frame, before SDL finds it)
+    if (const char* m = getenv("RECOMPLAUNCHER_MODE"); m && strcmp(m, "bigpicture") == 0) gCfg.fullscreen = true;
+    if (const char* pd = getenv("RECOMPLAUNCHER_PAD"))
+        gPadType = strcmp(pd, "playstation") == 0 ? SDL_CONTROLLER_TYPE_PS4 : strcmp(pd, "xbox") == 0 ? SDL_CONTROLLER_TYPE_XBOXONE : gPadType.load();
     // (20/11) one copy of the game at a time: two would share the same save folder (a save could be overwritten by
     // the other). Background tests run several at once and are allowed
     if (!hidden || getenv("PORTE_TESTE_TRAVA"))
@@ -4775,7 +5410,7 @@ int main(int argc, char** argv)
                 }
                 else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
                 {
-                    InputCommon::GetKeyboard()->ReleaseAllKeys();
+                    SoltaTudo();
                     if (gTurbo && !gCfg.turboToggle) { gTurbo = false; ApplyTurbo(); }
                 }
                 break;
@@ -4795,7 +5430,10 @@ int main(int argc, char** argv)
             {
                 float x = 0, y = 0;
                 int mx, my;
-                SDL_GetMouseState(&mx, &my);
+                SDL_GetMouseState(&mx, &my);   // (the wheel: where the mouse is now)
+                // (0.5, Astra F2) a click / movement: its own position, not the mouse's when the queue gets to it
+                if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) { mx = e.button.x; my = e.button.y; }
+                else if (e.type == SDL_MOUSEMOTION) { mx = e.motion.x; my = e.motion.y; }
                 const Uint32 wid = e.type == SDL_MOUSEMOTION ? e.motion.windowID : e.type == SDL_MOUSEWHEEL ? e.wheel.windowID : e.button.windowID;
                 if (Window2Shown() && wid == SDL_GetWindowID(gWindow2.win))
                 {
@@ -4880,21 +5518,7 @@ int main(int argc, char** argv)
                 fprintf(stderr, "cena: %s (batalhas contadas: %lld)\n", battle ? "batalha" : "fora de batalha", gBattles);
                 ApplyTurbo();   // (automatic / only-in-battle fast-forward)
                 // Tela > Tela dinâmica: the battle's layout, and the player's back afterwards (never saved: gLayoutKeep)
-                if (gCfg.dynScreen > 0 && !gCfg.dualWindow && !gPhoto.on)
-                {
-                    auto& lo = Settings::values.layout_option;
-                    if (battle)
-                    {
-                        if (gLayoutKeep < 0) gLayoutKeep = (int)lo.GetValue();
-                        lo.SetValue(gCfg.dynScreen == 1 ? Settings::LayoutOption::LargeScreen : Settings::LayoutOption::SingleScreen);
-                    }
-                    else if (gLayoutKeep >= 0)
-                    {
-                        lo.SetValue((Settings::LayoutOption)gLayoutKeep);
-                        gLayoutKeep = -1;
-                    }
-                    ApplyLive();
-                }
+                TelaDinamica();
             }
         }
         // Sistema > Continuar de onde parou: the "automático" state (slot 11) once the game has started (6 s)
@@ -5279,12 +5903,20 @@ int main(int argc, char** argv)
         // (Nothing that opens other programs or waits for a real key is pressed.)
         if (const char* tm = GETENV_ONCE("PORTE_TESTMENU"))
         {
-            static int page = 0, sel = -1, step = 0, action = 0, options = 0, problems = 0;
+            // (0.5) every view: each tab's first view, then each of its "Avançado" groups
+            static int page = 0, sub = -1, sel = -1, step = 0, action = 0, options = 0, problems = 0;
             static Uint64 next = 0;
             static std::string label, before, after;
             const Uint64 el = SDL_GetTicks64() - start;
-            const auto valueOf = [](int p, int s) {
-                auto it = BuildItems(p);
+            const auto viewOf = [](int p, int sb) {
+                const int keepSub = gMenu.sub;
+                gMenu.sub = sb;
+                auto it = VisibleItems(p);
+                gMenu.sub = keepSub;
+                return it;
+            };
+            const auto valueOf = [&](int p, int s) {
+                auto it = viewOf(p, sub);
                 return s < (int)it.size() ? it[s].value : std::string("?");
             };
             if (step >= 0 && el >= (Uint64)(atof(tm) * 1000) && el >= next)
@@ -5296,8 +5928,8 @@ int main(int argc, char** argv)
                     const std::string back = valueOf(page, sel);
                     const char* note = after == before ? "  <- SEM EFEITO" : back != before ? "  <- NAO VOLTOU" : "";
                     if (*note) problems++;
-                    fprintf(stderr, "menu: [%s] %s: %s -> %s -> %s%s\n", PageName(page).c_str(), label.c_str(), before.c_str(), after.c_str(),
-                            back.c_str(), note);
+                    fprintf(stderr, "menu: [%s%s] %s: %s -> %s -> %s%s\n", PageName(page).c_str(), sub >= 0 ? (" > " + std::to_string(sub + 1)).c_str() : "",
+                            label.c_str(), before.c_str(), after.c_str(), back.c_str(), note);
                     step = 0;
                     next = el + 500;
                 }
@@ -5307,15 +5939,23 @@ int main(int argc, char** argv)
                     bool found = false;
                     while (page < P_Count && !found)
                     {
-                        auto items = BuildItems(page);
+                        auto items = viewOf(page, sub);
                         while (++sel < (int)items.size())
-                            if (items[sel].change && !items[sel].header) { found = true; label = items[sel].label; break; }
-                        if (!found) { page++; sel = -1; }
+                            if (items[sel].change && !items[sel].header && items[sel].kind == K_Row) { found = true; label = items[sel].label; break; }
+                        if (!found)
+                        {
+                            int chips = 0;
+                            for (const MenuItem& m : viewOf(page, -1)) chips += m.kind == K_Chip;
+                            if (sub + 1 < chips) sub++;
+                            else { page++; sub = -1; }
+                            sel = -1;
+                        }
                     }
                     if (found)
                     {
                         OpenMenu();
                         gMenu.page = page;
+                        gMenu.sub = sub;
                         gMenu.sel = sel;
                         before = valueOf(page, sel);
                         MenuKey(SDL_SCANCODE_RIGHT);

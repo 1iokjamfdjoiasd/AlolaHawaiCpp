@@ -558,7 +558,8 @@ float PadShape(vec2 p, int s)
 void main()
 {
     int mode = int(vMode.x + 0.5);
-    if (mode == 1) { oColor = vec4(vColor.rgb, vColor.a * texture(uFont, vUV).r); return; }
+    // (0.5) text from a distance-field atlas: sharp at any size (0.5 = the edge of the letter)
+    if (mode == 1) { float d = texture(uFont, vUV).r; float w = max(fwidth(d) * 0.75, 1e-4); oColor = vec4(vColor.rgb, vColor.a * smoothstep(0.5 - w, 0.5 + w, d)); return; }
     if (mode == 4)
     {
         // achievement picture: vUV in the picture atlas, rounded corners; vMode.y = 1 grey (locked)
