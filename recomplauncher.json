@@ -1,0 +1,79 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "AlolaHawaiCpp",
+  "repo": "1iokjamfdjoiasd/AlolaHawaiCpp",
+  "inputs": [
+    {
+      "id": "rom-um",
+      "label": "Your Pokémon Ultra Moon ROM (.3ds, decrypted)",
+      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
+    },
+    {
+      "id": "rom-us",
+      "label": "Your Pokémon Ultra Sun ROM (.3ds, decrypted)",
+      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
+    },
+    {
+      "id": "rom-sun",
+      "label": "Your Pokémon Sun ROM (.3ds, decrypted)",
+      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
+    },
+    {
+      "id": "rom-moon",
+      "label": "Your Pokémon Moon ROM (.3ds, decrypted)",
+      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
+    }
+  ],
+  "start": {
+    "program": ["bin/PokemonUltraMoon-Recomp.exe"]
+  },
+  "prepare": {
+    "program": ["bin/PokemonUltraMoon-Recomp.exe"],
+    "args": ["--prepare", "--data={data}", "--rom-um={input:rom-um}", "--rom-us={input:rom-us}", "--rom-sun={input:rom-sun}", "--rom-moon={input:rom-moon}"],
+    "label": "Copying your game and building its native code on this PC (about 5 minutes)"
+  },
+  "games": [
+    {
+      "id": "ultramoon",
+      "name": "Pokémon Ultra Moon",
+      "args": ["{data}/build/jogo/momiji.cxi"],
+      "inputs": ["rom-um"],
+      "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5100/data"]
+    },
+    {
+      "id": "ultrasun",
+      "name": "Pokémon Ultra Sun",
+      "args": ["{data}/build/jogo/ultrasun.cxi"],
+      "inputs": ["rom-us"],
+      "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5000/data"]
+    },
+    {
+      "id": "sun",
+      "name": "Pokémon Sun",
+      "args": ["{data}/build/jogo/sun.cxi"],
+      "inputs": ["rom-sun"],
+      "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00164800/data"]
+    },
+    {
+      "id": "moon",
+      "name": "Pokémon Moon",
+      "args": ["{data}/build/jogo/moon.cxi"],
+      "inputs": ["rom-moon"],
+      "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00175e00/data"]
+    }
+  ],
+  "folders": {
+    "logs": [{ "path": "{data}/log" }]
+  },
+  "exit_codes": {
+    "2": "The game file was not found. Press Set Up Again on the game's page and pick your ROM."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.1" } }
+  }
+}
