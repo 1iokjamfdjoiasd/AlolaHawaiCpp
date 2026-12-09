@@ -1506,7 +1506,7 @@ static std::string AchPath() { return gDataDir + "conquistas" + (Jogos::gAtual ?
 static std::string AchPicDir() { return gDataDir + "conquistas/"; }
 
 // pictures chosen by the player: conquistas/<id>.png, fitted into 128 x 128 cells
-static std::vector<u8> gAchPics;
+static std::vector<u8> gAchPics;   // the picture atlas: achievements (top) + (0.5) the save states' miniatures
 static bool gAchHasPic[kAchCount] = {};
 static void AchLoadPics()
 {
@@ -2038,12 +2038,14 @@ static bool EstadoDaVersao(int slot)
 static int gSalvandoSlot = -1;        // a slot save asked and not finished yet
 static u32 gSalvandoAntes = 0;        // porte_saves_done when it was asked
 static bool gSalvandoAviso = false;   // say "saved" when it finishes
+static void RequestMini(int slot);   // (0.5) the save state's miniature (defined with the screenshots)
 static bool PedeSalvar(int slot, bool aviso)
 {
     auto& sys = Core::System::GetInstance();
     if (gSalvandoSlot >= 0) return false;
     const u32 antes = sys.porte_saves_done;
     if (!sys.SendSignal(Core::System::Signal::Save, (u32)slot)) return false;
+    RequestMini(slot);   // (0.5) a picture of this moment for its card
     gSalvandoSlot = slot;
     gSalvandoAntes = antes;
     gSalvandoAviso = aviso;
@@ -2131,10 +2133,116 @@ static void RequestShot(const std::string& file)
     gShotFile = file;
     Core::System::GetInstance().GPU().Renderer().RequestScreenshot(gShot.data(), [](bool) { gShotReady = true; }, layout);
 }
+// (0.5) save state miniatures: a small picture of the top screen taken when the state is saved, kept next to it
+// (<title>.<slot>.miniatura.bmp, 240 x 144) and shown on its card (Início). In the picture atlas from Porte::kMiniY
+static int gShotMiniSlot = -1;      // the shot being taken is the miniature of this slot
+static bool gTemMini[16] = {};      // the slots that have one (in the atlas)
+static std::string MiniPath(int slot)
+{
+    char b[64];
+    snprintf(b, sizeof(b), "%016llX.%02d.miniatura.bmp", (unsigned long long)gProgramId, slot);
+    return FileUtil::GetUserPath(FileUtil::UserPath::StatesDir) + b;
+}
+// a picture (BGRA, top row first) into the slot's cell of the atlas, scaled to cover it (centred), box filtered
+static void MiniNoAtlas(int slot, const u8* bgra, u32 w, u32 h)
+{
+    if (slot < 1 || slot > 12 || !w || !h || gAchPics.empty()) return;
+    const int W = Porte::kPicsW, MW = Porte::kMiniW, MH = Porte::kMiniH;
+    const int cx = ((slot - 1) % Porte::kMiniPorLinha) * MW, cy = Porte::kMiniY + ((slot - 1) / Porte::kMiniPorLinha) * MH;
+    const float sc = std::max((float)MW / w, (float)MH / h);   // cover
+    const float ox = (w * sc - MW) / 2, oy = (h * sc - MH) / 2;
+    {
+        std::lock_guard lk(Porte::gPicsMutex);
+        for (int y = 0; y < MH; y++)
+            for (int x = 0; x < MW; x++)
+            {
+                const u32 x0 = (u32)std::clamp((x + ox) / sc, 0.f, (float)w - 1), x1 = std::max(x0 + 1, std::min(w, (u32)((x + 1 + ox) / sc)));
+                const u32 y0 = (u32)std::clamp((y + oy) / sc, 0.f, (float)h - 1), y1 = std::max(y0 + 1, std::min(h, (u32)((y + 1 + oy) / sc)));
+                u32 acc[3] = {}, n = 0;
+                for (u32 yy = y0; yy < y1; yy++)
+                    for (u32 xx = x0; xx < x1; xx++, n++)
+                        for (int k = 0; k < 3; k++) acc[k] += bgra[((size_t)yy * w + xx) * 4 + k];
+                u8* d = &gAchPics[((size_t)(cy + y) * W + cx + x) * 4];
+                d[0] = (u8)(acc[2] / n); d[1] = (u8)(acc[1] / n); d[2] = (u8)(acc[0] / n); d[3] = 255;   // BGRA -> RGBA
+            }
+    }
+    gTemMini[slot] = true;
+    Porte::gPicsVer++;
+}
+static void RequestMini(int slot)
+{
+    if (gShotPending || slot < 1 || slot > 12) return;   // (a screenshot on its way: this state goes without one)
+    const Layout::FramebufferLayout layout = Layout::SingleFrameLayout((u32)std::lround(400.0 * Layout::g_porte_top_wide), 240, false, false);
+    gShotW = layout.width;
+    gShotH = layout.height;
+    gShot.assign((size_t)gShotW * gShotH * 4, 0);
+    gShotPending = true;
+    gShotReady = false;
+    gShotFile.clear();
+    gShotMiniSlot = slot;
+    Core::System::GetInstance().GPU().Renderer().RequestScreenshot(gShot.data(), [](bool) { gShotReady = true; }, layout);
+}
+// the miniatures of this game's states, when the game starts (a 32-bit BMP, as MiniSalva writes it)
+static void CarregaMinis()
+{
+    for (int slot = 1; slot <= 11; slot++)
+    {
+        gTemMini[slot] = false;
+        FILE* f = _wfopen(Widen(MiniPath(slot)).c_str(), L"rb");
+        if (!f) continue;
+        u8 h[54] = {};
+        bool ok = fread(h, 1, 54, f) == 54 && h[0] == 'B' && h[1] == 'M' && h[28] == 32;
+        u32 w = 0, hh = 0;
+        if (ok) { memcpy(&w, h + 18, 4); memcpy(&hh, h + 22, 4); ok = w > 0 && hh > 0 && w <= 2048 && hh <= 2048; }
+        std::vector<u8> px;
+        if (ok)
+        {
+            px.resize((size_t)w * hh * 4);
+            const size_t row = (size_t)w * 4;
+            for (u32 y = hh; y-- > 0 && ok;) ok = fread(px.data() + y * row, 1, row, f) == row;   // (bottom-up)
+        }
+        fclose(f);
+        if (ok) MiniNoAtlas(slot, px.data(), w, hh);
+    }
+}
 static void FinishShot()
 {
     if (!gShotPending || !gShotReady) return;
     gShotPending = false;
+    if (gShotMiniSlot >= 0)   // (0.5) a save state's miniature: into the atlas, and kept next to the state
+    {
+        const int slot = gShotMiniSlot;
+        gShotMiniSlot = -1;
+        MiniNoAtlas(slot, gShot.data(), gShotW, gShotH);
+        const int MW = Porte::kMiniW, MH = Porte::kMiniH;
+        std::vector<u8> small((size_t)MW * MH * 4);
+        {
+            std::lock_guard lk(Porte::gPicsMutex);
+            const int cx = ((slot - 1) % Porte::kMiniPorLinha) * MW, cy = Porte::kMiniY + ((slot - 1) / Porte::kMiniPorLinha) * MH;
+            for (int y = 0; y < MH; y++)
+                for (int x = 0; x < MW; x++)
+                {
+                    const u8* s = &gAchPics[((size_t)(cy + y) * Porte::kPicsW + cx + x) * 4];
+                    u8* d = &small[((size_t)y * MW + x) * 4];
+                    d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = 255;   // RGBA -> BGRA
+                }
+        }
+        const std::string path = MiniPath(slot), tmp = path + ".gravando";
+        if (FILE* f = _wfopen(Widen(tmp).c_str(), L"wb"))
+        {
+            const u32 size = (u32)small.size();
+            u8 h[54] = { 'B', 'M' };
+            auto put32 = [&](int at, u32 v) { memcpy(h + at, &v, 4); };
+            put32(2, 54 + size); put32(10, 54); put32(14, 40); put32(18, MW); put32(22, MH);
+            h[26] = 1; h[28] = 32; put32(34, size);
+            bool ok = fwrite(h, 1, 54, f) == 54;
+            for (int y = MH; y-- > 0 && ok;) ok = fwrite(small.data() + (size_t)y * MW * 4, 1, (size_t)MW * 4, f) == (size_t)MW * 4;
+            ok = fclose(f) == 0 && ok;
+            if (ok) FileUtil::Rename(tmp, path);
+            else FileUtil::Delete(tmp);
+        }
+        return;
+    }
     FILE* f = _wfopen(Widen(gShotFile).c_str(), L"wb");
     if (!f) return;
     const u32 size = (u32)gShot.size();
@@ -3804,7 +3912,7 @@ static void DrawMenu(int w, int h)
             case K_Text: ih = 18 * s * (float)Wrap(m.label, 14 * s, wv).size() + 4 * s; break;
             case K_Preset: cols = wv >= 700 * s ? 6 : 3; ih = 68 * s; break;
             case K_Row: cols = umaColuna ? 1 : 2; break;
-            case K_Card: cols = wv >= 620 * s ? 4 : 3; ih = 112 * s; gap = 12 * s; break;
+            case K_Card: cols = wv >= 620 * s ? 4 : 3; ih = 134 * s; gap = 12 * s; break;
             case K_Info: cols = wv >= 620 * s ? 4 : 3; ih = 76 * s; break;
             case K_Layout: cols = wv >= 640 * s ? 6 : 3; ih = 100 * s; break;
             case K_Hero: ih = 128 * s; break;
@@ -3957,12 +4065,28 @@ static void DrawMenu(int w, int h)
             {
                 static const unsigned cores[] = { 0x3b7f6a, 0x2d6a73, 0x4a8a77, 0x5a7a66, 0x3d6f80, 0x4f7f5e };
                 const bool vazio = it.value == T("vazio", "empty");
-                const Rect th { r.x + 10 * s, r.y + 10 * s, r.w - 20 * s, 50 * s };
-                RoundRect(th, 14 * s, vazio ? (pal.dark ? Hex(0x2a4560) : Hex(0xe9dcc3)) : Hex(cores[(it.slot - 1) % 6]));
+                const Rect th { r.x + 10 * s, r.y + 10 * s, r.w - 20 * s, 72 * s };
                 const std::string num = it.slot == 11 ? "A" : std::to_string(it.slot);
-                Text(num, th.x + th.w / 2, th.y + 8 * s, 30 * s, vazio ? pal.dim : Hex(0xfff8ec), 1, F_Title);
-                Text(it.label, r.x + 12 * s, r.y + 68 * s, Fit(it.label, 15 * s, r.w - 24 * s), pal.text, 0, F_Bold);
-                Text(it.value, r.x + 12 * s, r.y + 88 * s, Fit(it.value, 12 * s, r.w - 24 * s), pal.dim, 0, F_Text);
+                if (!vazio && it.slot >= 1 && it.slot <= 12 && gTemMini[it.slot])
+                {
+                    // (0.5) the miniature: the middle band of the picture (cover), with the slot's number in a corner
+                    const float pw = (float)Porte::kPicsW, mw = (float)Porte::kMiniW, mh = (float)Porte::kMiniH;
+                    const float cx = ((it.slot - 1) % Porte::kMiniPorLinha) * mw, cy = Porte::kMiniY + ((it.slot - 1) / Porte::kMiniPorLinha) * mh;
+                    const float vis = std::min(1.f, (th.h / th.w) * (mw / mh));   // the part of the height that fits the card's shape
+                    const float vy0 = cy + mh * (1 - vis) / 2;
+                    gUi.shape = 0.f;
+                    Quad(th, 4, { 1, 1, 1, 1 }, cx / pw, vy0 / pw, (cx + mw) / pw, (vy0 + mh * vis) / pw);
+                    const float ns = 15 * s, nw = TextWidth(num, ns, F_Title) + 12 * s;
+                    RoundRect({ th.x + 6 * s, th.y + 6 * s, nw, ns + 6 * s }, 6 * s, WithAlpha(pal.card, 0.9f));
+                    Text(num, th.x + 6 * s + nw / 2, th.y + 8 * s, ns, pal.text, 1, F_Title);
+                }
+                else
+                {
+                    RoundRect(th, 14 * s, vazio ? (pal.dark ? Hex(0x2a4560) : Hex(0xe9dcc3)) : Hex(cores[(it.slot - 1) % 6]));
+                    Text(num, th.x + th.w / 2, th.y + 18 * s, 32 * s, vazio ? pal.dim : Hex(0xfff8ec), 1, F_Title);
+                }
+                Text(it.label, r.x + 12 * s, r.y + 90 * s, Fit(it.label, 15 * s, r.w - 24 * s), pal.text, 0, F_Bold);
+                Text(it.value, r.x + 12 * s, r.y + 110 * s, Fit(it.value, 12 * s, r.w - 24 * s), pal.dim, 0, F_Text);
             }
             else if (it.kind == K_Layout)
             {
@@ -5420,6 +5544,7 @@ int main(int argc, char** argv)
         std::wstring dir = exe;
         dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);
         Recomp::SemBorrao(gCfg.semBorrao);   // (04/12) Gráficos > Remover borrão (applied when the native code goes on)
+        CarregaMinis();   // (0.5) the save states' miniatures of this game
         if (Recomp::Start(system, dir)) fprintf(stderr, "código nativo ligado\n");
     }
 #endif
@@ -6332,6 +6457,7 @@ int main(int argc, char** argv)
             {
                 const auto st = system.RunLoop();
                 ConfereSalvar();
+                FinishShot();   // (0.5) the state's miniature
                 if (st != Core::System::ResultStatus::Success && st != Core::System::ResultStatus::ErrorSavestate) break;
             }
         };
