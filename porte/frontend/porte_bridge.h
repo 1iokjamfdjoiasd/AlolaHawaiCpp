@@ -62,7 +62,8 @@ extern std::atomic<bool> gGenOn;       // frame generation on (and not fast-forw
 extern std::atomic<int> gRate;         // frames per second when generating
 extern std::atomic<bool> gVsync;       // no tearing (mailbox), else immediate
 extern std::atomic<bool> gHold;        // menu open with "pause": keep showing the last image
-extern std::atomic<bool> gMenuOpen;    // redraw at least 60 times a second
+extern std::atomic<bool> gMenuOpen;    // redraw at least gMenuHz times a second
+extern std::atomic<int> gMenuHz;       // (0.5) the menu's frame rate: the player's (their smoothness, else the monitor's)
 extern std::atomic<int> gFrameSkip;    // stats: frames the presenter dropped (more than one waiting)
 extern std::atomic<int> gIngested;     // stats: new pictures the presenter got
 // (02/12) stats: time between two new pictures reaching the presenter (a picture held on the screen = a big gap)

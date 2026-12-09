@@ -1076,7 +1076,23 @@ static fs_m::path ModActiveDir()
     return fs_m::path(Widen(FileUtil::GetUserPath(FileUtil::UserPath::LoadDir) + "mods/" + b));
 }
 static fs_m::path ModLibDir() { return fs_m::path(Widen(gDataDir + "mods\\" + (Jogos::gAtual ? std::string(Jogos::gAtual->nome) : std::string("jogo")))); }
+static double NowSec();
+static int gMenuDiscoGen = 0;   // (0.5) bumped when a state is saved / loaded or the mod changes: the caches below read again
+template <class V, class F> static const V& Cacheado(V& val, double& at, int& gen, F&& ler)
+{
+    const double now = NowSec();
+    if (at <= 0 || now - at > 1.5 || gen != gMenuDiscoGen) { val = ler(); at = now; gen = gMenuDiscoGen; }
+    return val;
+}
+static std::string ModActiveNameDisco();
 static std::string ModActiveName()
+{
+    static std::string v;
+    static double at = 0;
+    static int gen = -1;
+    return Cacheado(v, at, gen, ModActiveNameDisco);
+}
+static std::string ModActiveNameDisco()
 {
     std::error_code ec;
     const fs_m::path a = ModActiveDir();
@@ -1091,7 +1107,15 @@ static bool ModHasCode(const fs_m::path& dir)
     std::error_code ec;
     return fs_m::exists(dir / "exefs", ec) || fs_m::exists(dir / "code.ips", ec) || fs_m::exists(dir / "code.bin", ec);
 }
+static std::vector<std::string> ModListDisco();
 static std::vector<std::string> ModList()
+{
+    static std::vector<std::string> v;
+    static double at = 0;
+    static int gen = -1;
+    return Cacheado(v, at, gen, ModListDisco);
+}
+static std::vector<std::string> ModListDisco()
 {
     std::vector<std::string> out;
     std::error_code ec;
@@ -1103,6 +1127,7 @@ static std::vector<std::string> ModList()
 // turns on the library's mod 'name' ("" = none: the original game); true when something changed
 static bool ModSet(const std::string& name)
 {
+    gMenuDiscoGen++;
     std::error_code ec;
     const fs_m::path act = ModActiveDir(), lib = ModLibDir();
     fs_m::create_directories(lib, ec);
@@ -1270,11 +1295,15 @@ static void SoltaTudo();
 // presentation thread: both hold this lock while they use them.
 static std::recursive_mutex gUiMutex;
 static std::string gToast;
+static std::string gToastTitulo;   // (0.5) the word in the coloured part of the notice ("SALVO"...); empty: "AVISO"
 static Uint64 gToastUntil = 0;
-static void Toast(const std::string& s, Uint64 ms = 2500)
+static void Toast(const std::string& s, Uint64 ms = 2500);
+static void ToastT(const std::string& titulo, const std::string& s, Uint64 ms = 2500) { Toast(s, ms); gToastTitulo = titulo; }
+static void Toast(const std::string& s, Uint64 ms)
 {
     std::lock_guard<std::recursive_mutex> lk(gUiMutex);
     gToast = s;
+    gToastTitulo.clear();
     gToastUntil = SDL_GetTicks64() + ms;
 }
 
@@ -1740,6 +1769,7 @@ static bool gHiddenRun = false;      // background tests: the second window is n
 static bool gRunning = true;
 static std::atomic<bool> gTurbo{false};
 static std::string gFpsText;
+static int gFpsTela = 0, gFpsJogo = 0, gFpsVel = 0;   // (0.5) the numbers of gFpsText, for the A2 counter
 
 static void SetFullscreen(bool on)
 {
@@ -2027,7 +2057,8 @@ static void ConfereSalvar()
     if (sys.porte_saves_done != gSalvandoAntes)
     {
         MarcaVersaoEstado(gSalvandoSlot);
-        if (gSalvandoAviso) Toast(T("Estado salvo no slot ", "State saved to slot ") + std::to_string(gSalvandoSlot));
+        gMenuDiscoGen++;
+        if (gSalvandoAviso) ToastT(T("SALVO", "SAVED"), T("Estado ", "State ") + std::to_string(gSalvandoSlot) + "  ·  " + HotName(H_Load) + T(" para carregar", " to load"));
         fprintf(stderr, "estado %d salvo\n", gSalvandoSlot);
         gSalvandoSlot = -1;
     }
@@ -2053,9 +2084,18 @@ static void LoadState(int slot)
         return;
     }
     Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot);
-    Toast(T("Estado carregado do slot ", "State loaded from slot ") + std::to_string(slot));
+    ToastT(T("CARREGADO", "LOADED"), slot == 11 ? T("Estado automático", "Automatic state") : T("Estado ", "State ") + std::to_string(slot));
 }
+static std::string SlotTextDisco(int slot);
 static std::string SlotText(int slot)
+{
+    static std::string v[16];
+    static double at[16] = {};
+    static int gen[16] = {};
+    if (slot < 0 || slot >= 16) return SlotTextDisco(slot);
+    return Cacheado(v[slot], at[slot], gen[slot], [slot] { return SlotTextDisco(slot); });
+}
+static std::string SlotTextDisco(int slot)
 {
     auto info = Core::GetSaveStateInfo(gProgramId, 0, (u32)slot);
     if (info.time == 0) return T("vazio", "empty");
@@ -3873,8 +3913,8 @@ static void DrawMenu(int w, int h)
             const float fs = (inicio ? 18 : 16) * s;
             Color bg = main ? pal.accent : danger ? WithAlpha(pal.chip, 0.0f) : pal.chip;
             if (hv && !main) bg = danger ? WithAlpha(pal.danger, 0.10f) : Mix(pal.chip, pal.accent, 0.12f);
-            if (sel) RoundRect({ r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s }, 21 * s, ring);
-            if (main) { if (sel) RoundRect(r, 18 * s, pal.card); Slant({ r.x + 4 * s, r.y + 3 * s, r.w - 14 * s, r.h - 6 * s }, 6 * s, bg); }
+            if (sel) Box({ r.x - 4 * s, r.y - 4 * s, r.w + 8 * s, r.h + 8 * s }, 22 * s, pal.card, ring, 3 * s);   // the outline, a gap, the button
+            if (main) RoundRect(r, 18 * s, hv ? Mix(bg, pal.card, 0.12f) : bg);
             else RoundRect(r, 18 * s, sel ? Mix(bg.a > 0 ? bg : pal.card, pal.card, 0.2f) : bg);
             const Color tc = main ? pal.onHeader : danger ? pal.danger : pal.text;
             Text(SemTecla(it.label), r.x + 20 * s, r.y + (r.h - fs) / 2 - 1 * s, fs, tc, 0, F_Bold);
@@ -4128,7 +4168,9 @@ static void DrawMenu(int w, int h)
 static void DrawOverlay(int w, int h)
 {
     const Theme& th = Th();
+    const A2Pal& pal = Pal();
     const float u = std::clamp(std::min(h / 26.f, w / 30.f), 10.f, 40.f);
+    const float s = std::clamp(std::min(w / 1280.f, h / 720.f) * gCfg.uiScale / 100.f, 0.45f, 3.f);   // (0.5) the A2 drawings' scale
     if (gEdit.on && !gMenu.open)
     {
         auto& v = Settings::values;
@@ -4140,42 +4182,89 @@ static void DrawOverlay(int w, int h)
         outline(v.custom_top_x.GetValue(), v.custom_top_y.GetValue(), v.custom_top_width.GetValue(), v.custom_top_height.GetValue(), th.accent);
         outline(v.custom_bottom_x.GetValue(), v.custom_bottom_y.GetValue(), v.custom_bottom_width.GetValue(), v.custom_bottom_height.GetValue(), Color { 1.f, 0.8f, 0.3f, 1 });
         const std::string hint = T("Arraste as telas com o mouse · roda = tamanho · Enter salva · Esc cancela", "Drag the screens with the mouse · wheel = size · Enter saves · Esc cancels");
-        float hs = Fit(hint, u * 0.6f, w - u * 2.f), hw = TextWidth(hint, hs);
-        RoundRect({ (w - hw) / 2 - u * 0.5f, u * 0.4f, hw + u, hs + u * 0.6f }, u * 0.3f, WithAlpha(th.bg, 0.85f));
-        Text(hint, (w - hw) / 2, u * 0.7f, hs, th.text);
+        float hs = Fit(hint, 15 * s, w - 60 * s), hw = TextWidth(hint, hs, F_Bold);
+        RoundRect({ (w - hw) / 2 - 18 * s, 14 * s, hw + 36 * s, hs + 20 * s }, 999, pal.card);
+        Text(hint, (w - hw) / 2, 24 * s, hs, pal.text, 0, F_Bold);
         return;
     }
     if (gPhoto.on && !gMenu.open)
     {
-        // Modo foto: a small tag, and the keys for the first seconds
+        // (0.5) Modo foto: a bar at the bottom (A2Tela): the tag, zoom, the game's interface and the picture; all the
+        // keys in a line above it for the first seconds
+        const bool pad = gPad != nullptr;
         const std::string tag = T("MODO FOTO", "PHOTO MODE");
-        float ts = u * 0.6f, tw = TextWidth(tag, ts);
-        RoundRect({ u * 0.4f, u * 0.4f, tw + u * 0.8f, ts + u * 0.5f }, u * 0.3f, WithAlpha(th.accent, 0.85f));
-        Text(tag, u * 0.8f, u * 0.6f, ts, th.bg);
+        const std::string b1 = pad ? PadIcon(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) + "/" + PadIcon(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) + T(" Zoom", " Zoom")
+                                   : T("Roda: zoom", "Wheel: zoom");
+        const std::string b2 = (pad ? PadIcon(SDL_CONTROLLER_BUTTON_Y) : std::string("H")) + (gPhoto.hideHud ? T("  Mostrar interface", "  Show interface") : T("  Esconder interface", "  Hide interface"));
+        const std::string b3 = (pad ? PadIcon(SDL_CONTROLLER_BUTTON_A) : HotName(H_Shot)) + T("  Tirar foto", "  Take picture");
+        const float fs = 14 * s, ts = 18 * s, ph = 38 * s, gap = 8 * s;
+        const float wt = TextWidth(tag, ts, F_Title) + 60 * s, w1 = TextWidth(b1, fs, F_Bold) + 32 * s, w2 = TextWidth(b2, fs, F_Bold) + 32 * s,
+                    w3 = TextWidth(b3, fs, F_Bold) + 40 * s;
+        const float bw = wt + w1 + w2 + w3 + gap * 3 + 14 * s, bh = ph + 12 * s;
+        const Rect bar { (w - bw) / 2, h - bh - 14 * s, bw, bh };
+        RoundRect({ bar.x + 2 * s, bar.y + 8 * s, bar.w, bar.h }, bh / 2, WithAlpha({ 0, 0, 0, 1 }, 0.22f));   // shadow
+        RoundRect(bar, bh / 2, pal.card);
+        float x = bar.x + 6 * s;
+        const float y = bar.y + 6 * s;
+        RoundRect({ x, y, wt, ph }, ph / 2, pal.accent);
+        {   // a small camera: body, top and lens
+            const float cx = x + 20 * s, cy = y + ph / 2;
+            RoundRect({ cx - 10 * s, cy - 6 * s, 20 * s, 14 * s }, 3 * s, pal.onHeader);
+            FillRect({ cx - 4 * s, cy - 9 * s, 8 * s, 4 * s }, pal.onHeader);
+            Disc(cx, cy + 1 * s, 4 * s, pal.accent);
+        }
+        Text(tag, x + 38 * s, y + (ph - ts) / 2 - 1 * s, ts, pal.onHeader, 0, F_Title);
+        x += wt + gap;
+        auto botao = [&](const std::string& t, float bwid, Color bg, Color fg) {
+            RoundRect({ x, y, bwid, ph }, ph / 2, bg);
+            Text(t, x + bwid / 2, y + (ph - fs) / 2 - 1 * s, fs, fg, 1, F_Bold);
+            x += bwid + gap;
+        };
+        botao(b1, w1, pal.chip, pal.text);
+        botao(b2, w2, pal.chip, pal.text);
+        botao(b3, w3, pal.danger, Hex(0xfff8ec));
         if (NowSec() < gPhoto.hintUntil)
         {
-            const std::string hint = T("WASD andar · Espaço/Ctrl subir/descer · Shift rápido · setas/botão direito girar · roda zoom · H interface · Backspace câmera do jogo · ",
-                                       "WASD move · Space/Ctrl up/down · Shift fast · arrows/right button turn · wheel zoom · H interface · Backspace game camera · ") +
-                                     HotName(H_Shot) + T(" foto · ", " picture · ") + HotName(H_Photo) + T("/Esc sair", "/Esc leave");
-            float hs = Fit(hint, u * 0.55f, w - u * 2.f), hw = TextWidth(hint, hs);
-            RoundRect({ (w - hw) / 2 - u * 0.5f, h - hs - u * 1.2f, hw + u, hs + u * 0.6f }, u * 0.3f, WithAlpha(th.bg, 0.75f));
-            Text(hint, (w - hw) / 2, h - hs - u * 0.9f, hs, th.text);
+            const std::string hint = T("WASD andar · Espaço/Ctrl subir/descer · Shift rápido · setas/botão direito girar · Backspace câmera do jogo · ",
+                                       "WASD move · Space/Ctrl up/down · Shift fast · arrows/right button turn · Backspace game camera · ") +
+                                     HotName(H_Photo) + T("/Esc sair", "/Esc leave");
+            const float hs = Fit(hint, 13 * s, w - 60 * s), hw = TextWidth(hint, hs, F_Bold);
+            const Rect hr { (w - hw) / 2 - 16 * s, bar.y - hs - 28 * s, hw + 32 * s, hs + 16 * s };
+            RoundRect(hr, 999, WithAlpha(pal.card, 0.92f));
+            Text(hint, (w - hw) / 2, hr.y + 8 * s, hs, pal.text, 0, F_Bold);
         }
         return;
     }
+    // (0.5) the FPS counter (A2Tela): a cream box at the top right - the screen's frames big, the game's and the speed small
+    float topRight = 22 * s;   // where the next thing on the right goes
     if (gCfg.showFps && !gMenu.open && !gFpsText.empty())
     {
-        float ts = u * 0.65f, tw = TextWidth(gFpsText, ts);
-        RoundRect({ u * 0.4f, u * 0.4f, tw + u * 0.8f, ts + u * 0.5f }, u * 0.3f, WithAlpha(th.bg, 0.7f));
-        Text(gFpsText, u * 0.8f, u * 0.6f, ts, th.text);
+        const std::string big = std::to_string(gFpsTela);
+        char sm[48];
+        snprintf(sm, sizeof(sm), EN() ? "game %d · %d%%" : "jogo %d · %d%%", gFpsJogo, gFpsVel);
+        if (const double lim = Settings::values.frame_limit.GetValue(); lim > 0 && std::lround(lim) != 100 && !gTurbo)
+        {
+            const size_t n = strlen(sm);
+            snprintf(sm + n, sizeof(sm) - n, EN() ? " (limit %d%%)" : " (limite %d%%)", (int)std::lround(lim));
+        }
+        const float bs = 26 * s, ls = 11 * s;
+        const float wb = TextWidth(big, bs, F_Title), wl = std::max(TextWidth("FPS", ls, F_Bold), TextWidth(sm, ls, F_Bold));
+        const Rect r { w - 22 * s - (wb + wl + 38 * s), topRight, wb + wl + 38 * s, 44 * s };
+        RoundRect(r, 16 * s, WithAlpha(pal.card, 0.95f));
+        Text(big, r.x + 14 * s, r.y + (r.h - bs) / 2 - 2 * s, bs, pal.asideTitle, 0, F_Title);
+        Text("FPS", r.x + 24 * s + wb, r.y + 9 * s, ls, pal.dim, 0, F_Bold);
+        Text(sm, r.x + 24 * s + wb, r.y + 23 * s, ls, pal.dim, 0, F_Bold);
+        topRight += r.h + 10 * s;
     }
     if (gTurbo && !gMenu.open)
     {
-        std::string s = ">> " + std::to_string((int)Settings::values.turbo_limit.GetValue()) + "%";
-        if (Settings::values.turbo_limit.GetValue() <= 0) s = ">> MAX";
-        float ts = u * 0.7f, tw = TextWidth(s, ts);
-        RoundRect({ w - tw - u * 1.2f, u * 0.4f, tw + u * 0.8f, ts + u * 0.5f }, u * 0.3f, WithAlpha(th.accent, 0.85f));
-        Text(s, w - u * 0.8f, u * 0.6f, ts, th.bg, 2);
+        std::string t = ">> " + std::to_string((int)Settings::values.turbo_limit.GetValue()) + "%";
+        if (Settings::values.turbo_limit.GetValue() <= 0) t = ">> MAX";
+        const float ts = 20 * s, tw = TextWidth(t, ts, F_Title);
+        const Rect r { w - 22 * s - tw - 32 * s, topRight, tw + 32 * s, 36 * s };
+        RoundRect(r, 18 * s, pal.accent);
+        Text(t, r.x + 16 * s, r.y + (r.h - ts) / 2 - 1 * s, ts, pal.onHeader, 0, F_Title);
+        topRight += r.h + 10 * s;
     }
     // achievement card: slides in at the top right, stays a few seconds (waits while the menu is open)
     {
@@ -4200,7 +4289,7 @@ static void DrawOverlay(int w, int h)
             const float s1 = u * 0.62f, s2 = u * 0.95f, icon = u * 1.5f;
             const float tw = std::max(TextWidth(l1, s1), TextWidth(l2, s2));
             const float cw = std::min((float)w - u, tw + icon * 1.6f + u * 1.9f), ch = u * 2.9f;
-            const float top = u * 0.6f + (gTurbo ? u * 1.6f : 0.f);   // below the fast-forward mark
+            const float top = topRight;   // (0.5) below the FPS counter and the fast-forward mark
             const Rect r { w - cw - u * 0.6f + (1 - ease) * (cw + u), top, cw, ch };
             const Color tier = many ? Color { 0.98f, 0.77f, 0.20f, 1 } : AchTierColor(gAch.showing);
             RoundRect({ r.x - 2, r.y - 2, r.w + 4, r.h + 4 }, u * 0.6f, WithAlpha(tier, 0.85f * k));
@@ -4213,13 +4302,27 @@ static void DrawOverlay(int w, int h)
             Text(l2, tx, r.y + u * 1.25f, Fit(l2, s2, r.x + r.w - tx - u * 0.5f), WithAlpha(th.text, k));
         }
     }
+    // (0.5) the notice (A2Tela): from the left edge, a coloured part with one word and a cream part with the message,
+    // slanted like the menu's header; it slides in and out
     if (!gToast.empty() && SDL_GetTicks64() < gToastUntil)
     {
-        float ts = u * 0.75f, tw = TextWidth(gToast, ts);
-        Rect r { (w - tw) / 2 - u * 0.8f, h - u * 3.2f, tw + u * 1.6f, ts + u * 0.8f };
-        RoundRect(r, u * 0.4f, WithAlpha(th.panel, 0.95f));
-        Text(gToast, w / 2.f, r.y + u * 0.35f, ts, th.text, 1);
+        const Uint64 now = SDL_GetTicks64();
+        const float left = (float)(gToastUntil - now);
+        const float k = std::min(1.f, left / 250.f);
+        const std::string titulo = gToastTitulo.empty() ? T("AVISO", "NOTICE") : gToastTitulo;
+        const float ts = 20 * s, ms = 16 * s;
+        const float wt = TextWidth(titulo, ts, F_Title) + 48 * s;
+        const float wm = std::min((float)w * 0.6f, TextWidth(gToast, ms, F_Bold) + 42 * s);
+        const float hh = 50 * s, lean = hh * 0.2493f, y = 26 * s;
+        const float slide = (1 - EaseOut(k)) * (wt + wm + 40 * s);
+        const float x0 = -slide;
+        RoundRect({ x0 + 4 * s, y + 6 * s, wt + wm, hh }, 10 * s, WithAlpha({ 0, 0, 0, 1 }, 0.18f));   // shadow
+        Poly4(x0 + wt - 8 * s + lean / 2, y, x0 + wt + wm + lean / 2, y, x0 + wt + wm - lean / 2, y + hh, x0 + wt - 8 * s - lean / 2, y + hh, pal.card);
+        FillRect({ x0, y, wt, hh }, pal.accent);
+        Text(titulo, x0 + 30 * s, y + (hh - ts) / 2 - 1 * s, ts, pal.onHeader, 0, F_Title);
+        Text(gToast, x0 + wt + 12 * s, y + (hh - ms) / 2 - 1 * s, Fit(gToast, ms, wm - 30 * s), pal.text, 0, F_Bold);
     }
+    (void)th;
 }
 
 // ---------------------------------------------------------------------------
@@ -4392,6 +4495,7 @@ static void OpenMenu()
 #endif
     gMenu.open = true;
     gMenu.sub = -1;
+    gMenuDiscoGen++;   // (what changed on the disk while the game ran: read again)
     gMenu.scrollY = 0;
     if (const char* p = getenv("PORTE_MENUPAGE")) { gMenu.page = std::clamp(atoi(p), 0, P_Count - 1); gMenu.sel = 0; }   // testing aid
     if (const char* p = getenv("PORTE_MENUSUB")) gMenu.sub = atoi(p);                                                  // testing aid
@@ -4499,11 +4603,13 @@ static void PhotoPad(float dt, float speed, float turn, float mv[3])
     gPhoto.pitch = std::clamp(gPhoto.pitch - ax(SDL_CONTROLLER_AXIS_RIGHTY) * turn * 1.5f, -1.5f, 1.5f);
     if (SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) gPhoto.zoom = std::min(6.f, gPhoto.zoom * (1 + dt));
     if (SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) gPhoto.zoom = std::max(0.5f, gPhoto.zoom / (1 + dt));
-    static bool yWas = false, bWas = false;
+    static bool yWas = false, bWas = false, aWas = true;
     const bool y = SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_Y), b = SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_B);
+    const bool a = SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_A);   // (0.5) the picture from the controller too
     if (y && !yWas) gPhoto.hideHud = !gPhoto.hideHud;
     if (b && !bWas) StopPhoto();
-    yWas = y; bWas = b;
+    if (a && !aWas) RequestShot(ShotPath());
+    yWas = y; bWas = b; aWas = a;
 }
 static void PadSet(int b, bool down)
 {
@@ -4925,6 +5031,9 @@ static void SyncPresenter()
     Porte::gRate = FgRate();
     Porte::gVsync = gCfg.vsync;
     Porte::gMenuOpen = gMenu.open;
+    // (0.5) the menu moves at the player's frame rate: their smoothness (Gráficos > Fluidez), else the monitor's
+    // (it was 60 with the game paused behind it)
+    Porte::gMenuHz = std::clamp(gCfg.interpFps > 0 ? std::min(gCfg.interpFps, std::max(60, MonitorHz())) : std::max(60, MonitorHz()), 30, 400);
     Porte::gHold = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause;
     PorteLog::holdFlag = Porte::gHold || gPhoto.on;
 }
@@ -5604,6 +5713,12 @@ int main(int argc, char** argv)
             static bool menuOpened = false, menuTabbed = false;
             if (const char* mo = GETENV_ONCE("PORTE_MENUOPENAT"); mo && !menuOpened && el >= (Uint64)(atof(mo) * 1000)) { menuOpened = true; std::lock_guard<std::recursive_mutex> lk(gUiMutex); OpenMenu(); }
             if (const char* mt = GETENV_ONCE("PORTE_MENUTABAT"); mt && !menuTabbed && el >= (Uint64)(atof(mt) * 1000)) { menuTabbed = true; std::lock_guard<std::recursive_mutex> lk(gUiMutex); SetPage((gMenu.page + 1) % P_Count); }
+            // (0.5) PORTE_AVISO_TESTE=s: the "saved" notice at s seconds (what F5 shows)
+            if (const char* at = GETENV_ONCE("PORTE_AVISO_TESTE"); at && el >= (Uint64)(atof(at) * 1000))
+            {
+                static bool avisoFeito = false;
+                if (!avisoFeito) { avisoFeito = true; ToastT(T("SALVO", "SAVED"), T("Estado 3  ·  ", "State 3  ·  ") + HotName(H_Load) + T(" para carregar", " to load"), 4000); }
+            }
             // PORTE_FOTO_TESTE="t,yaw,pitch,x,y,z,zoom,hud": the photo mode at t seconds with that camera (hud 1 = shown)
             {
                 static bool photoDone = false;
@@ -6126,6 +6241,7 @@ int main(int argc, char** argv)
                 vb0 = vb;
             }
             const int shown = (int)std::lround(gPresents.exchange(0) / secs);
+            if (hidden) fprintf(stderr, "stats: tela %d FPS (menu %s)\n", shown, gMenu.open ? "aberto" : "fechado");   // (testing: the menu's rate)
             gAccGameFrames = 0;
             gAccSpeed = gAccTime = 0;
             // what the screen shows in total first, then what the game itself draws
@@ -6146,7 +6262,7 @@ int main(int argc, char** argv)
             }
             {
                 std::lock_guard<std::recursive_mutex> lk(gUiMutex);
-                if (!gMenu.open) gFpsText = b;
+                if (!gMenu.open) { gFpsText = b; gFpsTela = shown; gFpsJogo = fps; gFpsVel = speed; }
             }
             std::string title = std::string(kGameName) + (gCfg.showFps ? std::string("  -  ") + b : "");
             SDL_SetWindowTitle(gWindow.win, title.c_str());
