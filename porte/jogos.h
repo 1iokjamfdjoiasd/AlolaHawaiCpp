@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 namespace Jogos
@@ -31,6 +32,19 @@ inline const Jogo* Por(uint64_t titleId)
         if (j.tidLow == (uint32_t)(titleId & 0xFFFFFFFF) && (titleId >> 32) == 0x00040000) return &j;
     return nullptr;
 }
+
+// (09/12) RecompLauncher (RECOMPLAUNCHER_DATA = a pasta de dados que ele dá ao jogo): o passo de preparação dele
+// (exe --prepare -> Instalador.exe) monta o jogo (jogo\<cxi>) e o código nativo em <dados>\build\, não ao lado do exe
+// (a pasta bin\ é da release: o RecompLauncher a troca a cada atualização). Fora dele: a pasta do exe, como sempre
+inline std::wstring PastaMontada(const std::wstring& exeDir)
+{
+    const wchar_t* d = _wgetenv(L"RECOMPLAUNCHER_DATA");
+    if (!d || !*d) return exeDir;
+    std::wstring s = d;
+    if (s.back() != L'\\' && s.back() != L'/') s += L'\\';
+    return s + L"build\\";
+}
+inline bool SobRecompLauncher() { const char* r = getenv("RECOMPLAUNCHER"); return r && r[0] == '1'; }
 
 // o jogo desta execução (o Ultra Moon até se saber qual é)
 inline const Jogo* gAtual = &kJogos[0];

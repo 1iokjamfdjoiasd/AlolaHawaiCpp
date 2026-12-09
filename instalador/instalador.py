@@ -10,6 +10,8 @@ Vários jogos podem ficar na mesma pasta (um exe só; cada um com o seu cxi, a s
 Depois disso a ROM não é mais necessária.
 
 uso: Instalar.bat (janela)   ou   python -I instalador.py --auto <rom.3ds> <pasta>
+     (09/12) RecompLauncher: PokemonUltraMoon-Recomp.exe --prepare --data=<dados> --rom-um=<rom> ... (sem janela;
+     monta só o jogo e o código nativo em <dados>\build; ver preparar())
 """
 import concurrent.futures
 import os
@@ -61,14 +63,19 @@ def _idioma_en():
     forcado = os.environ.get('INSTALADOR_LANG')
     if forcado:
         return forcado != 'pt'
-    try:
-        with open(os.path.join(os.environ.get('APPDATA', ''), 'Pokemon Ultra Moon', 'config.ini'), encoding='utf-8',
-                  errors='replace') as f:
-            for l in f:
-                if l.startswith('idioma='):
-                    return l.strip()[7:] != '0'
-    except OSError:
-        pass
+    # (09/12) under RecompLauncher the game's config.ini is in the data folder it gives
+    for cfg in (os.path.join(os.environ.get('RECOMPLAUNCHER_DATA', ''), 'config.ini') if os.environ.get('RECOMPLAUNCHER_DATA') else None,
+                os.path.join(os.environ.get('APPDATA', ''), 'Pokemon Ultra Moon', 'config.ini')):
+        if not cfg:
+            continue
+        try:
+            with open(cfg, encoding='utf-8', errors='replace') as f:
+                for l in f:
+                    if l.startswith('idioma='):
+                        return l.strip()[7:] != '0'
+            return True
+        except OSError:
+            pass
     return True
 
 
@@ -127,8 +134,9 @@ def _recentes_sao_os_daqui(src, dst):
         return True
 
 
-def instalar(rom, dest, log, progresso):
-    """log(texto), progresso(etapa 0..1 geral, texto da etapa)"""
+def instalar(rom, dest, log, progresso, so_jogo=False):
+    """log(texto), progresso(etapa 0..1 geral, texto da etapa). so_jogo (09/12, RecompLauncher): only the game (cxi)
+    and its native code in dest - the program, the launcher, the lists and the icons stay in the package's bin\\"""
     t0 = time.time()
     info = conferir_rom(rom)
     log(f'ROM: {info["nome"]} ({info["tamanho"] / 2**30:.2f} GB ' + T('da parte principal)', 'main part)'))
@@ -288,6 +296,12 @@ def instalar(rom, dest, log, progresso):
             except OSError:
                 pass
 
+    if so_jogo:
+        shutil.rmtree(comp, ignore_errors=True)
+        progresso(1.0, T('Pronto!', 'Done!'))
+        log(T(f'{info["nome"]} pronto em {(time.time() - t0) / 60:.1f} min.', f'{info["nome"]} ready in {(time.time() - t0) / 60:.1f} min.'))
+        return info
+
     # 5. the program (shared by the four games), this game's list, its shortcut; clean up
     progresso(0.97, T('Copiando o programa...', 'Copying the program...'))
     src_exe = os.path.join(RAIZ, 'bin', EXE)
@@ -374,10 +388,10 @@ def limpar(dest):
                 pass
 
 
-def instalar_seguro(rom, dest, log, progresso):
+def instalar_seguro(rom, dest, log, progresso, so_jogo=False):
     """instalar() with messages a person understands (no traceback) and the leftovers cleaned on failure"""
     try:
-        instalar(rom, dest, log, progresso)
+        return instalar(rom, dest, log, progresso, so_jogo)
     except Erro:
         limpar(dest)
         raise
@@ -552,6 +566,109 @@ def janela():
     root.mainloop()
 
 
+# ------------------------------------------------------------------ RecompLauncher (09/12)
+# Its setup step ("prepare" in recomplauncher.json): no window, nothing asked; "progress <0-1> <text>" lines on stdout
+# (UTF-8); a wrong ROM -> "wrong-input <id> <reason>"; the reason of a failure printed LAST; exit 0 when it worked.
+# Builds the game (jogo\<cxi>) and its native code in <data>\build, where the exe looks for them under RecompLauncher
+# (jogos.h PastaMontada). It runs again after every release: a game already built by the same translator from the same
+# ROM prints "progress 1 Already built" and builds nothing.
+GERADOR_VERSAO = '1'   # bump when what the translation makes changes (then a new release builds the games again)
+ENTRADAS = {'rom-um': 0x00040000001B5100, 'rom-us': 0x00040000001B5000, 'rom-sun': 0x0004000000164800,
+            'rom-moon': 0x0004000000175E00}
+
+
+def _saida_utf8():
+    """the Instalador.exe has no console (a window program): the launcher's pipe is reopened from the std handle"""
+    if sys.stdout is None or getattr(sys.stdout, 'fileno', None) is None:
+        try:
+            import ctypes
+            import msvcrt
+            h = ctypes.windll.kernel32.GetStdHandle(-11)   # STD_OUTPUT_HANDLE
+            if h in (0, -1, None):
+                raise OSError
+            sys.stdout = open(msvcrt.open_osfhandle(h, os.O_WRONLY), 'w', encoding='utf-8', buffering=1, closefd=False)
+        except Exception:
+            sys.stdout = open(os.devnull, 'w')
+    else:
+        try:
+            sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
+        except Exception:
+            pass
+    sys.stderr = sys.stdout
+
+
+def _marca(dest, info):
+    return os.path.join(dest, f'montado{info["suf"] or "_ultramoon"}.txt')
+
+
+def _assinatura(info):
+    return f'{GERADOR_VERSAO}|{info["program_id"]:016X}|{info["tamanho"]}'
+
+
+def preparar(argv):
+    _saida_utf8()
+    data = next((a[7:] for a in argv if a.startswith('--data=')), '') or os.environ.get('RECOMPLAUNCHER_DATA', '')
+    roms = [(a[2:a.index('=')], a[a.index('=') + 1:]) for a in argv
+            if a.startswith('--rom-') and '=' in a and a[2:a.index('=')] in ENTRADAS]
+    if not data:
+        print(T('Falta a pasta de dados (--data).', 'The data folder is missing (--data).'))
+        return 2
+    dest = os.path.join(data, 'build')
+    os.makedirs(dest, exist_ok=True)
+    if not roms:   # run again (a new release) without the ROM: what is built stays
+        if any(f.startswith('montado') for f in os.listdir(dest)):
+            print('progress 1 Already built', flush=True)
+            return 0
+        print(T('Escolha a ROM do jogo no RecompLauncher.', "Choose the game's ROM in RecompLauncher."))
+        return 2
+    feitos = 0
+    for n, (entrada, rom) in enumerate(roms):
+        try:
+            info = conferir_rom(rom)
+        except FileNotFoundError:
+            print(f'wrong-input {entrada} ' + T('Esse arquivo não existe mais. Escolha a ROM de novo.', 'That file is no longer there. Choose the ROM again.'), flush=True)
+            return 1
+        except (Erro, OSError) as e:
+            print(f'wrong-input {entrada} {e}', flush=True)
+            return 1
+        if info['program_id'] != ENTRADAS[entrada]:
+            print(f'wrong-input {entrada} ' + T(f'Essa ROM é de {info["nome"]}, não deste jogo.', f'That ROM is {info["nome"]}, not this game.'), flush=True)
+            return 1
+        marca = _marca(dest, info)
+        try:
+            with open(marca, encoding='utf-8') as f:
+                pronto = f.read().strip() == _assinatura(info)
+        except OSError:
+            pronto = False
+        if pronto and os.path.exists(os.path.join(dest, info['dll'])) and \
+                os.path.exists(os.path.join(dest, 'jogo', info['cxi'])):
+            feitos += 1
+            continue
+        try:   # a build cut short never looks finished
+            os.remove(marca)
+        except OSError:
+            pass
+        base, parte = n / len(roms), 1 / len(roms)
+        ult = [-1.0, '']
+
+        def prog(p, t, base=base, parte=parte):
+            v = base + parte * p
+            if v - ult[0] >= 0.005 or t.split(':')[0] != ult[1] or p >= 1:
+                ult[0], ult[1] = v, t.split(':')[0]
+                print(f'progress {v:.3f} {t}', flush=True)
+        try:
+            instalar_seguro(rom, dest, lambda t: print(t, flush=True), prog, so_jogo=True)
+        except Erro as e:
+            print(T('A preparação não terminou:', 'The setup did not finish:'), flush=True)
+            print(str(e), flush=True)
+            return 1
+        with open(marca, 'w', encoding='utf-8') as f:
+            f.write(_assinatura(info) + '\n')
+    if feitos == len(roms):
+        print('progress 1 Already built', flush=True)
+    return 0
+
+
 def rodar_ferramenta():
     """Instalador.exe --ferramenta <extrair|gerar> args: runs the translation tool packed inside the exe"""
     import runpy
@@ -568,6 +685,15 @@ if __name__ == '__main__':
     if len(sys.argv) >= 3 and sys.argv[1] == '--ferramenta':
         rodar_ferramenta()
         sys.exit(0)
+    if len(sys.argv) >= 2 and sys.argv[1] == '--prepare':   # (09/12) RecompLauncher's setup step
+        try:
+            sys.exit(preparar(sys.argv[2:]))
+        except SystemExit:
+            raise
+        except Exception:
+            print(traceback.format_exc()[-1500:], flush=True)
+            print(T('Erro inesperado na preparação.', 'Unexpected error during the setup.'), flush=True)
+            sys.exit(1)
     if len(sys.argv) >= 4 and sys.argv[1] == '--auto':
         ult = [0.0]
 
