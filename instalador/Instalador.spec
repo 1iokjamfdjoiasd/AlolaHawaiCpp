@@ -37,7 +37,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,   # (0.5) never packed: packed executables are flagged far more often
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,
@@ -47,4 +47,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=[os.path.join(RAIZ, 'porte', 'PokemonUM.ico')],
+    version=os.path.join(SPECPATH, 'versao_instalador.txt'),   # (0.5) name, version and description in the exe
 )

@@ -1,1 +1,32 @@
+// (0.5) icon and version information (Properties > Details): a program with no identity is one more point against it
+// in some antivirus heuristics
+#include <winver.h>
 1 ICON "../PokemonUM.ico"
+1 VERSIONINFO
+FILEVERSION 0,5,0,0
+PRODUCTVERSION 0,5,0,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "AlolaHawaiCpp (open source project, GPLv2+)"
+            VALUE "FileDescription", "AlolaHawaiCpp launcher: opens the four games, updates and backs up the saves"
+            VALUE "FileVersion", "0.5.0"
+            VALUE "InternalName", "Pokemon Alola PC"
+            VALUE "LegalCopyright", "GPLv2 or later - https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp"
+            VALUE "OriginalFilename", "Pokemon Alola PC.exe"
+            VALUE "ProductName", "AlolaHawaiCpp"
+            VALUE "ProductVersion", "0.5.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
