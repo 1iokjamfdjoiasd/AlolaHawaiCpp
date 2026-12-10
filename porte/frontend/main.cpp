@@ -5646,6 +5646,39 @@ int main(int argc, char** argv)
         else if (argc > 1) rom = argv[1];
     }
 #ifdef PORTE_GAME_UM
+    // (10/12, v0.5.0.1) RecompLauncher fills only {input:...} in a game's own arguments, not {data}: the release of
+    // 0.5 passed "{data}/build/jogo/<cxi>" and the game got it as it was (GitHub issue: "Failed to load file
+    // {data}/build/jogo/ultrasun.cxi"). Now each game is "--jogo=<id>" (its built copy in the data folder), and a
+    // "{data}" that still arrives is filled here with RECOMPLAUNCHER_DATA (or recompdata next to the exe)
+    {
+        wchar_t exe[MAX_PATH * 2] = L"";
+        GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
+        std::wstring dir = exe;
+        dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);
+        if (rom.rfind("--jogo=", 0) == 0)
+        {
+            const std::string id = rom.substr(7);
+            static const struct { const char* id; uint32_t tid; } kIds[] = {
+                { "ultramoon", 0x001B5100 }, { "ultrasun", 0x001B5000 }, { "sun", 0x00164800 }, { "moon", 0x00175E00 } };
+            rom.clear();
+            for (const auto& k : kIds)
+                if (id == k.id)
+                    if (const Jogos::Jogo* j = Jogos::Por(0x0004000000000000ull | k.tid))
+                        rom = Narrow(Jogos::PastaMontada(dir) + L"jogo\\" + j->cxi);
+            if (rom.empty() || !FileUtil::Exists(rom))
+            {
+                LOG_CRITICAL(Frontend, "--jogo={}: o jogo preparado nao foi encontrado ({})", id, rom);
+                return 2;   // (RecompLauncher shows recomplauncher.json's exit_codes "2": press Set Up Again)
+            }
+        }
+        else if (const size_t p = rom.find("{data}"); p != std::string::npos)
+        {
+            const wchar_t* d = _wgetenv(L"RECOMPLAUNCHER_DATA");
+            std::wstring base = d && *d ? std::wstring(d) : dir + L"recompdata";
+            while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) base.pop_back();
+            rom.replace(p, 6, Narrow(base));
+        }
+    }
     // installed by the installer: the game next to the exe (jogo\<cxi>), no ROM needed.
     // Each installed game has its own "Jogar Pokemon <jogo>.bat" that passes its cxi; opened
     // without one, the first installed game of jogos.h (Ultra Moon, Ultra Sun, Sun, Moon) is used.

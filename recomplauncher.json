@@ -41,28 +41,28 @@
     {
       "id": "ultramoon",
       "name": "Pokémon Ultra Moon",
-      "args": ["{data}/build/jogo/momiji.cxi"],
+      "args": ["--jogo=ultramoon"],
       "inputs": ["rom-um"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5100/data"]
     },
     {
       "id": "ultrasun",
       "name": "Pokémon Ultra Sun",
-      "args": ["{data}/build/jogo/ultrasun.cxi"],
+      "args": ["--jogo=ultrasun"],
       "inputs": ["rom-us"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5000/data"]
     },
     {
       "id": "sun",
       "name": "Pokémon Sun",
-      "args": ["{data}/build/jogo/sun.cxi"],
+      "args": ["--jogo=sun"],
       "inputs": ["rom-sun"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00164800/data"]
     },
     {
       "id": "moon",
       "name": "Pokémon Moon",
-      "args": ["{data}/build/jogo/moon.cxi"],
+      "args": ["--jogo=moon"],
       "inputs": ["rom-moon"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00175e00/data"]
     }
