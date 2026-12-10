@@ -1433,7 +1433,8 @@ static void ChecaAtualizacaoJogo()
         const char* teste = getenv("PORTE_ATUALIZA_API");   // (test aid: a local server)
         if (teste) api.assign(teste, teste + strlen(teste));
         std::string js, tag, url;
-        if (!HttpGetTexto(api, js)) return;
+        // (v0.5.0.1) the old account name first, the new one when it does not answer (atualiza.h)
+        if (!HttpGetTexto(api, js) && (teste || (js.clear(), !HttpGetTexto(Atualiza::kApiNova, js)))) return;
         const std::string atual = getenv("PORTE_VERSAO_TESTE") ? getenv("PORTE_VERSAO_TESTE") : PORTE_VERSAO;   // (test aid)
         if (!Atualiza::AchaNova(js, atual, teste != nullptr, tag, url)) return;
         { std::lock_guard<std::mutex> l(gNovaMutex); gNovaVersaoJogo = tag; }

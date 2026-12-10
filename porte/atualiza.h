@@ -19,6 +19,12 @@ namespace Atualiza
 
 inline const wchar_t* kApi = L"https://api.github.com/repos/1iokjamfdjoiasd/AlolaHawaiCpp/releases?per_page=20";
 inline const char* kDownload = "https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases/download/";
+// (10/12, v0.5.0.1) the account will be renamed to IloveRTX5090 later: the old name is asked first and the new one only
+// when the old one does not answer (after the rename, the old name is kept by an empty account: 404 -> the new one).
+// The links of either name are accepted - always from GitHub's own answer for this project
+inline const wchar_t* kApiNova = L"https://api.github.com/repos/IloveRTX5090/AlolaHawaiCpp/releases?per_page=20";
+inline const char* kDownloadNova = "https://github.com/IloveRTX5090/AlolaHawaiCpp/releases/download/";
+inline bool LinkNosso(const std::string& u) { return u.rfind(kDownload, 0) == 0 || u.rfind(kDownloadNova, 0) == 0; }
 
 // the stage of a version: 0 alpha, 1 beta, 2 rc, 3 final (no suffix), -1 unknown suffix
 inline int Estagio(const std::string& sufixo)
@@ -175,7 +181,7 @@ inline bool AchaNova(const std::string& js, const std::string& atual, bool qualq
         });
         (void)b;
         if (rascunho || t.empty() || u.empty()) return;
-        if (u.rfind(kDownload, 0) != 0 && !qualquerLink) return;
+        if (!LinkNosso(u) && !qualquerLink) return;
         int e = 3;
         const auto v = Versao(t, &e);
         if (v.empty() || e < 0 || (e != canal && e != 3)) return;   // another channel (or an unknown suffix)
