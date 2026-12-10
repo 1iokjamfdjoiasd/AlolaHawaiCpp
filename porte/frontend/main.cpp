@@ -1062,7 +1062,11 @@ static std::vector<BackupInfo> ListaBackups()
     static int gen = -1;
     return Cacheado(v, at, gen, ListaBackupsDisco);
 }
-static bool BackupGameSave();
+// (10/12, v0.6.1, Astra S01) the result of a backup of the save: made now, the last backup is already equal, there is
+// no save to back up, or it failed (could not read the save whole, or could not write the copy)
+enum class Bk { Feito, Igual, SemSave, Falhou };
+static Bk BackupGameSaveR();
+static bool BackupGameSave() { return BackupGameSaveR() == Bk::Feito; }
 static void ReiniciaJogo();
 // restore a backup: the save of now is backed up first, the copy goes in through a temporary, and the game restarts
 // (it reads the save again when it starts). A backup that does not look like a save of this game is refused
@@ -1071,7 +1075,14 @@ static void RestauraBackup(const std::string& path)
     std::ifstream in(P(path), std::ios::binary);
     std::vector<u8> d((std::istreambuf_iterator<char>(in)), {});
     if (!ResumoDoSave(d).ok) { Toast(T("Esse backup não parece um save válido: nada foi trocado", "That backup does not look like a valid save: nothing was replaced"), 4000); return; }
-    BackupGameSave();   // (the save of now, in case the player wants it back)
+    // (10/12, v0.6.1, Astra S01) the save of now must be safe first: copied now, already equal to the last backup, or
+    // there is no save at all. A backup that FAILED stops the restore (before, it went on and the save of now was lost)
+    if (BackupGameSaveR() == Bk::Falhou)
+    {
+        Toast(T("Não consegui fazer o backup do save de agora (disco cheio ou sem permissão?): nada foi trocado",
+                "Could not back up the save of now (disk full or no permission?): nothing was replaced"), 6000);
+        return;
+    }
     const std::string fin = GameSavePath(), tmp = fin + ".restaurando";
     bool ok = false;
     {
@@ -1087,18 +1098,35 @@ static void RestauraBackup(const std::string& path)
         return;
     }
     gMenuDiscoGen++;
+    {   // (10/12, v0.6.1, Astra S04) as the launcher does: the next start skips "Continue where you left off" once (the
+        // automatic state is from before the restore; it stays for a choice by hand)
+        char mark[48];
+        snprintf(mark, sizeof(mark), "sem_retomar_%08x.txt", (unsigned)(gProgramId & 0xFFFFFFFF));
+        std::ofstream m(P(gDataDir + mark));
+        m << "restaurado pelo jogo\n";
+    }
     fprintf(stderr, "save: backup restaurado (%s), reiniciando\n", path.c_str());
     ReiniciaJogo();
     ToastT(T("RESTAURADO", "RESTORED"), T("Save do backup: o jogo reiniciou", "Save from the backup: the game restarted"), 4000);
 }
-static bool BackupGameSave()
+static Bk BackupGameSaveR()
 {
-    std::ifstream f(P(GameSavePath()), std::ios::binary);
-    std::vector<u8> d((std::istreambuf_iterator<char>(f)), {});
-    if (d.size() < 0x1000) return false;
     namespace fs = std::filesystem;
-    const fs::path dir(Widen(SaveBackupDir()));
     std::error_code ec;
+    {   // no save file at all = nothing to protect; a save that is there but cannot be read whole = failure
+        const DWORD a = GetFileAttributesW(Widen(GameSavePath()).c_str());
+        if (a == INVALID_FILE_ATTRIBUTES)
+        {
+            const DWORD e = GetLastError();
+            if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) return Bk::SemSave;
+            return Bk::Falhou;
+        }
+    }
+    std::ifstream f(P(GameSavePath()), std::ios::binary);
+    if (!f) return Bk::Falhou;
+    std::vector<u8> d((std::istreambuf_iterator<char>(f)), {});
+    if (d.size() < 0x1000) return Bk::Falhou;
+    const fs::path dir(Widen(SaveBackupDir()));
     fs::create_directories(dir, ec);
     std::vector<fs::path> old;
     for (const auto& e : fs::directory_iterator(dir, ec))
@@ -1109,15 +1137,18 @@ static bool BackupGameSave()
     {
         std::ifstream g(old.back(), std::ios::binary);
         std::vector<u8> last((std::istreambuf_iterator<char>(g)), {});
-        if (last == d) return false;   // (unchanged)
+        if (last == d) return Bk::Igual;   // (unchanged)
     }
-    char name[64];
+    char base[64];
     const time_t t = time(nullptr);
-    strftime(name, sizeof(name), "main_%Y%m%d_%H%M%S.bin", localtime(&t));
+    strftime(base, sizeof(base), "main_%Y%m%d_%H%M%S", localtime(&t));
+    // (v0.6.1) a name of its own, also with two backups in the same second
+    std::string name = std::string(base) + ".bin";
+    for (int i = 2; fs::exists(dir / name, ec) && i < 100; i++) name = std::string(base) + "_" + std::to_string(i) + ".bin";
     // (04/12, v0.3, Astra 6ª #19) written to a temporary, read back and compared, and only then given its name; the
     // oldest copies are removed only after the new one is in place (a failed write never costs a good backup)
-    const fs::path fin = dir / name, tmp = dir / (std::string(name) + ".parcial");
-    if (fs::exists(fin, ec)) return false;   // (one this second already)
+    const fs::path fin = dir / name, tmp = dir / (name + ".parcial");
+    if (fs::exists(fin, ec)) return Bk::Falhou;
     bool ok = false;
     {
         std::ofstream o(tmp, std::ios::binary);
@@ -1137,12 +1168,12 @@ static bool BackupGameSave()
     {
         fs::remove(tmp, ec);
         fprintf(stderr, "save: o backup FALHOU (disco cheio ou sem permissão?); os backups antigos foram mantidos\n");
-        return false;
+        return Bk::Falhou;
     }
     old.push_back(fin);
     while (old.size() > 10) { fs::remove(old.front(), ec); old.erase(old.begin()); }
-    fprintf(stderr, "save: backup %s\n", name);
-    return true;
+    fprintf(stderr, "save: backup %s\n", name.c_str());
+    return Bk::Feito;
 }
 // Jogo > Mods: the Azahar loads ONE mod per game, from <load>\mods\<title id>\ (LayeredFS: its romfs\ replaces the
 // game's files). The library <data>\mods\<game>\<name>\ keeps the others; turning one on moves it into place (the one
@@ -1195,6 +1226,16 @@ static std::vector<std::string> ModListDisco()
     std::sort(out.begin(), out.end());
     return out;
 }
+// (10/12, v0.6.1, Astra F01) a mod's name is used as ONE folder inside the library and nothing else: no drive, no
+// slash, no "..", no characters Windows does not allow in a name (porte_mod_nome.txt is a file anyone can edit)
+static bool NomeDeModSeguro(const std::string& n)
+{
+    if (n.empty() || n.size() > 120 || n == "." || n == "..") return false;
+    for (unsigned char c : n)
+        if (c < 32 || strchr("<>:\"/\\|?*", c)) return false;
+    if (n.back() == '.' || n.back() == ' ') return false;
+    return true;
+}
 // turns on the library's mod 'name' ("" = none: the original game); true when something changed
 static bool ModSet(const std::string& name)
 {
@@ -1202,6 +1243,7 @@ static bool ModSet(const std::string& name)
     std::error_code ec;
     const fs_m::path act = ModActiveDir(), lib = ModLibDir();
     fs_m::create_directories(lib, ec);
+    if (!name.empty() && !NomeDeModSeguro(name)) { fprintf(stderr, "mods: nome recusado (%s)\n", name.c_str()); return false; }
     // (04/12, v0.3, Astra 6ª #22) the chosen mod must exist before the active one is moved away
     const fs_m::path src = name.empty() ? fs_m::path() : lib / fs_m::path(Widen(name));
     if (!name.empty() && !fs_m::is_directory(src, ec)) { fprintf(stderr, "mods: %s não existe na biblioteca\n", name.c_str()); return false; }
@@ -1210,6 +1252,9 @@ static bool ModSet(const std::string& name)
     {
         std::string old;
         { std::ifstream f(act / "porte_mod_nome.txt"); std::getline(f, old); }
+        while (!old.empty() && (old.back() == '\r' || old.back() == ' ')) old.pop_back();
+        // a name from the file that is not one plain folder name is not used as a path (it went outside the library)
+        if (!old.empty() && !NomeDeModSeguro(old)) { fprintf(stderr, "mods: nome do mod ativo recusado (%s)\n", old.c_str()); old.clear(); }
         if (old.empty()) { char b[48]; const time_t t = time(nullptr); strftime(b, sizeof(b), "mod_antigo_%Y%m%d_%H%M%S", localtime(&t)); old = b; }
         back = lib / fs_m::path(Widen(old));
         for (int i = 2; fs_m::exists(back, ec) && i < 100; i++) back = lib / fs_m::path(Widen(old + "_" + std::to_string(i)));
@@ -1432,17 +1477,28 @@ static void ContagemAnonima(const std::string& jogo)
 {
     wchar_t ad[MAX_PATH * 2] = L"";
     if (!GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2)) return;
+    // (10/12, v0.6.1, Astra L02/L03) the consent file is written ONLY by the launcher (the player's choice); the day of
+    // the last count is in a file of its own. Before, the game rewrote "consentimento=1" and could undo a "no" the
+    // launcher had just saved
     const std::wstring arq = std::wstring(ad) + L"\\Pokemon Ultra Moon\\telemetria.txt";
-    bool sim = false;
-    std::string dia;
-    {
+    const std::wstring arqDia = std::wstring(ad) + L"\\Pokemon Ultra Moon\\telemetria_dia.txt";
+    auto le = [&](std::string* dia) {
+        bool s = false;
         std::ifstream f(arq.c_str());
         for (std::string l; std::getline(f, l);)
         {
             if (!l.empty() && l.back() == '\r') l.pop_back();
-            if (l.rfind("consentimento=", 0) == 0) sim = l.substr(14) == "1";
-            else if (l.rfind("dia=", 0) == 0) dia = l.substr(4);
+            if (l.rfind("consentimento=", 0) == 0) s = l.substr(14) == "1";
+            else if (dia && l.rfind("dia=", 0) == 0) *dia = l.substr(4);   // (before 0.6.1 the day was kept here)
         }
+        return s;
+    };
+    std::string dia;
+    const bool sim = le(&dia);
+    {
+        std::ifstream f(arqDia.c_str());
+        std::string l;
+        if (std::getline(f, l)) { while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back(); dia = l; }
     }
     const char* teste = getenv("PORTE_TELE_URL");   // (test aid: another place to send to, every time)
     if (!sim) return;
@@ -1451,11 +1507,8 @@ static void ContagemAnonima(const std::string& jogo)
     char hoje[16];
     snprintf(hoje, sizeof(hoje), "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
     if (dia == hoje && !teste) return;
-    {
-        std::ofstream f(arq.c_str());
-        f << "# dados anonimos: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n"
-          << "consentimento=1\n" << "dia=" << hoje << "\n";
-    }
+    { std::ofstream f(arqDia.c_str()); f << hoje << "\n"; }   // (the day of this try: at most one a day)
+    if (!le(nullptr)) return;   // (read again right before sending: a "no" saved meanwhile wins)
     auto enc = [](const std::string& s) {
         std::string o;
         for (unsigned char ch : s)
@@ -2972,7 +3025,11 @@ static std::vector<MenuItem> BuildItems(int page)
                          "Each time the game opens, a copy of the save goes to the backups folder (the 10 newest; only when the save changed)") });
         it.back().def = T("Ligado", "On");
         it.push_back({ T("Fazer backup do save agora", "Back up the save now"), "", nullptr, [] {
-            Toast(BackupGameSave() ? T("Backup feito", "Backup done") : T("Nada novo: o último backup já é igual ao save", "Nothing new: the last backup equals the save")); } });
+            const Bk r = BackupGameSaveR();
+            Toast(r == Bk::Feito ? T("Backup feito", "Backup done")
+                  : r == Bk::Igual ? T("Nada novo: o último backup já é igual ao save", "Nothing new: the last backup equals the save")
+                  : r == Bk::SemSave ? T("Ainda não há save para guardar", "There is no save to keep yet")
+                                     : T("O backup falhou (disco cheio ou sem permissão?)", "The backup failed (disk full or no permission?)")); } });
         it.back().kind = K_Action;
         it.push_back({ T("Abrir a pasta de backups", "Open the backups folder"), "", nullptr, [] {
             CreateDirectoryW(Widen(gDataDir + "backups").c_str(), nullptr); CreateDirectoryW(Widen(SaveBackupDir()).c_str(), nullptr); OpenPath(SaveBackupDir()); } });
@@ -2980,8 +3037,11 @@ static std::vector<MenuItem> BuildItems(int page)
         {   // (0.5) the kept backups: choosing one twice (within 5 s) restores it
             const std::vector<BackupInfo> bs = ListaBackups();
             if (!bs.empty()) it.push_back(Titulo(T("BACKUPS GUARDADOS", "KEPT BACKUPS")));
+            // (10/12, v0.6.1, Astra S13) the first choice is valid only in THIS opening of the menu and on the same item:
+            // closing the menu or moving to another line cancels it
             static std::string pendente;
-            static double pendenteAte = 0;
+            static double pendenteAte = 0, pendenteMenu = -1;
+            static int pendenteSel = -1;
             for (const BackupInfo& b : bs)
             {
                 char tm[32];
@@ -2990,9 +3050,17 @@ static std::vector<MenuItem> BuildItems(int page)
                                                : T("não parece um save", "does not look like a save");
                 const std::string path = b.path;
                 it.push_back({ b.quando, val, nullptr, [path] {
-                                   if (pendente == path && NowSec() < pendenteAte) { pendente.clear(); gMenu.open = false; RestauraBackup(path); return; }
+                                   if (pendente == path && NowSec() < pendenteAte && pendenteMenu == gMenu.openT && pendenteSel == gMenu.sel)
+                                   {
+                                       pendente.clear();
+                                       gMenu.open = false;
+                                       RestauraBackup(path);
+                                       return;
+                                   }
                                    pendente = path;
                                    pendenteAte = NowSec() + 5;
+                                   pendenteMenu = gMenu.openT;
+                                   pendenteSel = gMenu.sel;
                                    Toast(T("Escolha de novo para restaurar este backup (o jogo reinicia)", "Choose it again to restore this backup (the game restarts)"), 5000);
                                }, false,
                                T("Volta o save para este backup. O save de agora vira um backup antes, e o jogo reinicia. Escolha duas vezes para confirmar.",
@@ -5586,8 +5654,15 @@ static int Preparar()
     GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
     std::wstring dir = exe;
     dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);   // <pacote>\bin\  ->  <pacote>\Instalador.exe
-    std::wstring inst = dir + L"..\\Instalador.exe";
-    if (GetFileAttributesW(inst.c_str()) == INVALID_FILE_ATTRIBUTES) inst = dir + L"Instalador.exe";
+    // (10/12, v0.6.1, Astra R05) the one next to this exe first (the flat package since 0.6); the folder above only in
+    // the old layout <package>\bin\ (before, the folder above came first: any Instalador.exe there was run)
+    std::wstring inst = dir + L"Instalador.exe";
+    if (GetFileAttributesW(inst.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        std::wstring pasta = dir.substr(0, dir.size() - 1);
+        pasta = pasta.substr(pasta.find_last_of(L"\\/") + 1);
+        if (_wcsicmp(pasta.c_str(), L"bin") == 0) inst = dir + L"..\\Instalador.exe";
+    }
     std::wstring cmd = L"\"" + inst + L"\"";
     int n = 0;
     if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &n))
@@ -6018,7 +6093,14 @@ int main(int argc, char** argv)
                 }
                 break;
             case SDL_KEYDOWN:
-                if (gMenu.open) MenuKey(e.key.keysym.scancode);
+                if (gMenu.open)
+                {
+                    // (10/12, v0.6.1, Astra S02/F08) a held Enter / Space repeats: those repeats never activate an item
+                    // (a long press confirmed a backup restore by itself) and nothing repeated is taken as a new key
+                    const SDL_Scancode sc = e.key.keysym.scancode;
+                    const bool ativa = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE;
+                    if (!(e.key.repeat && (ativa || gMenu.waitKey >= 0 || gMenu.waitHot >= 0))) MenuKey(sc);
+                }
                 else if (!HotKey(e.key.keysym.scancode, e.key.repeat) && !e.key.repeat)
                     InputCommon::GetKeyboard()->PressKey(e.key.keysym.scancode);
                 break;

@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <atomic>
 #include "fluent.h"
 #include <winhttp.h>
 #include "../atualiza.h"   // (v0.6) LinkNosso: only this project's release links
@@ -190,7 +191,7 @@ enum { WM_LINHA = WM_APP + 1, WM_FIM, WM_PACOTE_PROG, WM_PACOTE_FIM };
 // version's zip, opens it in a folder of its own and hands over to THAT version's installer (--auto-atualizar), which
 // updates the install folder. So nothing replaces itself while it runs, and the launcher downloads nothing.
 bool gBaixandoPacote = false, gIniciarSozinho = false;
-volatile bool gParaDown = false;
+std::atomic<bool> gParaDown { false };   // (v0.6.1, Astra J01: the stop asked by Cancel, final once set)
 std::wstring gUrlNova, gVersaoNova, gPacoteNovo;
 
 bool ModoAtualizar() { return gRom.empty() && gInst.existe; }
@@ -343,7 +344,9 @@ DWORD WINAPI BaixaPacote(void* arg)
         }
         ok = code == 0 && Existe(pasta + L"Instalador.exe") && Existe(pasta + kMotor) && Existe(pasta + kExe) && Existe(pasta + kLauncher);
         if (!ok) erro = T(L"O pacote baixado veio incompleto. Tente de novo.", L"The downloaded package is incomplete. Try again.");
+        if (gParaDown) { ok = false; erro = T(L"Atualização cancelada.", L"Update cancelled."); }   // (asked during the unpacking)
     }
+    else if (gParaDown) erro = T(L"Atualização cancelada.", L"Update cancelled.");
     else if (erro.empty()) erro = T(L"O download falhou. Confira a internet e tente de novo.", L"The download failed. Check your connection and try again.");
     DeleteFileW(zip.c_str());
     if (!ok)
@@ -538,8 +541,8 @@ void Desenha(float W, float H)
               gDest, false, 51);
         yy += 6;
         Icone(0xE946, ix - 6, yy, 12, TxSec(), 22);
-        Txt(ModoAtualizar() ? T(L"Leva alguns segundos (minutos, se o código nativo precisar ser recompilado). Precisa de uns 100 MB livres.",
-                                L"Takes a few seconds (minutes if the native code has to be rebuilt). Needs about 100 MB free.")
+        Txt(ModoAtualizar() ? T(L"Leva alguns segundos e precisa de uns 300 MB livres. Se o código nativo precisar ser recompilado: alguns minutos e uns 2 GB livres.",
+                                L"Takes a few seconds and needs about 300 MB free. If the native code has to be rebuilt: a few minutes and about 2 GB free.")
                             : T(L"Precisa de cerca de 6 GB livres durante a instalação (3,6 GB depois). Leva uns 8 minutos por jogo.",
                                 L"Needs about 6 GB free during the installation (3.6 GB afterwards). Takes about 8 minutes per game."),
             ix + 20, yy, iw - 20, 22, 12, NORMAL, TxSec());
@@ -789,6 +792,22 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         gBaixandoPacote = false;
         gCancelando = false;
         Saida(wp ? L"pacote " + v : L"erro " + v);
+        if (wp && (gParaDown || gFecharDepois))   // (cancelled after all: the new installer is never opened, its folder goes)
+        {
+            SHFILEOPSTRUCTW op {};
+            std::wstring dup = SemBarra(v) + L'\0';
+            op.wFunc = FO_DELETE;
+            op.pFrom = dup.c_str();
+            op.fFlags = FOF_NO_UI;
+            SHFileOperationW(&op);
+            gErro = T(L"Atualização cancelada.", L"Update cancelled.");
+            gEstado = FORM;
+            gParaDown = false;
+            if (gFecharDepois || gAuto) { DestroyWindow(w); return 0; }
+            InvalidateRect(w, nullptr, FALSE);
+            return 0;
+        }
+        gParaDown = false;
         if (wp)   // the new version's installer updates the folder (this one may be in it, and must not be running)
         {
             const std::wstring args = L"--pasta \"" + SemBarra(gDest) + L"\" --auto-atualizar";

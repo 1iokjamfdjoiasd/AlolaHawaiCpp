@@ -455,6 +455,7 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
         # from here on nothing is cut short: every file goes in, or every old one comes back
         _grava_marca(dest, 'trocando')
         feitos = []
+        atual_preso = False   # (v0.6.1, Astra I01) the current file's old copy could not go back: it is still in ANTERIOR
         try:
             for i, (rel, _) in enumerate(arqs):
                 alvo = os.path.join(dest, rel)
@@ -469,12 +470,17 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
                     os.replace(os.path.join(nova, rel), alvo)
                 except OSError:
                     if velho:
-                        os.replace(os.path.join(ant, rel), alvo)
+                        try:
+                            if os.environ.get('INSTALADOR_TESTE_FALHA_VOLTA') == str(i):   # (test aid)
+                                raise OSError('falha de teste na volta')
+                            os.replace(os.path.join(ant, rel), alvo)
+                        except OSError:
+                            atual_preso = True
                     raise
                 feitos.append((rel, velho))
         except OSError as e:
             _grava_marca(dest, 'voltando')
-            voltou = True
+            voltou = not atual_preso
             for rel, velho in reversed(feitos):
                 try:
                     if velho:
@@ -487,10 +493,16 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
                 os.remove(os.path.join(dest, MARCA))
                 shutil.rmtree(nova, ignore_errors=True)
                 shutil.rmtree(ant, ignore_errors=True)
-            raise Erro(T(f'Não consegui trocar os arquivos ({e}); a versão anterior foi mantida. Feche o jogo e o launcher '
-                         '(e o antivírus, se ele estiver segurando arquivos) e tente de novo.',
-                         f'Could not replace the files ({e}); the previous version was kept. Close the game and the launcher '
-                         '(and the antivirus, if it holds files) and try again.'))
+                raise Erro(T(f'Não consegui trocar os arquivos ({e}); a versão anterior foi mantida. Feche o jogo e o launcher '
+                             '(e o antivírus, se ele estiver segurando arquivos) e tente de novo.',
+                             f'Could not replace the files ({e}); the previous version was kept. Close the game and the launcher '
+                             '(and the antivirus, if it holds files) and try again.'))
+            # (some old file could not go back: the mark "voltando" and the old copies STAY - the next installer or
+            # launcher finishes putting them back. Never "kept" when it was not)
+            raise Erro(T(f'A troca dos arquivos falhou ({e}) e alguns arquivos antigos ainda não voltaram. Eles estão guardados: '
+                         'feche o jogo, o launcher e o antivírus e abra o instalador (ou o launcher) de novo para terminar a recuperação.',
+                         f'Replacing the files failed ({e}) and some old files have not gone back yet. They are kept: close the '
+                         'game, the launcher and the antivirus and open the installer (or the launcher) again to finish the recovery.'))
         os.remove(os.path.join(dest, MARCA))
         shutil.rmtree(nova, ignore_errors=True)
         shutil.rmtree(ant, ignore_errors=True)
@@ -772,7 +784,7 @@ def _nativo_desatualizado(dest, info):
     if os.environ.get('INSTALADOR_FORCAR_NATIVO'):   # (test aid)
         return True
     try:
-        with open(_marca(dest, info), encoding='utf-8') as f:
+        with open(_marca(dest, info), encoding='utf-8', errors='replace') as f:   # (v0.6.1, Astra R07: unreadable = old)
             return f.read().strip() != _assinatura(info)
     except FileNotFoundError:
         return False
@@ -1175,8 +1187,9 @@ def _assinatura(info):
 def preparar(argv):
     _saida_utf8()
     data = next((a[7:] for a in argv if a.startswith('--data=')), '') or os.environ.get('RECOMPLAUNCHER_DATA', '')
+    # (v0.6.1, Astra R09) a game's input left empty is not a ROM: only the ones with a file
     roms = [(a[2:a.index('=')], a[a.index('=') + 1:]) for a in argv
-            if a.startswith('--rom-') and '=' in a and a[2:a.index('=')] in ENTRADAS]
+            if a.startswith('--rom-') and '=' in a and a[2:a.index('=')] in ENTRADAS and a[a.index('=') + 1:].strip()]
     if not data:
         print(T('Falta a pasta de dados (--data).', 'The data folder is missing (--data).'))
         return 2
@@ -1191,7 +1204,7 @@ def preparar(argv):
     for n, (pid, g) in enumerate(montados):
         info = dict(g, program_id=pid, tamanho=os.path.getsize(os.path.join(dest, 'jogo', g['cxi'])))
         try:
-            with open(_marca(dest, info), encoding='utf-8') as f:
+            with open(_marca(dest, info), encoding='utf-8', errors='replace') as f:   # (v0.6.1, Astra R07: unreadable = old)
                 atual = f.read().strip() == _assinatura(info)
         except OSError:
             atual = False   # here a missing mark = a build cut short (the mark is always written last)

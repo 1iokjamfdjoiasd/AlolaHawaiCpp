@@ -163,15 +163,27 @@ void TeleCarregar()
     }
 }
 
-void TeleSalvar()
+// (10/12, v0.6.1, Astra L01/L03) only the choice is written here (the day of the last count is the game's, in
+// telemetria_dia.txt), and it is read back: false = the choice was NOT saved (the caller says so and keeps the old one)
+bool TeleSalvar()
 {
     const std::wstring p = TelePath();
-    if (p.empty()) return;
-    std::ofstream f(p.c_str());
-    if (!f) return;
-    f << "# dados anonimos do launcher: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n";
-    f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
-    if (!gTeleDia.empty()) f << "dia=" << gTeleDia << "\n";
+    if (p.empty()) return false;
+    {
+        std::ofstream f(p.c_str());
+        if (!f) return false;
+        f << "# dados anonimos: consentimento=1 envia (versao e jogo, 1 vez por dia, pelo jogo), 0 nao envia.\n";
+        f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
+        f.close();
+        if (f.fail()) return false;
+    }
+    std::ifstream g(p.c_str());
+    for (std::string l; std::getline(g, l);)
+    {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.rfind("consentimento=", 0) == 0) return (l.substr(14) == "1") == (gTele == 1);
+    }
+    return false;
 }
 
 // (04/12, v0.3, Astra 6ª #40) the native code: a real Windows DLL (at least 1 MB, starting with "MZ"), not an empty file
@@ -1172,7 +1184,7 @@ void PaginaAtualizacoes(float px, float pw, float y, float)
     Icone(nova ? 0xE896 : gChecagem == 3 ? 0xE7BA : gChecagem == 2 ? 0xE73E : 0xE895, px + 24, y + 30, 24, ic, 60);
     std::wstring tit, sub;
     if (rl) { tit = T(L"Atualizado pelo RecompLauncher", L"Updated by RecompLauncher"); sub = T(L"Esta instalação recebe as versões novas pelo RecompLauncher.", L"This install gets new versions through RecompLauncher."); }
-    else if (nova) { tit = std::wstring(T(L"Versão nova disponível: ", L"New version available: ")) + gNovaVersao; sub = gBaixando ? gStatus : std::wstring(T(L"O launcher baixa, faz backup dos saves, troca os arquivos e abre de novo.", L"The launcher downloads it, backs up the saves, replaces the files and opens again.")); }
+    else if (nova) { tit = std::wstring(T(L"Versão nova disponível: ", L"New version available: ")) + gNovaVersao; sub = gBaixando ? gStatus : std::wstring(T(L"O instalador abre, baixa a versão nova, faz backup dos saves e troca os arquivos. No fim, clique em Abrir o launcher.", L"The installer opens, downloads the new version, backs up the saves and replaces the files. At the end, click Open the launcher.")); }
     else if (gChecagem == 1) { tit = T(L"Procurando atualizações…", L"Looking for updates…"); sub = T(L"Consultando as versões publicadas no GitHub.", L"Asking GitHub for the published versions."); }
     else if (gChecagem == 2) { tit = T(L"Você tem a versão mais recente", L"You're up to date"); sub = std::wstring(T(L"Última verificação: hoje, ", L"Last checked: today, ")) + gChecagemHora; }
     else if (gChecagem == 3) { tit = T(L"Não consegui procurar atualizações", L"Could not look for updates"); sub = T(L"O GitHub não respondeu. Confira a internet e tente de novo.", L"GitHub did not answer. Check your connection and try again."); }
@@ -1295,9 +1307,9 @@ void Desenha(float W, float H)
               L"This only happens with your consent."),
             dx + 24, dy + 64, dw - 48, 70, 14, NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
         Txt(T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão e qual dos quatro jogos. Nada pessoal. "
-              L"Dá para mudar depois em Sobre.",
+              L"Dá para mudar depois em Configurações.",
               L"Sent when a game starts, at most once a day: only the version and which of the four games. Nothing personal. "
-              L"You can change it later in About."),
+              L"You can change it later in Settings."),
             dx + 24, dy + 136, dw - 48, 60, 12, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
         const float fy = dy + dh - 80;
         RT->PushAxisAlignedClip(D2D1::RectF(dx + 1, fy, dx + dw - 1, dy + dh - 1), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -1434,19 +1446,31 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (h >= 0 && h < 4) { gSel = h; gStatus.clear(); }
         else if (h == 20 || h == 21)   // (02/12) the answer
         {
+            const int antes = gTele;
             gTele = h == 20 ? 1 : 0;
             gPergunta = false;
             gHover = -1;
-            TeleSalvar();
-            Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar em Sobre).", L"Thank you! Anonymous data on (you can change it in About).")
-                                 : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
+            if (!TeleSalvar())   // (v0.6.1, Astra L01) never a "saved" that was not
+            {
+                gTele = antes;
+                Status(w, T(L"Não consegui salvar a sua escolha (pasta de dados sem permissão?). Tente de novo em Configurações.",
+                            L"Could not save your choice (data folder without permission?). Try again in Settings."));
+            }
+            else Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar em Configurações).", L"Thank you! Anonymous data on (you can change it in Settings).")
+                                      : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
             if (gQuedaPendente) gPainel = 2;   // (03/12) then the crash report, if the last session did not end well
         }
-        else if (h == 30)   // the switch in About
+        else if (h == 30)   // the switch in Settings
         {
+            const int antes = gTele;
             gTele = gTele == 1 ? 0 : 1;
-            TeleSalvar();
-            Status(w, gTele == 1 ? T(L"Dados anônimos ligados.", L"Anonymous data on.") : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
+            if (!TeleSalvar())
+            {
+                gTele = antes;
+                Status(w, T(L"Não consegui salvar a sua escolha (pasta de dados sem permissão?): nada mudou.",
+                            L"Could not save your choice (data folder without permission?): nothing changed."));
+            }
+            else Status(w, gTele == 1 ? T(L"Dados anônimos ligados.", L"Anonymous data on.") : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
         }
         else if (h == 33) PedeAtualizacao(w);
         else if (h == 34) gAvisoFechado = true;
