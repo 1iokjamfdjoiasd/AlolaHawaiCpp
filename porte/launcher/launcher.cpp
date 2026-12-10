@@ -54,7 +54,13 @@ std::wstring gInstalador;     // instalador\instalador.py, when this is the deve
 Card gCards[4];
 int gSel = 0;
 int& gHover = Fluent::gHover; // what the mouse is over (hit ids: see the drawing part)
-int gNav = 0;                 // (v0.6) the page: 0 games, 1 saves and backups, 2 check installation, 3 about
+int gNav = 0;                 // (v0.6) the page: 0 games, 1 saves, 2 updates, 3 check installation, 4 settings, 5 about
+// (v0.6) Settings (launcher.txt): theme 0 system / 1 light / 2 dark; look for updates when it opens; close (or only
+// minimize) when a game starts
+int gTema = 0;
+bool gChecarAoAbrir = true, gFecharAoJogar = true;
+int gChecagem = 0;            // the update check: 0 not done, 1 running, 2 up to date, 3 no answer, 4 a new version
+std::wstring gChecagemHora;
 std::wstring gStatus;
 float gS = 1;                 // DPI scale
 HFONT fTitulo, fNome, fTexto, fPeq, fBotao;
@@ -120,6 +126,10 @@ void Carregar()
         if (it != kv.end()) c.rom = Wide(it->second);
     }
     if (kv.count("sel")) gSel = std::clamp(atoi(kv["sel"].c_str()), 0, 3);
+    // (v0.6) the Settings page
+    if (kv.count("tema")) gTema = std::clamp(atoi(kv["tema"].c_str()), 0, 2);
+    if (kv.count("atualizacoes_ao_abrir")) gChecarAoAbrir = kv["atualizacoes_ao_abrir"] != "0";
+    if (kv.count("fechar_ao_jogar")) gFecharAoJogar = kv["fechar_ao_jogar"] != "0";
 }
 
 void Salvar()
@@ -127,6 +137,8 @@ void Salvar()
     std::ofstream f(ConfigPath().c_str());
     if (!f) return;   // (a read-only folder: just not remembered)
     f << "sel=" << gSel << "\n";
+    f << "tema=" << gTema << "\n" << "atualizacoes_ao_abrir=" << (gChecarAoAbrir ? 1 : 0) << "\n"
+      << "fechar_ao_jogar=" << (gFecharAoJogar ? 1 : 0) << "\n";
     for (const Card& c : gCards)
         if (!c.rom.empty()) f << "rom" << Utf8(c.jogo->sufixo[0] ? c.jogo->sufixo : L"_ultramoon") << "=" << Utf8(c.rom) << "\n";
 }
@@ -284,7 +296,7 @@ void Status(HWND w, const std::wstring& s)
 }
 
 // ---------------------------------------------------------------- v0.2 (03/12): update, saves, crash report, check
-enum { WM_ATUALIZACAO = WM_APP + 1, WM_BAIXANDO, WM_BAIXOU, WM_APLICOU };
+enum { WM_ATUALIZACAO = WM_APP + 1, WM_BAIXANDO, WM_BAIXOU, WM_APLICOU, WM_SEMNOVA };
 // (04/12, v0.3, Astra 6ª #26) the background check hands its result to the window thread in one piece; only the
 // window thread writes gNovaVersao / gNovaUrl
 struct NovaVersao { std::wstring tag, url; };
@@ -380,10 +392,10 @@ DWORD WINAPI ChecaAtualizacao(void* w)
     std::string js;
     std::wstring api = Atualiza::kApi;
     if (const char* t = getenv("LAUNCHER_ATUALIZA_API")) api = Wide(t);   // test aid
-    if (!HttpGet(api, &js, L"", nullptr)) return 0;
+    if (!HttpGet(api, &js, L"", nullptr)) { PostMessageW((HWND)w, WM_SEMNOVA, 3, 0); return 0; }   // (v0.6) no answer
     std::string tag, url;
     const std::string atual = getenv("LAUNCHER_VERSAO_TESTE") ? getenv("LAUNCHER_VERSAO_TESTE") : Utf8(kVersao);   // (test aid: an older version)
-    if (!Atualiza::AchaNova(js, atual, getenv("LAUNCHER_ATUALIZA_API") != nullptr, tag, url)) return 0;
+    if (!Atualiza::AchaNova(js, atual, getenv("LAUNCHER_ATUALIZA_API") != nullptr, tag, url)) { PostMessageW((HWND)w, WM_SEMNOVA, 2, 0); return 0; }
     NovaVersao* n = new NovaVersao { Wide(tag), Wide(url) };
     if (!PostMessageW((HWND)w, WM_ATUALIZACAO, 0, (LPARAM)n)) delete n;
     return 0;
@@ -975,7 +987,8 @@ bool Abrir(HWND w, const std::wstring& arquivo)
     CloseHandle(pi.hProcess);
     Salvar();
     TeleTalvez(gCards[gSel]);   // (02/12) only with consent; in the background
-    DestroyWindow(w);
+    if (gFecharAoJogar) DestroyWindow(w);
+    else ShowWindow(w, SW_MINIMIZE);   // (v0.6, Settings) the launcher stays, minimized
     return true;
 }
 
@@ -1119,7 +1132,7 @@ void IrPara(HWND w, int pagina)
 {
     gNav = pagina;
     if (pagina == 1) CarregaBackups();
-    if (pagina == 2) gVerif = VerificarItens();
+    if (pagina == 3) gVerif = VerificarItens();
     InvalidateRect(w, nullptr, FALSE);
 }
 
@@ -1327,19 +1340,109 @@ void PaginaSobre(float px, float pw, float y, float)
         Txt(tit, px + 62, y + h / 2 - 21, pw - 260, 22, 14, Fluent::NORMAL, TxPri());
         Txt(sub, px + 62, y + h / 2 + 1, pw - 260, 20, 12, Fluent::NORMAL, TxSec());
     };
-    linha(0xE9D9, T(L"Dados anônimos", L"Anonymous data"),
-          T(L"Só a versão e qual jogo, no máximo uma vez por dia. Nada pessoal.",
-            L"Only the version and which game, at most once a day. Nothing personal."));
-    Txt(gTele == 1 ? T(L"Ligado", L"On") : T(L"Desligado", L"Off"), px + pw - 170, y, 90, 68, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_TRAILING);
-    Fluent::Chave(px + pw - 64, y + 24, gTele == 1, 30);
-    y += 72;
     linha(0xE8B7, T(L"Pasta de dados", L"Data folder"), T(L"Saves, configurações, estados salvos, capturas e logs", L"Saves, settings, save states, screenshots and logs"));
     Botao(px + pw - 136, y + 17, 120, 34, T(L"Abrir", L"Open"), false, 83);
     y += 72;
     linha(0xE774, T(L"Código-fonte e avisos de problemas", L"Source code and bug reports"), L"github.com/1iokjamfdjoiasd/AlolaHawaiCpp");
     Botao(px + pw - 136, y + 17, 120, 34, L"GitHub", false, 82, 0xE8A7);
     y += 72;
-    linha(0xE775, T(L"Idioma", L"Language"), T(L"O launcher segue o idioma do jogo: Esc > Aparência > Idioma", L"The launcher follows the game's language: Esc > Look > Language"));
+    linha(0xE7BE, T(L"Créditos", L"Credits"), T(L"Núcleo: Azahar (GPLv2+). Compilador incluído: GCC / MinGW-w64. Fontes: Segoe UI (Windows).",
+                                                 L"Core: Azahar (GPLv2+). Bundled compiler: GCC / MinGW-w64. Fonts: Segoe UI (Windows)."));
+}
+
+// (v0.6) a row of Windows Settings: icon, title, subtitle; the control goes on the right
+void LinhaConfig(float px, float pw, float y, wchar_t ic, const std::wstring& tit, const std::wstring& sub, float reserva = 400, float h = 68)
+{
+    Ret(px, y, pw, h, 4, Fluent::Cartao(), Fluent::Borda());
+    Icone(ic, px + 16, y, 16, TxPri(), 32, h);
+    Txt(tit, px + 62, y + h / 2 - 21, pw - reserva, 22, 14, Fluent::NORMAL, TxPri());
+    Txt(sub, px + 62, y + h / 2 + 1, pw - reserva, 20, 12, Fluent::NORMAL, TxSec());
+}
+// a segmented choice (the options side by side, the chosen one in the accent colour), right-aligned at xr
+void Segmento(float xr, float y, const std::vector<std::wstring>& ops, int sel, int idBase)
+{
+    float tot = 0;
+    std::vector<float> ws;
+    for (const auto& o : ops) { ws.push_back(Fluent::Largura(o, 14) + 28); tot += ws.back(); }
+    float x = xr - tot;
+    Ret(x - 2, y - 2, tot + 4, 36, 6, Fluent::Controle(), Fluent::BordaClara());
+    for (size_t i = 0; i < ops.size(); i++)
+    {
+        const bool s = (int)i == sel, hv = Fluent::gHover == idBase + (int)i;
+        if (s) Ret(x, y, ws[i], 32, 4, Fluent::gAcc);
+        else if (hv) Ret(x, y, ws[i], 32, 4, Fluent::SutilHv());
+        Txt(ops[i], x, y, ws[i], 32, 14, Fluent::NORMAL, s ? Fluent::gAccTexto : TxPri(), DWRITE_TEXT_ALIGNMENT_CENTER);
+        Regiao(x, y, ws[i], 32, idBase + (int)i);
+        x += ws[i];
+    }
+}
+
+bool SobRL() { return Jogos::SobRecompLauncher() || Existe(gDir + L"recompdata"); }
+
+void PaginaAtualizacoes(float px, float pw, float y, float)
+{
+    // the state, as Windows Update shows it
+    const bool rl = SobRL();
+    const bool nova = !gNovaVersao.empty();
+    Ret(px, y, pw, 120, 8, Fluent::Cartao(), Fluent::Borda());
+    const Cor ic = nova ? Fluent::gAcc : gChecagem == 3 ? Fluent::AvisoIc() : gChecagem == 2 ? Fluent::Ok() : TxSec();
+    Ret(px + 24, y + 30, 60, 60, 30, Fluent::Sutil());
+    Icone(nova ? 0xE896 : gChecagem == 3 ? 0xE7BA : gChecagem == 2 ? 0xE73E : 0xE895, px + 24, y + 30, 24, ic, 60);
+    std::wstring tit, sub;
+    if (rl) { tit = T(L"Atualizado pelo RecompLauncher", L"Updated by RecompLauncher"); sub = T(L"Esta instalação recebe as versões novas pelo RecompLauncher.", L"This install gets new versions through RecompLauncher."); }
+    else if (nova) { tit = std::wstring(T(L"Versão nova disponível: ", L"New version available: ")) + gNovaVersao; sub = gBaixando ? gStatus : std::wstring(T(L"O launcher baixa, faz backup dos saves, troca os arquivos e abre de novo.", L"The launcher downloads it, backs up the saves, replaces the files and opens again.")); }
+    else if (gChecagem == 1) { tit = T(L"Procurando atualizações…", L"Looking for updates…"); sub = T(L"Consultando as versões publicadas no GitHub.", L"Asking GitHub for the published versions."); }
+    else if (gChecagem == 2) { tit = T(L"Você tem a versão mais recente", L"You're up to date"); sub = std::wstring(T(L"Última verificação: hoje, ", L"Last checked: today, ")) + gChecagemHora; }
+    else if (gChecagem == 3) { tit = T(L"Não consegui procurar atualizações", L"Could not look for updates"); sub = T(L"O GitHub não respondeu. Confira a internet e tente de novo.", L"GitHub did not answer. Check your connection and try again."); }
+    else { tit = T(L"Procure atualizações", L"Look for updates"); sub = T(L"Ainda não procurei nesta sessão.", L"Not checked yet in this session."); }
+    Txt(tit, px + 104, y + 28, pw - 340, 30, 18, Fluent::SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &Fluent::gFonteD);
+    Txt(sub, px + 104, y + 62, pw - 340, 22, 13, Fluent::NORMAL, TxSec());
+    if (!rl)
+    {
+        if (nova) Botao(px + pw - 196, y + 42, 176, 36, T(L"Baixar e instalar", L"Download and install"), true, 33, 0, !gBaixando);
+        else Botao(px + pw - 216, y + 42, 196, 36, T(L"Procurar atualizações", L"Check for updates"), true, 84, 0, gChecagem != 1);
+    }
+    y += 134;
+    LinhaConfig(px, pw, y, 0xE946, T(L"Versão instalada", L"Installed version"), std::wstring(kVersao) + L" · " PORTE_CANAL_W);
+    Txt(T(L"O jogo, o launcher e o instalador têm sempre a mesma versão", L"The game, the launcher and the installer always share one version"),
+        px + pw - 420, y, 400, 68, 12, Fluent::NORMAL, TxTer(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+    y += 72;
+    LinhaConfig(px, pw, y, 0xE895, T(L"Procurar ao abrir o launcher", L"Look for updates when the launcher opens"),
+                T(L"Só consulta se existe versão nova: nada sobre você é enviado.", L"It only asks whether a newer version exists: nothing about you is sent."));
+    Txt(gChecarAoAbrir ? T(L"Ligado", L"On") : T(L"Desligado", L"Off"), px + pw - 170, y, 90, 68, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+    Fluent::Chave(px + pw - 64, y + 24, gChecarAoAbrir, 85);
+    y += 72;
+    LinhaConfig(px, pw, y, 0xE8A5, T(L"Notas das versões", L"Release notes"), T(L"O que mudou em cada versão, no GitHub", L"What changed in each version, on GitHub"));
+    Botao(px + pw - 136, y + 17, 120, 34, T(L"Abrir", L"Open"), false, 86, 0xE8A7);
+    y += 72;
+    LinhaConfig(px, pw, y, 0xE896, T(L"Atualizar à mão", L"Update by hand"),
+                T(L"Baixe o zip da versão nova, extraia e abra o Instalador.exe: ele acha esta instalação sozinho.",
+                  L"Download the new version's zip, extract it and open Instalador.exe: it finds this install by itself."), 80);
+}
+
+void PaginaConfig(float px, float pw, float y, float)
+{
+    Txt(T(L"Aparência", L"Appearance"), px, y, pw, 22, 14, Fluent::SEMI, TxPri());
+    y += 30;
+    LinhaConfig(px, pw, y, 0xE790, T(L"Tema", L"Theme"), T(L"Claro, escuro ou o mesmo do Windows", L"Light, dark or the same as Windows"));
+    Segmento(px + pw - 16, y + 18, { T(L"Sistema", L"System"), T(L"Claro", L"Light"), T(L"Escuro", L"Dark") }, gTema, 90);
+    y += 72;
+    LinhaConfig(px, pw, y, 0xE775, T(L"Idioma", L"Language"), T(L"Vale também para o jogo e o instalador", L"Also used by the game and the installer"));
+    Segmento(px + pw - 16, y + 18, { L"Português", L"English" }, gEN ? 1 : 0, 93);
+    y += 86;
+    Txt(T(L"Ao jogar", L"When playing"), px, y, pw, 22, 14, Fluent::SEMI, TxPri());
+    y += 30;
+    LinhaConfig(px, pw, y, 0xE768, T(L"Fechar o launcher ao abrir um jogo", L"Close the launcher when a game starts"),
+                T(L"Desligado: o launcher só minimiza e fica na barra de tarefas", L"Off: the launcher is only minimized and stays on the taskbar"));
+    Txt(gFecharAoJogar ? T(L"Ligado", L"On") : T(L"Desligado", L"Off"), px + pw - 170, y, 90, 68, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+    Fluent::Chave(px + pw - 64, y + 24, gFecharAoJogar, 95);
+    y += 86;
+    Txt(T(L"Privacidade", L"Privacy"), px, y, pw, 22, 14, Fluent::SEMI, TxPri());
+    y += 30;
+    LinhaConfig(px, pw, y, 0xE9D9, T(L"Dados anônimos", L"Anonymous data"),
+                T(L"Só a versão e qual jogo, no máximo uma vez por dia. Nada pessoal.", L"Only the version and which game, at most once a day. Nothing personal."));
+    Txt(gTele == 1 ? T(L"Ligado", L"On") : T(L"Desligado", L"Off"), px + pw - 170, y, 90, 68, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+    Fluent::Chave(px + pw - 64, y + 24, gTele == 1, 30);
 }
 
 void Desenha(float W, float H)
@@ -1359,30 +1462,32 @@ void Desenha(float W, float H)
     Txt(L"Pokémon Alola PC", 64, y, navW - 70, 24, 14, SEMI, TxPri());
     Txt(std::wstring(kVersao) + L" · " PORTE_CANAL_W, 64, y + 22, navW - 70, 20, 12, NORMAL, TxSec());
     y += 64;
-    static const wchar_t kIc[4] = { 0xE7FC, 0xE81C, 0xE9D9, 0xE946 };
-    for (int i = 0; i < 4; i++)
+    static const wchar_t kIc[6] = { 0xE7FC, 0xE81C, 0xE895, 0xE9D9, 0xE713, 0xE946 };
+    static const wchar_t* kTitPt[6] = { L"Jogos", L"Saves e backups", L"Atualizações", L"Verificar instalação", L"Configurações", L"Sobre" };
+    static const wchar_t* kTitEn[6] = { L"Games", L"Saves and backups", L"Updates", L"Check installation", L"Settings", L"About" };
+    for (int i = 0; i < 6; i++)
     {
-        const std::wstring n = i == 0 ? T(L"Jogos", L"Games") : i == 1 ? T(L"Saves e backups", L"Saves and backups")
-                             : i == 2 ? T(L"Verificar instalação", L"Check installation") : T(L"Sobre", L"About");
         const bool s = i == gNav, hv = gHover == 60 + i;
         if (s || hv) Ret(8, y, navW - 16, 38, 4, s ? Sutil() : SutilHv());
         if (s) Ret(8, y + 11, 3, 16, 1.5f, gAcc);
         Icone(kIc[i], 22, y, 15, TxPri(), 38);
-        Txt(n, 60, y, navW - 76, 38, 14, NORMAL, TxPri());
+        Txt((gEN ? kTitEn : kTitPt)[i], 60, y, navW - 100, 38, 14, NORMAL, TxPri());
+        if (i == 2 && !gNovaVersao.empty()) Ret(navW - 36, y + 15, 8, 8, 4, gAcc);   // (a new version: a dot, like Windows Update)
         Regiao(8, y, navW - 16, 38, 60 + i);
         y += 42;
+        if (i == 3) y += 10;   // (a small gap before Settings / About)
     }
 
     // the content layer (rounded top-left corner, like Windows Settings)
     Ret(navW, 0, W - navW + 20, H + 20, 8, Camada(), BordaClara());
     const float px = navW + 36, pw = W - navW - 72;
-    static const wchar_t* kTitPt[4] = { L"Jogos", L"Saves e backups", L"Verificar instalação", L"Sobre" };
-    static const wchar_t* kTitEn[4] = { L"Games", L"Saves and backups", L"Check installation", L"About" };
     Txt((gEN ? kTitEn : kTitPt)[gNav], px, 26, pw, 44, 28, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
     const float y0 = 86;
     if (gNav == 0) PaginaJogos(px, pw, y0, H);
     else if (gNav == 1) PaginaSaves(px, pw, y0, H);
-    else if (gNav == 2) PaginaVerificar(px, pw, y0, H);
+    else if (gNav == 2) PaginaAtualizacoes(px, pw, y0, H);
+    else if (gNav == 3) PaginaVerificar(px, pw, y0, H);
+    else if (gNav == 4) PaginaConfig(px, pw, y0, H);
     else PaginaSobre(px, pw, y0, H);
 
     // the status line (what just happened), or the hint
@@ -1448,12 +1553,48 @@ int Acerto(int x, int y)
     return Fluent::Acerta(x * k, y * k);
 }
 
+// (v0.6) the theme chosen in Settings over the one of Windows
+void AplicaTema(HWND w)
+{
+    Fluent::LeTema();
+    if (gTema == 1) Fluent::gEscuro = false;
+    else if (gTema == 2) Fluent::gEscuro = true;
+    Fluent::AplicaJanela(w);
+}
+// (v0.6) the language is the game's (config.ini idioma=0 Portuguese, 1 English): the game and the installer follow it
+void GravaIdioma(bool en)
+{
+    const std::wstring p = AppData() + L"config.ini";
+    std::vector<std::string> linhas;
+    bool achou = false;
+    {
+        std::ifstream f(p.c_str());
+        for (std::string l; std::getline(f, l);)
+        {
+            if (!l.empty() && l.back() == 13) l.pop_back();
+            if (l.rfind("idioma=", 0) == 0) { l = en ? "idioma=1" : "idioma=0"; achou = true; }
+            linhas.push_back(l);
+        }
+    }
+    if (!achou) linhas.push_back(en ? "idioma=1" : "idioma=0");
+    SHCreateDirectoryExW(nullptr, SemBarra(AppData()).c_str(), nullptr);
+    std::ofstream f(p.c_str(), std::ios::binary);
+    for (const auto& l : linhas) f << l << (char)10;
+}
+void ProcuraAtualizacao(HWND w)
+{
+    if (gChecagem == 1) return;
+    gChecagem = 1;
+    if (HANDLE t = CreateThread(nullptr, 0, ChecaAtualizacao, w, 0, nullptr)) CloseHandle(t);
+    else gChecagem = 3;
+}
+
 LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m)
     {
     case WM_CREATE:
-        Fluent::AplicaJanela(w);
+        AplicaTema(w);
         return 0;
     case WM_PAINT:
     {
@@ -1484,7 +1625,7 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_SETTINGCHANGE:   // the Windows theme / accent changed
-        if (lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) { Fluent::LeTema(); Fluent::AplicaJanela(w); InvalidateRect(w, nullptr, FALSE); }
+        if (lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) { AplicaTema(w); InvalidateRect(w, nullptr, FALSE); }
         return 0;
     case WM_MOUSEMOVE:
     {
@@ -1536,7 +1677,7 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             if (h == 51 || GeraRelatorio(w)) MarcaSessaoVista();
             else gPainel = 2;
         }
-        else if (h >= 60 && h < 64) { gStatus.clear(); IrPara(w, h - 60); }
+        else if (h >= 60 && h < 66) { gStatus.clear(); IrPara(w, h - 60); }
         else if (h >= 70 && h < 74) { gSel = h - 70; CarregaBackups(); }
         else if (h == 80) { gVerif = VerificarItens(); Status(w, T(L"Instalação verificada.", L"Install checked.")); }
         else if (h == 81)
@@ -1547,11 +1688,29 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         }
         else if (h == 82) ShellExecuteW(w, L"open", L"https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp", nullptr, nullptr, SW_SHOWNORMAL);
         else if (h == 83) { SHCreateDirectoryExW(nullptr, SemBarra(AppData()).c_str(), nullptr); ShellExecuteW(w, L"open", AppData().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+        else if (h == 84) ProcuraAtualizacao(w);
+        else if (h == 85) { gChecarAoAbrir = !gChecarAoAbrir; Salvar(); }
+        else if (h == 86) ShellExecuteW(w, L"open", L"https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases", nullptr, nullptr, SW_SHOWNORMAL);
+        else if (h >= 90 && h <= 92) { gTema = h - 90; Salvar(); AplicaTema(w); }
+        else if (h == 93 || h == 94) { gEN = h == 94; GravaIdioma(gEN); SetWindowTextW(w, L"Pokémon Alola PC"); }
+        else if (h == 95) { gFecharAoJogar = !gFecharAoJogar; Salvar(); }
         else if (h >= 10 && h < 20) Acao(w, h - 10);
         if (IsWindow(w)) InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
+    case WM_SEMNOVA:   // (v0.6) the check ended without a new version: 2 up to date, 3 no answer
+    {
+        gChecagem = (int)wp;
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        wchar_t b[16];
+        swprintf(b, 16, L"%02u:%02u", t.wHour, t.wMinute);
+        gChecagemHora = b;
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
     case WM_ATUALIZACAO:   // (03/12) a newer version was found
+        gChecagem = 4;
         if (NovaVersao* n = (NovaVersao*)lp) { gNovaVersao = n->tag; gNovaUrl = n->url; delete n; }
         InvalidateRect(w, nullptr, FALSE);
         if (getenv("LAUNCHER_ATUALIZA_AUTO") && !gNovaUrl.empty())   // test aid: no question, straight to the download
@@ -1770,7 +1929,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     HWND w = CreateWindowExW(0, wc.lpszClassName, L"Pokémon Alola PC", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                              MulDiv(1180, (int)gDpi, 96), MulDiv(780, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
     gDpi = (float)GetDpiForWindow(w);
-    if (const char* pg = getenv("LAUNCHER_PAGINA")) IrPara(w, std::clamp(atoi(pg), 0, 3));   // (v0.6 test aid)
+    if (const char* pg = getenv("LAUNCHER_PAGINA")) IrPara(w, std::clamp(atoi(pg), 0, 5));   // (v0.6 test aid)
     if (const char* foto = getenv("LAUNCHER_FOTO"))   // test aid: draws the (hidden) window into a .bmp and quits
     {
         if (getenv("LAUNCHER_SEL")) gSel = std::clamp(atoi(getenv("LAUNCHER_SEL")), 0, 3);
@@ -1831,8 +1990,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         }
         // (03/12) a newer version on GitHub? (in the background; nothing happens without network)
         // (09/12) a folder installed by RecompLauncher (it has its recompdata\) is updated by it, never by this launcher
-        if (!getenv("LAUNCHER_SEM_ATUALIZA") && !Jogos::SobRecompLauncher() && !Existe(gDir + L"recompdata"))
-            if (HANDLE t = CreateThread(nullptr, 0, ChecaAtualizacao, w, 0, nullptr)) CloseHandle(t);
+        // (v0.6) unless turned off in Updates
+        if (!getenv("LAUNCHER_SEM_ATUALIZA") && !SobRL() && gChecarAoAbrir) ProcuraAtualizacao(w);
     }
 
     MSG msg;
