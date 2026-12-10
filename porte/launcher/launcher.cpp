@@ -392,7 +392,9 @@ DWORD WINAPI ChecaAtualizacao(void* w)
     std::string js;
     std::wstring api = Atualiza::kApi;
     if (const char* t = getenv("LAUNCHER_ATUALIZA_API")) api = Wide(t);   // test aid
-    if (!HttpGet(api, &js, L"", nullptr)) { PostMessageW((HWND)w, WM_SEMNOVA, 3, 0); return 0; }   // (v0.6) no answer
+    // (v0.5.0.1) the old account name first, the new one when it does not answer (atualiza.h)
+    if (!HttpGet(api, &js, L"", nullptr) && (getenv("LAUNCHER_ATUALIZA_API") || (js.clear(), !HttpGet(Atualiza::kApiNova, &js, L"", nullptr))))
+    { PostMessageW((HWND)w, WM_SEMNOVA, 3, 0); return 0; }   // (v0.6) no answer
     std::string tag, url;
     const std::string atual = getenv("LAUNCHER_VERSAO_TESTE") ? getenv("LAUNCHER_VERSAO_TESTE") : Utf8(kVersao);   // (test aid: an older version)
     if (!Atualiza::AchaNova(js, atual, getenv("LAUNCHER_ATUALIZA_API") != nullptr, tag, url)) { PostMessageW((HWND)w, WM_SEMNOVA, 2, 0); return 0; }
