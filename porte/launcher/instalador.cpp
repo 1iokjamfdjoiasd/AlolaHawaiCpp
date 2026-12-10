@@ -1,0 +1,789 @@
+// (10/12, v0.6) Instalador.exe: the installer's WINDOW, with the Windows 11 look (fluent.h). The work is done by the
+// engine next to it, instalador_motor.exe (instalador.py packed by PyInstaller), which this window runs as
+// "--motor instalar <rom> <pasta>" / "--motor atualizar <pasta>" and reads line by line (P/L/OK/ERRO/CANCELADO).
+// Every other way this exe is called (--prepare from RecompLauncher through the game's exe, --auto, --atualizar,
+// --ferramenta) is handed to the engine as it is, with the same console / pipe, and its exit code is returned.
+// It finds an install that is already on the PC (pasta_instalada.txt, the default folder, the desktop shortcut) and
+// then offers "Atualizar" (no ROM needed); with a ROM chosen it installs that game.
+// compilar: sh compilar_instalador.sh
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#include <commdlg.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <shellapi.h>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <cstdio>
+#include "fluent.h"
+
+namespace {
+
+using namespace Fluent;
+
+const wchar_t* kExe = L"PokemonUltraMoon-Recomp.exe";
+const wchar_t* kLauncher = L"Pokemon Alola PC.exe";
+const wchar_t* kMotor = L"instalador_motor.exe";
+struct JogoInfo { unsigned long long pid; const wchar_t* nome; const wchar_t* cxi; };
+const JogoInfo kJogos[4] = {
+    { 0x00040000001B5100ull, L"Ultra Moon", L"momiji.cxi" }, { 0x00040000001B5000ull, L"Ultra Sun", L"ultrasun.cxi" },
+    { 0x0004000000164800ull, L"Sun", L"sun.cxi" }, { 0x0004000000175E00ull, L"Moon", L"moon.cxi" } };
+
+bool gEN = true;
+const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return gEN ? en : pt; }
+std::wstring gDirExe;   // this exe's folder (with the final backslash)
+float gDpi = 96;
+HWND gJan = nullptr;
+ID2D1HwndRenderTarget* gAlvoJanela = nullptr;
+
+bool Existe(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+std::wstring SemBarra(std::wstring d) { while (!d.empty() && (d.back() == L'\\' || d.back() == L'/')) d.pop_back(); return d; }
+std::wstring Wide(const std::string& s)
+{
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), w.data(), n);
+    return w;
+}
+std::string Utf8(const std::wstring& w)
+{
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
+    return s;
+}
+std::wstring AppData()
+{
+    wchar_t ad[MAX_PATH * 2] = L"";
+    GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2);
+    return std::wstring(ad) + L"\\Pokemon Ultra Moon\\";
+}
+// (0, 5, 0) from a program's properties; empty = unknown (older than 0.5)
+std::vector<int> VersaoExe(const std::wstring& p)
+{
+    DWORD lixo = 0;
+    const DWORD n = GetFileVersionInfoSizeW(p.c_str(), &lixo);
+    if (!n) return {};
+    std::vector<BYTE> buf(n);
+    if (!GetFileVersionInfoW(p.c_str(), 0, n, buf.data())) return {};
+    VS_FIXEDFILEINFO* fi = nullptr;
+    UINT ln = 0;
+    if (!VerQueryValueW(buf.data(), L"\\", (void**)&fi, &ln) || !fi) return {};
+    return { (int)HIWORD(fi->dwFileVersionMS), (int)LOWORD(fi->dwFileVersionMS), (int)HIWORD(fi->dwFileVersionLS), (int)LOWORD(fi->dwFileVersionLS) };
+}
+std::wstring VersaoTxt(const std::vector<int>& v)
+{
+    if (v.size() < 4) return T(L"anterior à 0.5", L"older than 0.5");
+    std::wstring s = std::to_wstring(v[0]) + L"." + std::to_wstring(v[1]) + L"." + std::to_wstring(v[2]);
+    if (v[3]) s += L"." + std::to_wstring(v[3]);
+    return s;
+}
+
+// ---- an install already on the PC
+struct Instalacao { bool existe = false; std::vector<int> versao; std::wstring jogos; };
+Instalacao InstalacaoEm(const std::wstring& d0)
+{
+    Instalacao r;
+    const std::wstring d = SemBarra(d0) + L"\\";
+    if (d0.empty() || !Existe(d + L"jogo") || !(Existe(d + kExe) || Existe(d + kLauncher))) return r;
+    for (const JogoInfo& j : kJogos)
+        if (Existe(d + L"jogo\\" + j.cxi)) r.jogos += (r.jogos.empty() ? L"" : L", ") + std::wstring(j.nome);
+    if (r.jogos.empty()) return r;
+    r.existe = true;
+    r.versao = VersaoExe(d + kExe);
+    return r;
+}
+std::wstring AlvoDoAtalho()
+{
+    wchar_t desk[MAX_PATH] = L"";
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, desk))) return {};
+    const std::wstring lnk = std::wstring(desk) + L"\\Pokemon Alola PC.lnk";
+    if (!Existe(lnk)) return {};
+    std::wstring alvo;
+    IShellLinkW* sl = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&sl)))
+    {
+        IPersistFile* pf = nullptr;
+        if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, (void**)&pf)))
+        {
+            wchar_t p[MAX_PATH] = L"";
+            if (SUCCEEDED(pf->Load(lnk.c_str(), STGM_READ)) && SUCCEEDED(sl->GetPath(p, MAX_PATH, nullptr, 0)))
+            {
+                alvo = p;
+                alvo = alvo.substr(0, alvo.find_last_of(L"\\/"));
+            }
+            pf->Release();
+        }
+        sl->Release();
+    }
+    return alvo;
+}
+std::wstring Padrao()
+{
+    wchar_t up[MAX_PATH] = L"";
+    GetEnvironmentVariableW(L"USERPROFILE", up, MAX_PATH);
+    return std::wstring(up) + L"\\Pokemon Alola PC";
+}
+std::wstring AcharInstalacao()
+{
+    std::vector<std::wstring> cands;
+    {
+        std::ifstream f((AppData() + L"pasta_instalada.txt").c_str());
+        std::string l;
+        if (std::getline(f, l)) { while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back(); cands.push_back(Wide(l)); }
+    }
+    cands.push_back(Padrao());
+    cands.push_back(AlvoDoAtalho());
+    for (const auto& c : cands) if (InstalacaoEm(c).existe) return c;
+    return {};
+}
+// the ROM: a decrypted 3DS cartridge dump of one of the four games ("" = fine, else why not)
+std::wstring ConfereRom(const std::wstring& p, std::wstring* nome = nullptr)
+{
+    FILE* f = _wfopen(p.c_str(), L"rb");
+    if (!f) return T(L"Não consegui abrir esse arquivo.", L"Could not open that file.");
+    unsigned char h[0x200] = {}, n[0x200] = {};
+    std::wstring erro;
+    if (fread(h, 1, 0x200, f) != 0x200 || memcmp(h + 0x100, "NCSD", 4))
+        erro = T(L"Esse arquivo não é uma ROM de 3DS (.3ds).", L"That file is not a 3DS ROM (.3ds).");
+    else
+    {
+        const unsigned off = *(unsigned*)(h + 0x120);
+        _fseeki64(f, (long long)off * 0x200, SEEK_SET);
+        if (fread(n, 1, 0x200, f) != 0x200 || memcmp(n + 0x100, "NCCH", 4))
+            erro = T(L"A ROM parece danificada (a parte principal não foi encontrada).", L"The ROM looks damaged (its main part was not found).");
+        else
+        {
+            const unsigned long long pid = *(unsigned long long*)(n + 0x118);
+            const JogoInfo* j = nullptr;
+            for (const JogoInfo& k : kJogos) if (k.pid == pid) j = &k;
+            if (!j) erro = T(L"Essa ROM não é Pokémon Sun, Moon, Ultra Sun ou Ultra Moon.", L"That ROM is not Pokémon Sun, Moon, Ultra Sun or Ultra Moon.");
+            else if (!(n[0x18F] & 4)) erro = T(L"Essa ROM está criptografada. Use a sua cópia descriptografada (extraída do seu console).",
+                                               L"That ROM is encrypted. Use your decrypted copy (dumped from your console).");
+            else if (nome) *nome = std::wstring(L"Pokémon ") + j->nome;
+        }
+    }
+    fclose(f);
+    return erro;
+}
+
+// ---- state
+enum Estado { FORM, TRABALHO, PRONTO };
+Estado gEstado = FORM;
+std::wstring gRom, gRomNome, gDest, gErro, gEtapa;
+Instalacao gInst;
+std::vector<int> gVerPac;
+float gProg = 0;
+bool gDetalhes = false, gAtualizando = false, gCancelando = false, gFecharDepois = false, gAuto = false;
+std::vector<std::wstring> gLog;
+HANDLE gProc = nullptr, gEntrada = nullptr;   // the engine and its stdin (write end)
+enum { WM_LINHA = WM_APP + 1, WM_FIM };
+
+bool ModoAtualizar() { return gRom.empty() && gInst.existe; }
+void RefazEstado() { gInst = InstalacaoEm(gDest); }
+void Saida(const std::wstring& s)   // (test aid) INSTALADOR_SAIDA=<file>
+{
+    if (const char* p = getenv("INSTALADOR_SAIDA"))
+        if (FILE* f = _wfopen(Wide(p).c_str(), L"ab")) { const std::string u = Utf8(s) + "\n"; fwrite(u.data(), 1, u.size(), f); fclose(f); }
+}
+
+// ---- the engine
+DWORD WINAPI Leitor(void* h)
+{
+    std::string buf;
+    char b[4096];
+    DWORD n = 0;
+    while (ReadFile((HANDLE)h, b, sizeof(b), &n, nullptr) && n)
+    {
+        buf.append(b, n);
+        size_t p;
+        while ((p = buf.find('\n')) != std::string::npos)
+        {
+            std::string l = buf.substr(0, p);
+            buf.erase(0, p + 1);
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            PostMessageW(gJan, WM_LINHA, 0, (LPARAM)new std::wstring(Wide(l)));
+        }
+    }
+    CloseHandle((HANDLE)h);
+    WaitForSingleObject(gProc, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(gProc, &code);
+    PostMessageW(gJan, WM_FIM, code, 0);
+    return 0;
+}
+bool IniciaMotor()
+{
+    const std::wstring motor = gDirExe + kMotor;
+    if (!Existe(motor))
+    {
+        gErro = T(L"Não achei o instalador_motor.exe ao lado do Instalador.exe. Baixe o pacote de novo e extraia tudo.",
+                  L"instalador_motor.exe was not found next to Instalador.exe. Download the package again and extract everything.");
+        return false;
+    }
+    std::wstring cmd = L"\"" + motor + L"\" --motor ";
+    cmd += gAtualizando ? L"atualizar \"" + SemBarra(gDest) + L"\"" : L"instalar \"" + gRom + L"\" \"" + SemBarra(gDest) + L"\"";
+    SECURITY_ATTRIBUTES sa { sizeof(sa), nullptr, TRUE };
+    HANDLE outR = nullptr, outW = nullptr, inR = nullptr, inW = nullptr;
+    if (!CreatePipe(&outR, &outW, &sa, 0) || !CreatePipe(&inR, &inW, &sa, 0)) return false;
+    SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si { sizeof(si) };
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = outW;
+    si.hStdError = outW;
+    si.hStdInput = inR;
+    PROCESS_INFORMATION pi {};
+    const BOOL ok = CreateProcessW(motor.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, gDirExe.c_str(), &si, &pi);
+    CloseHandle(outW);
+    CloseHandle(inR);
+    if (!ok)
+    {
+        CloseHandle(outR);
+        CloseHandle(inW);
+        gErro = T(L"Não consegui iniciar o instalador_motor.exe (o antivírus bloqueou?).", L"Could not start instalador_motor.exe (blocked by an antivirus?).");
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    gProc = pi.hProcess;
+    gEntrada = inW;
+    if (HANDLE t = CreateThread(nullptr, 0, Leitor, outR, 0, nullptr)) CloseHandle(t);
+    return true;
+}
+void Comecar()
+{
+    gErro.clear();
+    if (gEstado != FORM) return;
+    gAtualizando = ModoAtualizar();
+    if (!gAtualizando)
+    {
+        if (gRom.empty()) { gErro = T(L"Escolha a ROM do jogo primeiro.", L"Choose the game's ROM first."); return; }
+        const std::wstring e = ConfereRom(gRom);
+        if (!e.empty()) { gErro = e; return; }
+    }
+    gLog.clear();
+    gProg = 0;
+    gEtapa = T(L"Começando…", L"Starting…");
+    gCancelando = false;
+    if (!IniciaMotor()) return;
+    gEstado = TRABALHO;
+    Saida(gAtualizando ? L"modo atualizar" : L"modo instalar");
+}
+void Cancelar()
+{
+    if (gEstado != TRABALHO || gCancelando) return;
+    gCancelando = true;
+    gEtapa = T(L"Cancelando… (o que esta instalação copiou é apagado)", L"Cancelling… (what this installation copied is deleted)");
+    DWORD n = 0;
+    WriteFile(gEntrada, "cancelar\n", 9, &n, nullptr);
+}
+
+// ---- pickers
+void EscolherRom(HWND w)
+{
+    wchar_t buf[MAX_PATH * 2] = L"";
+    OPENFILENAMEW ofn { sizeof(ofn) };
+    ofn.hwndOwner = w;
+    ofn.lpstrFilter = gEN ? L"3DS ROM (*.3ds; *.cci)\0*.3ds;*.cci\0All files\0*.*\0" : L"ROM de 3DS (*.3ds; *.cci)\0*.3ds;*.cci\0Todos os arquivos\0*.*\0";
+    ofn.lpstrFile = buf;
+    ofn.nMaxFile = MAX_PATH * 2;
+    ofn.lpstrTitle = T(L"Escolha a sua ROM de Pokémon Sun, Moon, Ultra Sun ou Ultra Moon (descriptografada)", L"Choose your Pokémon Sun, Moon, Ultra Sun or Ultra Moon ROM (decrypted)");
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return;
+    std::wstring nome;
+    const std::wstring e = ConfereRom(buf, &nome);
+    if (!e.empty()) { gErro = e; return; }
+    gRom = buf;
+    gRomNome = nome;
+    gErro.clear();
+}
+void EscolherPasta(HWND w)
+{
+    IFileOpenDialog* d = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return;
+    DWORD op = 0;
+    d->GetOptions(&op);
+    d->SetOptions(op | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    d->SetTitle(T(L"Onde instalar", L"Where to install"));
+    if (SUCCEEDED(d->Show(w)))
+    {
+        IShellItem* it = nullptr;
+        if (SUCCEEDED(d->GetResult(&it)))
+        {
+            PWSTR p = nullptr;
+            if (SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p)))
+            {
+                std::wstring s = SemBarra(p);
+                const std::wstring base = s.substr(s.find_last_of(L"\\/") + 1);
+                // a folder that is an install keeps its name; another one gets "Pokemon Alola PC" inside it
+                if (_wcsicmp(base.c_str(), L"Pokemon Alola PC") != 0 && !InstalacaoEm(s).existe) s += L"\\Pokemon Alola PC";
+                gDest = s;
+                RefazEstado();
+                gErro.clear();
+                CoTaskMemFree(p);
+            }
+            it->Release();
+        }
+    }
+    d->Release();
+}
+
+// ---- drawing
+// ids: 50 ROM, 51 folder, 52 forget the ROM, 60 details, 70 start, 71 close, 72 cancel, 73 open the launcher
+void Caixa(float x, float y, float w, float h, const std::wstring& t, bool vazio)
+{
+    Ret(x, y, w, h, 4, Controle(), BordaClara());
+    Ret(x + 1, y + h - 1, w - 2, 1, 0, LinhaForte());
+    Txt(t, x + 12, y, w - 24, h, 13, NORMAL, vazio ? TxTer() : TxPri());
+}
+void Desenha(float W, float H)
+{
+    gAlvos.clear();
+    if (gMica) RT->Clear(D2D1::ColorF(0, 0, 0, 0));
+    else RT->Clear(F(Fundo()));
+    RT->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    const float px = 32, pw = W - 64;
+    float y = 22;
+    Grad(px, y, 48, 48, 10, C(0xAA7DFF), C(0xFFA032));
+    Icone(0xE7FC, px, y, 20, C(0xFFFFFF), 48);
+    const bool atu = gEstado == FORM ? ModoAtualizar() : gAtualizando;
+    Txt(atu ? T(L"Atualizar o Pokémon Alola PC", L"Update Pokémon Alola PC") : T(L"Instalar o Pokémon Alola PC", L"Install Pokémon Alola PC"),
+        px + 64, y - 2, pw - 64, 32, 20, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
+    Txt(std::wstring(L"Sun · Moon · Ultra Sun · Ultra Moon  ·  ") + T(L"versão ", L"version ") + VersaoTxt(gVerPac) + L" alpha",
+        px + 64, y + 28, pw - 64, 22, 13, NORMAL, TxSec());
+    y += 72;
+    Ret(16, y, W - 32, H - y - 76, 8, Camada(), BordaClara());
+    float yy = y + 20;
+    const float ix = px + 4, iw = pw - 8;
+
+    if (gEstado == FORM)
+    {
+        if (!gErro.empty())
+        {
+            BarraAviso(ix, yy, iw, 52, 2, T(L"Não deu", L"Not possible"), gErro);
+            yy += 64;
+        }
+        if (gInst.existe)
+        {
+            const bool mais = gInst.versao.size() == 4 && gVerPac.size() == 4 && gInst.versao > gVerPac;
+            const bool igual = gInst.versao.size() == 4 && gInst.versao == gVerPac;
+            const std::wstring tit = mais ? std::wstring(T(L"Esta pasta já tem uma versão mais nova", L"This folder already has a newer version"))
+                                   : igual ? std::wstring(T(L"Esta pasta já está na versão ", L"This folder is already on version ")) + VersaoTxt(gInst.versao)
+                                           : std::wstring(T(L"Encontrei o Alola PC ", L"Found Alola PC ")) + VersaoTxt(gInst.versao) + T(L" neste PC", L" on this PC");
+            const std::wstring sub = std::wstring(T(L"Com ", L"With ")) + gInst.jogos + L". " +
+                (gRom.empty() ? (igual ? T(L"\"Atualizar\" confere e repara a instalação.", L"\"Update\" checks and repairs the install.")
+                                       : T(L"A ROM não é necessária e os seus saves continuam (é feito um backup antes).", L"No ROM needed and your saves stay (they are backed up first)."))
+                              : T(L"Com a ROM escolhida, o jogo dela é adicionado.", L"With the ROM chosen, its game is added."));
+            Ret(ix, yy, iw, 64, 4, InfoFundo(), BordaClara());
+            Ret(ix + 16, yy + 22, 20, 20, 10, mais ? AvisoIc() : gAcc);
+            Icone(mais ? 0xE814 : 0xE73E, ix + 16, yy + 22, 10, gEscuro ? C(0) : C(0xFFFFFF), 20);
+            Txt(tit, ix + 50, yy + 10, iw - 66, 22, 14, SEMI, TxPri());
+            Txt(sub, ix + 50, yy + 32, iw - 66, 22, 13, NORMAL, TxSec());
+            yy += 80;
+        }
+        else if (gErro.empty())
+        {
+            Txt(T(L"Instala o jogo a partir da sua ROM (uma vez só) e compila o código nativo neste PC. Nada do jogo vem com o porte.",
+                  L"Installs the game from your ROM (only once) and compiles the native code on this PC. Nothing from the game comes with the port."),
+                ix, yy, iw, 40, 13, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+            yy += 48;
+        }
+        auto linha = [&](wchar_t ic, const std::wstring& tit, const std::wstring& sub, const std::wstring& val, bool vazio, int id) {
+            Ret(ix, yy, iw, 76, 4, gHover == id ? CartaoHv() : Cartao(), Borda());
+            Icone(ic, ix + 16, yy + 22, 16, TxPri(), 32);
+            Txt(tit, ix + 62, yy + 14, iw - 560, 22, 14, NORMAL, TxPri());
+            Txt(sub, ix + 62, yy + 36, iw - 560, 22, 12, NORMAL, TxSec());
+            Caixa(ix + iw - 476, yy + 20, 340, 34, val, vazio);
+            Botao(ix + iw - 124, yy + 20, 108, 34, T(L"Procurar…", L"Browse…"), false, id);
+            yy += 80;
+        };
+        linha(0xE8E5, T(L"ROM do jogo", L"Game ROM"),
+              gRom.empty() ? std::wstring(gInst.existe ? T(L"Opcional: adiciona outro jogo", L"Optional: adds another game") : T(L"Sua cópia, descriptografada (.3ds)", L"Your copy, decrypted (.3ds)"))
+                           : gRomNome,
+              gRom.empty() ? std::wstring(T(L"Nenhuma escolhida", L"None chosen")) : gRom, gRom.empty(), 50);
+        if (!gRom.empty())
+        {
+            // (an "x" inside the ROM box: back to "no ROM" = update / nothing chosen)
+            const float xx = ix + iw - 136 - 32, xy = yy - 80 + 22;
+            Ret(xx, xy, 30, 30, 4, gHover == 52 ? ControleHv() : (gEscuro ? C(0x2D2D2D) : C(0xFBFBFB)));
+            Icone(0xE711, xx, xy, 10, TxSec(), 30);
+            Regiao(xx, xy, 30, 30, 52);
+        }
+        linha(0xE838, T(L"Instalar em", L"Install to"),
+              gInst.existe ? T(L"A pasta que já tem o jogo", L"The folder that has the game") : T(L"Uma pasta nova ou que já tem o jogo", L"A new folder or one with the game"),
+              gDest, false, 51);
+        yy += 6;
+        Icone(0xE946, ix - 6, yy, 12, TxSec(), 22);
+        Txt(ModoAtualizar() ? T(L"Leva alguns segundos (minutos, se o código nativo precisar ser recompilado). Precisa de uns 100 MB livres.",
+                                L"Takes a few seconds (minutes if the native code has to be rebuilt). Needs about 100 MB free.")
+                            : T(L"Precisa de cerca de 6 GB livres durante a instalação (3,6 GB depois). Leva uns 8 minutos por jogo.",
+                                L"Needs about 6 GB free during the installation (3.6 GB afterwards). Takes about 8 minutes per game."),
+            ix + 20, yy, iw - 20, 22, 12, NORMAL, TxSec());
+    }
+    else
+    {
+        const bool pronto = gEstado == PRONTO;
+        Txt(pronto ? (atu ? T(L"Atualizado", L"Updated") : T(L"Instalado", L"Installed"))
+                   : gCancelando ? T(L"Cancelando…", L"Cancelling…") : atu ? T(L"Atualizando…", L"Updating…") : T(L"Instalando…", L"Installing…"),
+            ix, yy, iw, 30, 18, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
+        yy += 38;
+        Txt(gEtapa, ix, yy, iw - 70, 22, 14, NORMAL, TxSec());
+        wchar_t pc[16];
+        swprintf(pc, 16, L"%d%%", (int)(gProg * 100 + 0.5f));
+        Txt(pc, ix + iw - 60, yy, 60, 22, 14, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        yy += 32;
+        Ret(ix, yy + 1, iw, 1, 0.5f, LinhaForte());
+        Ret(ix, yy - 0.5f, std::max(6.f, iw * gProg), 3, 1.5f, pronto ? Ok() : gAcc);
+        yy += 26;
+        const float eh = gDetalhes ? H - yy - 110 : 52;
+        Ret(ix, yy, iw, eh, 4, gHover == 60 ? CartaoHv() : Cartao(), Borda());
+        Icone(0xE9D9, ix + 14, yy + 10, 14, TxPri(), 32);
+        Txt(T(L"Detalhes", L"Details"), ix + 56, yy, 200, 52, 14, NORMAL, TxPri());
+        Icone(gDetalhes ? 0xE70E : 0xE70D, ix + iw - 46, yy + 10, 11, TxSec(), 32);
+        Regiao(ix, yy, iw, 52, 60);
+        if (gDetalhes)
+        {
+            Ret(ix + 1, yy + 52, iw - 2, 1, 0, Borda());
+            static const std::wstring mono = TemFonte(L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas";
+            const int cabe = std::max(1, (int)((eh - 64) / 19));
+            const int ini = std::max(0, (int)gLog.size() - cabe);
+            for (int i = ini; i < (int)gLog.size(); i++)
+                Txt(gLog[i], ix + 20, yy + 60 + (i - ini) * 19, iw - 40, 19, 11.5f, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, &mono);
+        }
+    }
+
+    const float by = H - 60;
+    Ret(0, by - 16, W, 1, 0, BordaClara());
+    if (gEstado == FORM)
+    {
+        const bool mais = gInst.existe && gRom.empty() && gInst.versao.size() == 4 && gVerPac.size() == 4 && gInst.versao > gVerPac;
+        Botao(W - 32 - 140, by, 140, 34, ModoAtualizar() ? T(L"Atualizar", L"Update") : T(L"Instalar", L"Install"), true, 70,
+              ModoAtualizar() ? 0xE895 : 0xE896, !mais);
+        Botao(W - 32 - 140 - 12 - 110, by, 110, 34, T(L"Fechar", L"Close"), false, 71);
+    }
+    else if (gEstado == TRABALHO) Botao(W - 32 - 120, by, 120, 34, T(L"Cancelar", L"Cancel"), false, 72, 0, !gCancelando);
+    else
+    {
+        Botao(W - 32 - 170, by, 170, 34, T(L"Abrir o launcher", L"Open the launcher"), true, 73, 0xE768);
+        Botao(W - 32 - 170 - 12 - 110, by, 110, 34, T(L"Fechar", L"Close"), false, 71);
+    }
+}
+
+void Pintar(HWND w)
+{
+    if (!gAlvoJanela)
+    {
+        RECT rc;
+        GetClientRect(w, &rc);
+        const D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), gDpi, gDpi);
+        if (FAILED(gD2->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(w, D2D1::SizeU(rc.right, rc.bottom)), &gAlvoJanela))) return;
+    }
+    gAlvoJanela->SetDpi(gDpi, gDpi);
+    RT = gAlvoJanela;
+    const D2D1_SIZE_F sz = gAlvoJanela->GetSize();
+    gAlvoJanela->BeginDraw();
+    Desenha(sz.width, sz.height);
+    if (gAlvoJanela->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) { gAlvoJanela->Release(); gAlvoJanela = nullptr; }
+}
+// (test aid) INSTALADOR_FOTO=<file.bmp>: the window drawn into a picture, then quit
+void Foto(HWND w, const char* arq)
+{
+    RECT cr;
+    GetClientRect(w, &cr);
+    HDC sdc = GetDC(nullptr);
+    HDC dc = CreateCompatibleDC(sdc);
+    BITMAPINFO bi {};
+    bi.bmiHeader = { sizeof(BITMAPINFOHEADER), cr.right, -cr.bottom, 1, 32, BI_RGB };
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ ob = SelectObject(dc, bmp);
+    ID2D1DCRenderTarget* dcrt = nullptr;
+    const D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), gDpi, gDpi);
+    if (SUCCEEDED(gD2->CreateDCRenderTarget(&p, &dcrt)) && SUCCEEDED(dcrt->BindDC(dc, &cr)))
+    {
+        gMica = false;
+        RT = dcrt;
+        dcrt->BeginDraw();
+        Desenha(cr.right * 96.f / gDpi, cr.bottom * 96.f / gDpi);
+        dcrt->EndDraw();
+    }
+    if (dcrt) dcrt->Release();
+    GdiFlush();
+    const DWORD n = (DWORD)cr.right * cr.bottom * 4;
+    BITMAPFILEHEADER fh { 0x4D42, (DWORD)(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) + n), 0, 0, (DWORD)(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER)) };
+    if (FILE* f = fopen(arq, "wb")) { fwrite(&fh, sizeof(fh), 1, f); fwrite(&bi.bmiHeader, sizeof(BITMAPINFOHEADER), 1, f); fwrite(bits, 1, n, f); fclose(f); }
+    SelectObject(dc, ob);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(nullptr, sdc);
+}
+
+void Fechar(HWND w)
+{
+    if (gEstado == TRABALHO)
+    {
+        if (!gAuto && MessageBoxW(w, T(L"A instalação ainda não terminou. Cancelar e fechar?\n\n(o que esta instalação já copiou é apagado; o que já estava na pasta fica como estava)",
+                                      L"The installation has not finished yet. Cancel and close?\n\n(what this installation copied so far is deleted; what was already in the folder stays as it was)"),
+                                    T(L"Instalador", L"Installer"), MB_YESNO | MB_ICONQUESTION) != IDYES)
+            return;
+        gFecharDepois = true;   // (Astra I1) the engine stops and cleans up by itself; the window closes when it has
+        Cancelar();
+        InvalidateRect(w, nullptr, FALSE);
+        return;
+    }
+    DestroyWindow(w);
+}
+
+LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    switch (m)
+    {
+    case WM_CREATE:
+        AplicaJanela(w);
+        return 0;
+    case WM_PAINT:
+    {
+        PAINTSTRUCT ps;
+        BeginPaint(w, &ps);
+        Pintar(w);
+        EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_SIZE:
+        if (gAlvoJanela) gAlvoJanela->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_DPICHANGED:
+    {
+        gDpi = HIWORD(wp);
+        const RECT* r = (const RECT*)lp;
+        SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    case WM_SETTINGCHANGE:
+        if (lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) { LeTema(); AplicaJanela(w); InvalidateRect(w, nullptr, FALSE); }
+        return 0;
+    case WM_MOUSEMOVE:
+    {
+        const float k = 96.f / gDpi;
+        const int h = Acerta(GET_X_LPARAM(lp) * k, GET_Y_LPARAM(lp) * k);
+        if (h != gHover) { gHover = h; InvalidateRect(w, nullptr, FALSE); }
+        TRACKMOUSEEVENT t { sizeof(t), TME_LEAVE, w, 0 };
+        TrackMouseEvent(&t);
+        return 0;
+    }
+    case WM_MOUSELEAVE: gHover = -1; gPress = -1; InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_LBUTTONDOWN:
+    {
+        const float k = 96.f / gDpi;
+        gPress = Acerta(GET_X_LPARAM(lp) * k, GET_Y_LPARAM(lp) * k);
+        SetCapture(w);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
+    case WM_LBUTTONUP:
+    {
+        ReleaseCapture();
+        const float k = 96.f / gDpi;
+        const int h = Acerta(GET_X_LPARAM(lp) * k, GET_Y_LPARAM(lp) * k), p = gPress;
+        gPress = -1;
+        InvalidateRect(w, nullptr, FALSE);
+        if (h < 0 || h != p) return 0;
+        if (h == 50 && gEstado == FORM) EscolherRom(w);
+        else if (h == 51 && gEstado == FORM) EscolherPasta(w);
+        else if (h == 52) { gRom.clear(); gRomNome.clear(); }
+        else if (h == 60) gDetalhes = !gDetalhes;
+        else if (h == 70) Comecar();
+        else if (h == 71) Fechar(w);
+        else if (h == 72) Cancelar();
+        else if (h == 73)
+        {
+            const std::wstring d = SemBarra(gDest) + L"\\";
+            const std::wstring l = Existe(d + kLauncher) ? d + kLauncher : d + kExe;
+            ShellExecuteW(w, L"open", l.c_str(), nullptr, d.c_str(), SW_SHOWNORMAL);
+            DestroyWindow(w);
+        }
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wp == VK_ESCAPE) Fechar(w);
+        else if (wp == VK_RETURN && gEstado == FORM) { Comecar(); InvalidateRect(w, nullptr, FALSE); }
+        return 0;
+    case WM_LINHA:
+    {
+        std::wstring* l = (std::wstring*)lp;
+        const std::wstring s = *l;
+        delete l;
+        Saida(s);
+        if (s.rfind(L"P ", 0) == 0)
+        {
+            const size_t e = s.find(L' ', 2);
+            gProg = std::clamp((float)_wtof(s.substr(2, e - 2).c_str()), 0.f, 1.f);
+            if (!gCancelando && e != std::wstring::npos) gEtapa = s.substr(e + 1);
+        }
+        else if (s.rfind(L"L ", 0) == 0) gLog.push_back(s.substr(2));
+        else if (s.rfind(L"OK ", 0) == 0) { gEstado = PRONTO; gProg = 1; gEtapa = gAtualizando ? T(L"Pronto. Os saves continuam.", L"Done. Your saves stay.") : T(L"Pronto. A ROM original já pode ser guardada.", L"Done. The original ROM can now be stored away."); }
+        else if (s.rfind(L"ERRO ", 0) == 0 || s.rfind(L"CANCELADO ", 0) == 0)
+        {
+            std::wstring msg = s.substr(s.find(L' ') + 1);
+            for (size_t p; (p = msg.find(L"\\n")) != std::wstring::npos;) msg.replace(p, 2, L" ");
+            gErro = msg;
+            gEstado = FORM;
+            gLog.push_back(msg);
+        }
+        else if (!s.empty()) gLog.push_back(s);   // (anything else the engine printed)
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
+    case WM_FIM:   // the engine ended
+        if (gEntrada) { CloseHandle(gEntrada); gEntrada = nullptr; }
+        if (gProc) { CloseHandle(gProc); gProc = nullptr; }
+        if (gEstado == TRABALHO)   // it ended without saying how
+        {
+            gEstado = FORM;
+            gErro = std::wstring(T(L"O instalador_motor.exe parou sem terminar (código ", L"instalador_motor.exe stopped before finishing (code ")) + std::to_wstring(wp) + L").";
+        }
+        gCancelando = false;
+        RefazEstado();
+        Saida(gEstado == PRONTO ? L"fim" : (L"erro " + gErro));
+        if (gFecharDepois || gAuto) { DestroyWindow(w); return 0; }
+        if (gEstado == FORM && !gErro.empty()) MessageBoxW(w, gErro.c_str(), T(L"Instalador", L"Installer"), MB_ICONERROR);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_CLOSE:
+        Fechar(w);
+        return 0;
+    case WM_TIMER:
+        KillTimer(w, wp);
+        if (wp == 1) { Comecar(); if (gEstado == FORM) { Saida(L"erro " + gErro); DestroyWindow(w); } }
+        else if (wp == 2) Fechar(w);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(w, m, wp, lp);
+}
+
+// every way this exe is called besides the window: handed to the engine as it is (same console / pipe, same code)
+bool ModoDoMotor(int argc, wchar_t** argv)
+{
+    for (int i = 1; i < argc; i++)
+        for (const wchar_t* a : { L"--prepare", L"--auto", L"--atualizar", L"--ferramenta", L"--motor" })
+            if (wcscmp(argv[i], a) == 0) return true;
+    return false;
+}
+int RepassaAoMotor()
+{
+    const std::wstring motor = gDirExe + kMotor;
+    const wchar_t* cl = GetCommandLineW();   // this exe's own name out, the rest as it came
+    const wchar_t* resto = cl;
+    if (*resto == L'"') { resto = wcschr(resto + 1, L'"'); resto = resto ? resto + 1 : cl + wcslen(cl); }
+    else while (*resto && *resto != L' ') resto++;
+    std::wstring cmd = L"\"" + motor + L"\"" + resto;
+    STARTUPINFOW si { sizeof(si) };
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION pi {};
+    if (!CreateProcessW(motor.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+    {
+        const char* m = "The setup engine (instalador_motor.exe) was not found next to Instalador.exe. Download the package again.\n";
+        DWORD n = 0;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), m, (DWORD)strlen(m), &n, nullptr);
+        return 1;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)code;
+}
+
+}   // namespace
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
+{
+    wchar_t exe[MAX_PATH * 2] = L"";
+    GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
+    gDirExe = exe;
+    gDirExe = gDirExe.substr(0, gDirExe.find_last_of(L"\\/") + 1);
+    int argc = 0;
+    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (ModoDoMotor(argc, argv)) return RepassaAoMotor();
+
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // the language: the game's own setting (idioma=0 = Portuguese), as the launcher and the engine
+    {
+        std::ifstream f((AppData() + L"config.ini").c_str());
+        for (std::string l; std::getline(f, l);)
+            if (l.rfind("idioma=", 0) == 0) gEN = l.substr(7, 1) != "0";
+        if (const char* lg = getenv("INSTALADOR_LANG")) gEN = std::string(lg) != "pt";
+    }
+    if (!Iniciar())
+    {
+        MessageBoxW(nullptr, T(L"Não consegui iniciar o Direct2D do Windows.", L"Could not start Windows' Direct2D."), L"Pokémon Alola PC", MB_ICONERROR);
+        return 1;
+    }
+    gVerPac = VersaoExe(gDirExe + kExe);
+    if (gVerPac.empty()) gVerPac = VersaoExe(gDirExe + L"bin\\" + kExe);
+    for (int i = 1; i + 1 < argc; i++)
+        if (wcscmp(argv[i], L"--pasta") == 0) gDest = argv[i + 1];   // (Astra 6ª #32) opened by the launcher's "Install game…"
+    if (gDest.empty()) gDest = AcharInstalacao();
+    if (gDest.empty()) gDest = Padrao();
+    RefazEstado();
+    if (const char* r = getenv("INSTALADOR_ROM")) { gRom = Wide(r); ConfereRom(gRom, &gRomNome); }
+    gAuto = getenv("INSTALADOR_AUTO") != nullptr;
+
+    WNDCLASSEXW wc { sizeof(wc) };
+    wc.lpfnWndProc = Proc;
+    wc.hInstance = inst;
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.hIconSm = wc.hIcon;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.lpszClassName = L"PokemonAlolaInstalador";
+    RegisterClassExW(&wc);
+    gDpi = (float)GetDpiForSystem();
+    gJan = CreateWindowExW(0, wc.lpszClassName, T(L"Instalador — Pokémon Alola PC", L"Installer — Pokémon Alola PC"),
+                           WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT,
+                           MulDiv(880, (int)gDpi, 96), MulDiv(620, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
+    gDpi = (float)GetDpiForWindow(gJan);
+    if (const char* foto = getenv("INSTALADOR_FOTO"))
+    {
+        if (const char* pr = getenv("INSTALADOR_FOTO_PROGRESSO"))   // the progress screen with some log lines
+        {
+            gEstado = TRABALHO;
+            gAtualizando = ModoAtualizar();
+            gProg = (float)atof(pr);
+            gEtapa = T(L"Compilando: 97 de 164 partes", L"Compiling: 97 of 164 parts");
+            gDetalhes = true;
+            gLog = { L"ROM: Pokémon Moon (3.45 GB da parte principal)", L"Compilador: C:\\Users\\voce\\Pokemon Alola PC\\compilador\\bin\\gcc.exe", L"Jogo copiado." };
+        }
+        if (const char* e = getenv("INSTALADOR_FOTO_ERRO")) gErro = Wide(e);
+        Foto(gJan, foto);
+        return 0;
+    }
+    if (!getenv("INSTALADOR_OCULTO")) { ShowWindow(gJan, show); UpdateWindow(gJan); }
+    if (gAuto)
+    {
+        Saida(std::wstring(L"pasta ") + gDest + (gInst.existe ? L" | instalacao " + VersaoTxt(gInst.versao) + L" " + gInst.jogos : L" | nova"));
+        SetTimer(gJan, 1, 200, nullptr);
+        if (const char* ms = getenv("INSTALADOR_FECHAR_MS")) SetTimer(gJan, 2, 200 + atoi(ms), nullptr);
+    }
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    if (gProc) { WaitForSingleObject(gProc, 30000); }
+    return 0;
+}

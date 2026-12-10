@@ -102,9 +102,13 @@ cmake --build build --target PokemonUltraMoonRecomp      # -> bin/PokemonUltraMo
 # 3. Launcher
 sh porte/launcher/compilar.sh                            # -> bin/Pokemon Alola PC.exe
 
-# 4. Installer (optional)
-cd instalador && python -m PyInstaller --noconfirm Instalador.spec
+# 4. Installer (optional): the window (C++) and its engine (Python, packed)
+sh porte/launcher/compilar_instalador.sh                 # -> bin/Instalador.exe
+cd instalador && python -m PyInstaller --noconfirm Instalador.spec   # -> dist/instalador_motor.exe
 ```
+
+The launcher and the installer window use Direct2D with the Windows 11 look (Mica, Segoe UI Variable, the
+system's accent colour and light / dark theme); on Windows 10 they draw a solid background instead.
 
 The native game library is **not** built here: it is produced by the installer from the user's own dump
 (`ferramentas/extrair.py` → `ferramentas/recomp/recomp2.py` → GCC).

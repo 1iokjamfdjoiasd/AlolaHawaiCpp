@@ -2,7 +2,7 @@
 // Fica ao lado do PokemonUltraMoon-Recomp.exe (em bin\ ou na pasta instalada). Os jogos instalados
 // estão em jogo\<cxi> (nomes de ../jogos.h); um jogo não instalado pode ser aberto pela ROM, e o
 // launcher lembra a ROM de cada jogo (launcher.txt ao lado dele).
-// Win32 + GDI puro: nada além do Windows (sem Python, sem SDL).
+// Win32 + Direct2D (v0.6, visual do Windows 11, fluent.h): nada além do Windows (sem Python, sem SDL).
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -27,6 +27,8 @@
 #include "../jogos.h"
 #include "../versao.h"     // (03/12) the port's version
 #include "../atualiza.h"   // (03/12) a newer release on GitHub?
+#include "fluent.h"        // (10/12, v0.6) the Windows 11 look
+#define PORTE_CANAL_W L"" PORTE_CANAL
 
 namespace
 {
@@ -51,7 +53,8 @@ std::wstring gInstaladorExe;  // Instalador.exe of the package this was installe
 std::wstring gInstalador;     // instalador\instalador.py, when this is the development folder
 Card gCards[4];
 int gSel = 0;
-int gHover = -1;              // 0..3 cards, 10 + button
+int& gHover = Fluent::gHover; // what the mouse is over (hit ids: see the drawing part)
+int gNav = 0;                 // (v0.6) the page: 0 games, 1 saves and backups, 2 check installation, 3 about
 std::wstring gStatus;
 float gS = 1;                 // DPI scale
 HFONT fTitulo, fNome, fTexto, fPeq, fBotao;
@@ -723,7 +726,7 @@ void AbrePainelBackups(HWND w)
                   T(L" (o jogo faz um sempre que abre, com Saves > Backup automático).", L" yet (the game makes one every time it opens, with Saves > Automatic backup)."));
         return;
     }
-    gPainel = 1;
+    gNav = 1;   // (v0.6) the "Saves e backups" page
     gHover = -1;
     InvalidateRect(w, nullptr, FALSE);
 }
@@ -769,7 +772,6 @@ void RestauraBackup(HWND w, int i)
         swprintf(b, 64, L"sem_retomar_%08x.txt", c.jogo->tidLow);
         if (FILE* f = _wfopen((AppData() + b).c_str(), L"w")) { fputs("restaurado pelo launcher\n", f); fclose(f); }
     }
-    gPainel = 0;
     Status(w, ok ? std::wstring(T(L"Save restaurado: ", L"Save restored: ")) + c.nome + L" (" + NomeBackup(gBackups[i]) + L")"
                  : std::wstring(T(L"Não consegui restaurar o save.", L"Could not restore the save.")));
 }
@@ -887,11 +889,12 @@ bool GeraRelatorio(HWND w)
 }
 
 // ---- check the installation
-void Verificar(HWND w)
+// (v0.6) the list (ok, text) is shown in the "Verificar instalação" page; Verificar() turns it into a message (test aid)
+std::vector<std::pair<bool, std::wstring>> VerificarItens()
 {
-    std::wstring ok, prob;
-    auto bom = [&](const std::wstring& s) { ok += L"✓  " + s + L"\n"; };
-    auto mal = [&](const std::wstring& s) { prob += L"✗  " + s + L"\n"; };
+    std::vector<std::pair<bool, std::wstring>> itens;
+    auto bom = [&](const std::wstring& s) { itens.push_back({ true, s }); };
+    auto mal = [&](const std::wstring& s) { itens.push_back({ false, s }); };
     if (Existe(gDir + kExe)) bom(T(L"Programa do jogo", L"Game program"));
     else mal(T(L"Falta o PokemonUltraMoon-Recomp.exe nesta pasta: reinstale ou copie a atualização de novo. O antivírus pode ter apagado.",
                L"PokemonUltraMoon-Recomp.exe is missing in this folder: reinstall or copy the update again. An antivirus may have removed it."));
@@ -939,6 +942,12 @@ void Verificar(HWND w)
     if (!Existe(std::wstring(sys) + L"\\tar.exe"))
         mal(T(L"Sem o tar.exe do Windows: atualização automática e relatório não funcionam (precisa do Windows 10 1803 ou mais novo).",
               L"No Windows tar.exe: automatic update and report do not work (needs Windows 10 1803 or newer)."));
+    return itens;
+}
+void Verificar(HWND w)
+{
+    std::wstring ok, prob;
+    for (const auto& i : VerificarItens()) (i.first ? ok : prob) += (i.first ? L"✓  " : L"✗  ") + i.second + L"\n";
     const std::wstring msg = (prob.empty() ? std::wstring(T(L"Tudo certo!\n\n", L"All good!\n\n")) + ok
                                            : std::wstring(T(L"Problemas encontrados:\n\n", L"Problems found:\n\n")) + prob + T(L"\nO resto está certo:\n\n", L"\nThe rest is fine:\n\n") + ok) +
                              T(L"\nVersão do launcher: ", L"\nLauncher version: ") + kVersao;
@@ -1079,366 +1088,467 @@ void Acao(HWND w, int b)
     }
 }
 
-// ---------------------------------------------------------------- drawing
-void Caixa(HDC dc, const RECT& r, int raio, COLORREF fill, COLORREF borda = CLR_INVALID, int esp = 0)
-{
-    HBRUSH b = CreateSolidBrush(fill);
-    HPEN p = borda == CLR_INVALID ? (HPEN)GetStockObject(NULL_PEN) : CreatePen(PS_SOLID, esp, borda);
-    HGDIOBJ ob = SelectObject(dc, b), op = SelectObject(dc, p);
-    RoundRect(dc, r.left, r.top, r.right, r.bottom, raio, raio);
-    SelectObject(dc, ob);
-    SelectObject(dc, op);
-    DeleteObject(b);
-    if (borda != CLR_INVALID) DeleteObject(p);
-}
+// ---------------------------------------------------------------- drawing (10/12, v0.6: the Windows 11 look, fluent.h)
+// Pages on the left like Windows Settings: Jogos (the cards, the update and crash notices), Saves e backups (restore),
+// Verificar instalação (the check, inside the window), Sobre (version, anonymous data). The data question is a dialog.
+// Hit ids: 0-3 games, 10+b actions, 20/21 data question, 30 data switch, 33 update, 34 hide update notice,
+// 40-47 restore a backup, 50/51 crash report, 60-63 pages, 70-73 game on the saves page, 80 check again,
+// 81 backups folder, 82 GitHub, 83 data folder
+bool gAvisoFechado = false;
+std::wstring gDicaIcone;   // the name of an icon-only button under the mouse
+float gDpi = 96;
+ID2D1HwndRenderTarget* gAlvoJanela = nullptr;
+std::vector<std::pair<bool, std::wstring>> gVerif;   // the last check: (ok, text)
 
-void Texto(HDC dc, const std::wstring& t, RECT r, HFONT f, COLORREF c, UINT fmt = DT_LEFT | DT_TOP | DT_SINGLELINE)
+std::vector<std::pair<bool, std::wstring>> VerificarItens();
+void CarregaBackups()
 {
-    SelectObject(dc, f);
-    SetTextColor(dc, c);
-    DrawTextW(dc, t.c_str(), (int)t.size(), &r, fmt | DT_NOPREFIX);
-}
-
-COLORREF Mistura(COLORREF a, COLORREF b, float t)
-{
-    return RGB((int)(GetRValue(a) + (GetRValue(b) - GetRValue(a)) * t), (int)(GetGValue(a) + (GetGValue(b) - GetGValue(a)) * t),
-               (int)(GetBValue(a) + (GetBValue(b) - GetBValue(a)) * t));
-}
-
-void Layout(int w, int h)
-{
-    const int m = S(28), topo = S(96), gap = S(16);
-    const int bh = S(46), base = h - m - S(30) - bh;
-    const int cw = (w - 2 * m - gap) / 2, ch = (base - topo - gap - S(18)) / 2;
-    for (int i = 0; i < 4; i++)
+    const Card& c = gCards[gSel];
+    gBackups.clear();
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((BackupDir(c.jogo) + L"main_*.bin").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE)
     {
-        const int x = m + (i % 2) * (cw + gap), y = topo + (i / 2) * (ch + gap);
-        gCards[i].r = { x, y, x + cw, y + ch };
+        do gBackups.push_back(fd.cFileName); while (FindNextFileW(h, &fd));
+        FindClose(h);
     }
-    const int bw0 = S(170), bw = (w - 2 * m - bw0 - 3 * S(12)) / 3;
-    int x = w - m;
-    gBt[BT_JOGAR] = { x - bw0, base, x, base + bh };
-    x -= bw0 + S(12);
-    for (int b : { BT_ROM, BT_INSTALAR, BT_PASTA })
-    {
-        gBt[b] = { x - bw, base, x, base + bh };
-        x -= bw + S(12);
-    }
+    std::sort(gBackups.rbegin(), gBackups.rend());   // newest first (the names are dates)
+    if (gBackups.size() > 8) gBackups.resize(8);
+}
+void IrPara(HWND w, int pagina)
+{
+    gNav = pagina;
+    if (pagina == 1) CarregaBackups();
+    if (pagina == 2) gVerif = VerificarItens();
+    InvalidateRect(w, nullptr, FALSE);
 }
 
-void Pintar(HWND w, HDC dc0)
-{
-    RECT cr;
-    GetClientRect(w, &cr);
-    HDC dc = CreateCompatibleDC(dc0);
-    HBITMAP bmp = CreateCompatibleBitmap(dc0, cr.right, cr.bottom);
-    HGDIOBJ ob = SelectObject(dc, bmp);
-    SetBkMode(dc, TRANSPARENT);
-    HBRUSH fundo = CreateSolidBrush(kFundo);
-    FillRect(dc, &cr, fundo);
-    DeleteObject(fundo);
-    Layout(cr.right, cr.bottom);
+using Fluent::Cor;
+using Fluent::Txt;
+using Fluent::Icone;
+using Fluent::Ret;
+using Fluent::Botao;
+using Fluent::Regiao;
+using Fluent::TxPri;
+using Fluent::TxSec;
+using Fluent::TxTer;
 
+std::wstring EstadoJogo(const Card& c, Cor& cor, wchar_t& ic)
+{
+    ic = 0xE946;
+    cor = TxSec();
+    if (c.instalado && c.incompleto) { ic = 0xE7BA; cor = Fluent::AvisoIc(); return T(L"Incompleto: instale de novo", L"Incomplete: install again"); }
+    if (c.instalado)
+    {
+        wchar_t b[64];
+        swprintf(b, 64, T(L"Instalado · %.2f GB", L"Installed · %.2f GB"), c.gb);
+        std::wstring s = b;
+        if (!gEN) std::replace(s.begin(), s.end(), L'.', L',');   // 3,45 GB
+        ic = 0xE73E;
+        cor = Fluent::Ok();
+        return s;
+    }
+    if (!c.rom.empty() && Existe(c.rom)) { ic = 0xE8E5; return std::wstring(T(L"Pela ROM: ", L"From ROM: ")) + c.rom.substr(c.rom.find_last_of(L"\\/") + 1); }
+    return T(L"Não instalado", L"Not installed");
+}
+
+void PaginaJogos(float px, float pw, float y, float H)
+{
     const Card& sel = gCards[gSel];
-    Texto(dc, L"Pokémon Alola PC", { S(28), S(22), cr.right - S(28), S(62) }, fTitulo, kTexto);
-    Texto(dc, T(L"Sun · Moon · Ultra Sun · Ultra Moon — código do jogo recompilado para o PC (teste)", L"Sun · Moon · Ultra Sun · Ultra Moon — game code recompiled for PC (test)"),
-          { S(28), S(62), cr.right - S(28), S(86) }, fPeq, kFraco);
+    // notices (InfoBar): the crash report, a new version
+    if (gPainel == 2)
+    {
+        const bool erro = gSessaoEstado == "erro";
+        Fluent::BarraAviso(px, y, pw, 52, erro ? 2 : 1, erro ? T(L"O jogo parou com um erro", L"The game stopped with an error") : T(L"O jogo fechou sozinho", L"The game closed by itself"),
+                           std::wstring(T(L"Em ", L"On ")) + Wide(gSessaoQuando) + T(L". Um relatório ajuda a corrigir.", L". A report helps fix it."), 300);
+        Botao(px + pw - 292, y + 10, 160, 32, T(L"Salvar relatório", L"Save report"), false, 50);
+        Botao(px + pw - 124, y + 10, 110, 32, T(L"Agora não", L"Not now"), false, 51);
+        y += 64;
+    }
+    if (!gNovaVersao.empty() && !gAvisoFechado)
+    {
+        const std::wstring txt = gBaixando ? (gStatus.empty() ? std::wstring(T(L"Atualizando…", L"Updating…")) : gStatus)
+                                           : std::wstring(T(L"A versão ", L"Version ")) + gNovaVersao + T(L" está pronta. Os saves continuam.", L" is ready. Your saves stay.");
+        Fluent::BarraAviso(px, y, pw, 52, 0, T(L"Atualização disponível", L"Update available"), txt, 180);
+        Botao(px + pw - 172, y + 10, 116, 32, T(L"Atualizar", L"Update"), true, 33, 0, !gBaixando);
+        if (!gBaixando)
+        {
+            Icone(0xE711, px + pw - 48, y + 10, 11, TxSec(), 32);
+            Regiao(px + pw - 48, y + 10, 32, 32, 34);
+        }
+        y += 64;
+    }
 
+    // the chosen game
+    const float hh = 196;
+    Ret(px, y, pw, hh, 8, Fluent::Cartao(), Fluent::Borda());
+    const float iw = std::min(260.f, pw * 0.3f);
+    Fluent::RT->PushAxisAlignedClip(D2D1::RectF(px + 1, y + 1, px + 1 + iw, y + hh - 1), D2D1_ANTIALIAS_MODE_ALIASED);
+    Fluent::Grad(px + 1, y + 1, pw - 2, hh - 2, 7, Fluent::CRef(sel.cor, 0.95f), Fluent::CRef(sel.cor, 0.12f));
+    Fluent::RT->PopAxisAlignedClip();
+    Icone(0xE7FC, px + 1 + (iw - (hh - 2)) / 2, y + 1, 54, Fluent::C(0xFFFFFF, 0.9f), hh - 2);
+    const float tx = px + iw + 28, tw = pw - iw - 44;
+    Txt(sel.nome, tx, y + 20, tw, 40, 26, Fluent::SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &Fluent::gFonteD);
+    Txt(sel.regiao, tx, y + 60, tw, 22, 14, Fluent::NORMAL, TxSec());
+    Cor stc;
+    wchar_t stic;
+    const std::wstring st = EstadoJogo(sel, stc, stic);
+    Icone(stic, tx - 4, y + 88, 12, stc, 26);
+    Txt(st, tx + 22, y + 88, tw - 22, 26, 13, Fluent::NORMAL, TxSec());
+    const bool podeInstalar = !gInstalador.empty() || !gInstaladorExe.empty();
+    const bool joga = (sel.instalado && !sel.incompleto) || (!sel.instalado && !sel.rom.empty() && Existe(sel.rom));
+    struct B { int id; bool prim; wchar_t ic; };
+    std::vector<B> bs;
+    if (joga) bs.push_back({ BT_JOGAR, true, 0xE768 });
+    bs.push_back({ BT_INSTALAR, !joga, 0xE896 });
+    bs.push_back({ BT_ROM, false, 0xE8E5 });
+    bs.push_back({ BT_PASTA, false, 0xE838 });
+    // the buttons with their text while they fit; the ones after that only with the icon (the text is in the hint line)
+    float bx = tx;
+    const float limite = px + pw - 16;
+    for (size_t k = 0; k < bs.size(); k++)
+    {
+        const B& b = bs[k];
+        const std::wstring t = (gEN ? kBtEn : kBtPt)[b.id];
+        float bw = std::max(b.prim ? 130.f : 0.f, Fluent::Largura(t, 14) + 48);
+        const float resto = 46.f * (float)(bs.size() - k - 1);   // the next ones, at least as icons
+        const bool soIcone = !b.prim && bx + bw + resto > limite;
+        if (soIcone) bw = 40;
+        if (bx + bw > limite) break;
+        Botao(bx, y + hh - 58, bw, 36, soIcone ? std::wstring() : t, b.prim, 10 + b.id, b.ic, b.id != BT_INSTALAR || podeInstalar);
+        if (soIcone && Fluent::gHover == 10 + b.id) gDicaIcone = t;   // (what the icon does, in the hint line)
+        bx += bw + 8;
+    }
+    y += hh + 24;
+
+    // the four games, as rows of Windows Settings
+    Txt(T(L"Seus jogos", L"Your games"), px, y, pw, 22, 14, Fluent::SEMI, TxPri());
+    y += 30;
+    const float rh = std::clamp((H - y - 48) / 4 - 6, 50.f, 66.f);
     for (int i = 0; i < 4; i++)
     {
         const Card& c = gCards[i];
-        const bool s = i == gSel, hv = i == gHover;
-        Caixa(dc, c.r, S(18), s ? kCartaoSel : hv ? Mistura(kCartao, kCartaoSel, 0.5f) : kCartao, s ? c.cor : CLR_INVALID, S(3));
-        // the game's colour: a band on the left
-        RECT band { c.r.left + S(14), c.r.top + S(16), c.r.left + S(20), c.r.bottom - S(16) };
-        Caixa(dc, band, S(6), c.instalado || !c.rom.empty() ? c.cor : Mistura(c.cor, kCartao, 0.6f));
-        const int x = c.r.left + S(36);
-        Texto(dc, c.nome, { x, c.r.top + S(16), c.r.right - S(12), c.r.top + S(52) }, fNome, kTexto);
-        Texto(dc, c.regiao, { x, c.r.top + S(52), c.r.right - S(12), c.r.top + S(74) }, fPeq, kFraco);
-        std::wstring st;
-        COLORREF stc = kFraco;
-        if (c.instalado && c.incompleto)
-        {
-            st = T(L"▲ Incompleta: instale de novo", L"▲ Incomplete: install again");
-            stc = RGB(255, 190, 90);
-        }
-        else if (c.instalado)
-        {
-            wchar_t b[64];
-            swprintf(b, 64, T(L"● Instalado  ·  %.2f GB", L"● Installed  ·  %.2f GB"), c.gb);
-            st = b;
-            if (!gEN) std::replace(st.begin(), st.end(), L'.', L',');   // 3,45 GB
-            stc = c.cor;
-        }
-        else if (!c.rom.empty() && Existe(c.rom))
-        {
-            st = std::wstring(T(L"● Pela ROM: ", L"● From ROM: ")) + c.rom.substr(c.rom.find_last_of(L"\\/") + 1);
-            stc = Mistura(c.cor, kTexto, 0.3f);
-        }
-        else st = T(L"○ Não instalado", L"○ Not installed");
-        Texto(dc, st, { x, c.r.bottom - S(40), c.r.right - S(14), c.r.bottom - S(14) }, fTexto, stc,
-              DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+        const bool hv = Fluent::gHover == i, s = i == gSel;
+        Ret(px, y, pw, rh, 4, hv ? Fluent::CartaoHv() : Fluent::Cartao(), Fluent::Borda());
+        if (s) Ret(px + 1, y + rh / 2 - 13, 3, 26, 1.5f, Fluent::gAcc);
+        const bool tem = c.instalado || !c.rom.empty();
+        Ret(px + 18, y + (rh - 36) / 2, 36, 36, 6, Fluent::CRef(c.cor, tem ? 1.f : 0.35f));
+        Icone(0xE7FC, px + 18, y + (rh - 36) / 2, 15, Fluent::C(0xFFFFFF, tem ? 1.f : 0.7f), 36);
+        Txt(c.nome, px + 70, y + rh / 2 - 21, pw - 380, 22, 14, Fluent::NORMAL, TxPri());
+        Txt(c.regiao, px + 70, y + rh / 2 + 1, pw - 380, 20, 12, Fluent::NORMAL, TxSec());
+        Cor cc;
+        wchar_t ic;
+        const std::wstring e = EstadoJogo(c, cc, ic);
+        Txt(e, px + pw - 300, y, 250, rh, 13, Fluent::NORMAL, c.instalado ? TxSec() : TxTer(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        Icone(0xE76C, px + pw - 44, y, 11, TxSec(), 30, rh);
+        Regiao(px, y, pw, rh, i);
+        y += rh + 4;
     }
+}
 
-    for (int b = 0; b < BT_N; b++)
+void PaginaSaves(float px, float pw, float y, float H)
+{
+    Txt(T(L"O jogo guarda um backup do save sempre que abre (Saves > Backup automático) e o launcher, antes de cada atualização. "
+          L"Restaurar guarda o save atual como backup antes.",
+          L"The game keeps a backup of the save every time it opens (Saves > Automatic backup) and the launcher before every "
+          L"update. Restoring keeps the current save as a backup first."),
+        px, y, pw, 44, 13, Fluent::NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+    y += 52;
+    // the game: pills
+    float bx = px;
+    for (int i = 0; i < 4; i++)
     {
-        const bool hv = gHover == 10 + b;
-        const bool pode = b != BT_INSTALAR || !gInstalador.empty() || !gInstaladorExe.empty();
-        COLORREF f = b == BT_JOGAR ? sel.cor : kBotao;
-        if (hv && pode) f = Mistura(f, RGB(255, 255, 255), 0.15f);
-        Caixa(dc, gBt[b], S(14), f);
-        Texto(dc, (gEN ? kBtEn : kBtPt)[b], gBt[b], fBotao, b == BT_JOGAR ? RGB(18, 12, 30) : pode ? kTexto : Mistura(kFraco, kBotao, 0.4f),
-              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        const std::wstring n = gCards[i].nome;
+        const float bw = Fluent::Largura(n, 14) + 32;
+        const bool s = i == gSel, hv = Fluent::gHover == 70 + i;
+        Ret(bx, y, bw, 32, 16, s ? Fluent::gAcc : hv ? Fluent::ControleHv() : Fluent::Controle(), s ? Cor { 0, 0, 0, 0 } : Fluent::BordaClara());
+        Txt(n, bx, y, bw, 32, 14, Fluent::NORMAL, s ? Fluent::gAccTexto : TxPri(), DWRITE_TEXT_ALIGNMENT_CENTER);
+        Regiao(bx, y, bw, 32, 70 + i);
+        bx += bw + 8;
     }
-
-    std::wstring dica = gStatus.empty() ? std::wstring(T(L"Enter joga  ·  setas escolhem  ·  duplo clique no cartão joga  ·  Esc no jogo abre o menu", L"Enter plays  ·  arrows choose  ·  double-click a card to play  ·  Esc in game opens the menu"))
-                                        : gStatus;
-    // (03/12) a newer version on GitHub: a button at the left of the footer
-    int xDica = S(28);
-    gUpd = {};
-    if (!gNovaVersao.empty())
+    y += 48;
+    if (gBackups.empty())
     {
-        const std::wstring t = std::wstring(T(L"⬆  Nova versão ", L"⬆  New version ")) + gNovaVersao + T(L"  —  atualizar", L"  —  update");
-        SelectObject(dc, fPeq);
-        SIZE sz {};
-        GetTextExtentPoint32W(dc, t.c_str(), (int)t.size(), &sz);
-        gUpd = { S(28), cr.bottom - S(46), S(28) + sz.cx + S(32), cr.bottom - S(10) };
-        Caixa(dc, gUpd, S(12), gHover == 33 ? Mistura(sel.cor, RGB(255, 255, 255), 0.18f) : sel.cor);
-        Texto(dc, t, gUpd, fPeq, RGB(18, 12, 30), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        xDica = gUpd.right + S(16);
+        Ret(px, y, pw, 84, 8, Fluent::Cartao(), Fluent::Borda());
+        Icone(0xE81C, px + 20, y, 20, TxSec(), 40, 84);
+        Txt(std::wstring(T(L"Ainda não há backups do ", L"No backups of ")) + gCards[gSel].nome + T(L".", L" yet."), px + 72, y, pw - 92, 84, 14, Fluent::NORMAL, TxSec());
+        y += 96;
     }
-    Texto(dc, dica, { xDica, cr.bottom - S(40), cr.right - S(28), cr.bottom - S(14) }, fPeq, gStatus.empty() ? kFraco : kTexto,
-          DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
-
-    // (02/12) anonymous data: the current choice, top right (a click asks again)
-    gTeleLink = { cr.right - S(300), S(16), cr.right - S(28), S(36) };
-    if (gTele >= 0 && !gPergunta)
-        Texto(dc, gTele == 1 ? T(L"Dados anônimos: sim", L"Anonymous data: yes") : T(L"Dados anônimos: não", L"Anonymous data: no"),
-              gTeleLink, fPeq, gHover == 30 ? kTexto : kFraco, DT_RIGHT | DT_TOP | DT_SINGLELINE);
-    // (03/12) restore a save backup · check the installation (under it)
+    for (int i = 0; i < (int)gBackups.size() && i < 8; i++)
     {
-        SelectObject(dc, fPeq);
-        const std::wstring lv = T(L"Verificar instalação", L"Check installation"), lr = T(L"Restaurar save", L"Restore save"), sep = L"   ·   ";
-        SIZE a {}, b {}, c {};
-        GetTextExtentPoint32W(dc, lv.c_str(), (int)lv.size(), &a);
-        GetTextExtentPoint32W(dc, sep.c_str(), (int)sep.size(), &b);
-        GetTextExtentPoint32W(dc, lr.c_str(), (int)lr.size(), &c);
-        const int y0 = S(38), y1 = S(58), xr = cr.right - S(28);
-        gLinkVerif = { xr - a.cx, y0, xr, y1 };
-        gLinkRest = { gLinkVerif.left - b.cx - c.cx, y0, gLinkVerif.left - b.cx, y1 };
-        Texto(dc, lv, gLinkVerif, fPeq, gHover == 32 ? kTexto : kFraco);
-        Texto(dc, sep, { gLinkVerif.left - b.cx, y0, gLinkVerif.left, y1 }, fPeq, kFraco);
-        Texto(dc, lr, gLinkRest, fPeq, gHover == 31 ? kTexto : kFraco);
+        const bool hv = Fluent::gHover == 40 + i;
+        Ret(px, y, pw, 52, 4, hv ? Fluent::CartaoHv() : Fluent::Cartao(), Fluent::Borda());
+        Icone(0xE81C, px + 14, y, 14, TxPri(), 32, 52);
+        Txt(NomeBackup(gBackups[i]), px + 56, y, pw - 220, 52, 14, Fluent::NORMAL, TxPri());
+        Botao(px + pw - 136, y + 10, 120, 32, T(L"Restaurar", L"Restore"), false, 40 + i);
+        y += 56;
+        if (y > H - 110) break;
+    }
+    y += 10;
+    Botao(px, y, 230, 34, T(L"Abrir a pasta de backups", L"Open the backups folder"), false, 81, 0xE838);
+}
+
+void PaginaVerificar(float px, float pw, float y, float H)
+{
+    int probs = 0;
+    for (const auto& v : gVerif) probs += !v.first;
+    Fluent::BarraAviso(px, y, pw, 52, probs ? 1 : 3, probs ? T(L"Problemas encontrados", L"Problems found") : T(L"Tudo certo", L"All good"),
+                       probs ? std::wstring(T(L"Veja abaixo como resolver cada um.", L"See below how to fix each one.")) : std::wstring(T(L"A instalação está completa.", L"The install is complete.")), 180);
+    Botao(px + pw - 172, y + 10, 156, 32, T(L"Verificar de novo", L"Check again"), false, 80, 0xE72C);
+    y += 66;
+    for (int pass = 0; pass < 2; pass++)   // the problems first
+        for (const auto& v : gVerif)
+        {
+            if (v.first != (pass == 1)) continue;
+            const float th = std::max(22.f, Fluent::Altura(v.second, pw - 80, 14));
+            const float rh = th + 24;
+            if (y + rh > H - 40) return;
+            Ret(px, y, pw, rh, 4, Fluent::Cartao(), Fluent::Borda());
+            Icone(v.first ? 0xE73E : 0xE7BA, px + 14, y, 14, v.first ? Fluent::Ok() : Fluent::AvisoIc(), 32, rh);
+            Txt(v.second, px + 56, y + 12, pw - 72, th, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+            y += rh + 4;
+        }
+}
+
+void PaginaSobre(float px, float pw, float y, float)
+{
+    Ret(px, y, pw, 110, 8, Fluent::Cartao(), Fluent::Borda());
+    Fluent::Grad(px + 20, y + 23, 64, 64, 12, Fluent::C(0xAA7DFF), Fluent::C(0xFFA032));
+    Icone(0xE7FC, px + 20, y + 23, 26, Fluent::C(0xFFFFFF), 64);
+    Txt(L"Pokémon Alola PC", px + 104, y + 22, pw - 124, 30, 20, Fluent::SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &Fluent::gFonteD);
+    Txt(std::wstring(T(L"Versão ", L"Version ")) + kVersao + L" · " PORTE_CANAL_W, px + 104, y + 52, pw - 124, 20, 13, Fluent::NORMAL, TxSec());
+    Txt(T(L"Projeto não oficial e sem fins lucrativos. Não traz nada do jogo: você usa a sua ROM.",
+          L"Unofficial, non-profit project. Nothing from the game comes with it: you use your own ROM."),
+        px + 104, y + 74, pw - 124, 20, 13, Fluent::NORMAL, TxSec());
+    y += 124;
+    auto linha = [&](wchar_t ic, const std::wstring& tit, const std::wstring& sub, float h = 68) {
+        Ret(px, y, pw, h, 4, Fluent::Cartao(), Fluent::Borda());
+        Icone(ic, px + 16, y, 16, TxPri(), 32, h);
+        Txt(tit, px + 62, y + h / 2 - 21, pw - 260, 22, 14, Fluent::NORMAL, TxPri());
+        Txt(sub, px + 62, y + h / 2 + 1, pw - 260, 20, 12, Fluent::NORMAL, TxSec());
+    };
+    linha(0xE9D9, T(L"Dados anônimos", L"Anonymous data"),
+          T(L"Só a versão e qual jogo, no máximo uma vez por dia. Nada pessoal.",
+            L"Only the version and which game, at most once a day. Nothing personal."));
+    Txt(gTele == 1 ? T(L"Ligado", L"On") : T(L"Desligado", L"Off"), px + pw - 170, y, 90, 68, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+    Fluent::Chave(px + pw - 64, y + 24, gTele == 1, 30);
+    y += 72;
+    linha(0xE8B7, T(L"Pasta de dados", L"Data folder"), T(L"Saves, configurações, estados salvos, capturas e logs", L"Saves, settings, save states, screenshots and logs"));
+    Botao(px + pw - 136, y + 17, 120, 34, T(L"Abrir", L"Open"), false, 83);
+    y += 72;
+    linha(0xE774, T(L"Código-fonte e avisos de problemas", L"Source code and bug reports"), L"github.com/1iokjamfdjoiasd/AlolaHawaiCpp");
+    Botao(px + pw - 136, y + 17, 120, 34, L"GitHub", false, 82, 0xE8A7);
+    y += 72;
+    linha(0xE775, T(L"Idioma", L"Language"), T(L"O launcher segue o idioma do jogo: Esc > Aparência > Idioma", L"The launcher follows the game's language: Esc > Look > Language"));
+}
+
+void Desenha(float W, float H)
+{
+    using namespace Fluent;
+    gAlvos.clear();
+    gDicaIcone.clear();
+    if (gMica) RT->Clear(D2D1::ColorF(0, 0, 0, 0));
+    else RT->Clear(F(Fundo()));
+    RT->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+
+    // the pages (over the Mica)
+    const float navW = 280;
+    float y = 16;
+    Grad(18, y + 4, 36, 36, 8, C(0xAA7DFF), C(0xFFA032));
+    Icone(0xE7FC, 18, y + 4, 16, C(0xFFFFFF), 36);
+    Txt(L"Pokémon Alola PC", 64, y, navW - 70, 24, 14, SEMI, TxPri());
+    Txt(std::wstring(kVersao) + L" · " PORTE_CANAL_W, 64, y + 22, navW - 70, 20, 12, NORMAL, TxSec());
+    y += 64;
+    static const wchar_t kIc[4] = { 0xE7FC, 0xE81C, 0xE9D9, 0xE946 };
+    for (int i = 0; i < 4; i++)
+    {
+        const std::wstring n = i == 0 ? T(L"Jogos", L"Games") : i == 1 ? T(L"Saves e backups", L"Saves and backups")
+                             : i == 2 ? T(L"Verificar instalação", L"Check installation") : T(L"Sobre", L"About");
+        const bool s = i == gNav, hv = gHover == 60 + i;
+        if (s || hv) Ret(8, y, navW - 16, 38, 4, s ? Sutil() : SutilHv());
+        if (s) Ret(8, y + 11, 3, 16, 1.5f, gAcc);
+        Icone(kIc[i], 22, y, 15, TxPri(), 38);
+        Txt(n, 60, y, navW - 76, 38, 14, NORMAL, TxPri());
+        Regiao(8, y, navW - 16, 38, 60 + i);
+        y += 42;
     }
 
-    // (02/12) the question, over everything, until it is answered
+    // the content layer (rounded top-left corner, like Windows Settings)
+    Ret(navW, 0, W - navW + 20, H + 20, 8, Camada(), BordaClara());
+    const float px = navW + 36, pw = W - navW - 72;
+    static const wchar_t* kTitPt[4] = { L"Jogos", L"Saves e backups", L"Verificar instalação", L"Sobre" };
+    static const wchar_t* kTitEn[4] = { L"Games", L"Saves and backups", L"Check installation", L"About" };
+    Txt((gEN ? kTitEn : kTitPt)[gNav], px, 26, pw, 44, 28, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
+    const float y0 = 86;
+    if (gNav == 0) PaginaJogos(px, pw, y0, H);
+    else if (gNav == 1) PaginaSaves(px, pw, y0, H);
+    else if (gNav == 2) PaginaVerificar(px, pw, y0, H);
+    else PaginaSobre(px, pw, y0, H);
+
+    // the status line (what just happened), or the hint
+    const bool statusNoAviso = gNav == 0 && gBaixando && !gNovaVersao.empty() && !gAvisoFechado;
+    const std::wstring dica = !gDicaIcone.empty() ? gDicaIcone : !gStatus.empty() && !statusNoAviso ? gStatus
+        : gNav == 0 ? std::wstring(T(L"Enter joga  ·  setas escolhem  ·  duplo clique no jogo joga  ·  Esc no jogo abre o menu",
+                                     L"Enter plays  ·  arrows choose  ·  double-click a game to play  ·  Esc in game opens the menu"))
+                    : std::wstring();
+    Txt(dica, px, H - 36, pw, 24, 12, NORMAL, gStatus.empty() || statusNoAviso ? TxTer() : TxSec());
+
+    // the data question (asked once): a Windows 11 dialog over a dimmed window
     if (gPergunta)
     {
-        HBRUSH vel = CreateSolidBrush(Mistura(kFundo, RGB(0, 0, 0), 0.35f));
-        FillRect(dc, &cr, vel);
-        DeleteObject(vel);
-        const int pw = std::min<int>(S(600), cr.right - S(56)), ph = S(270);
-        const int px = (cr.right - pw) / 2, py = (cr.bottom - ph) / 2;
-        Caixa(dc, { px, py, px + pw, py + ph }, S(20), kCartaoSel, sel.cor, S(2));
-        const int ix = px + S(28), iw = pw - S(56);
-        Texto(dc, T(L"Dados anônimos", L"Anonymous data"), { ix, py + S(22), ix + iw, py + S(54) }, fNome, kTexto);
-        Texto(dc, T(L"Gostaria de mandar dados anônimos? Isso ajuda a descobrir se tudo está funcionando conforme planejado. "
-                    L"Isso ocorre apenas com seu consentimento.",
-                    L"Would you like to send anonymous data? It helps find out whether everything is working as planned. "
-                    L"This only happens with your consent."),
-              { ix, py + S(62), ix + iw, py + S(136) }, fTexto, kTexto, DT_LEFT | DT_TOP | DT_WORDBREAK);
-        Texto(dc, T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão e qual dos quatro jogos. "
-                    L"Nada pessoal. Dá para mudar depois no canto de cima.",
-                    L"Sent when a game starts, at most once a day: only the version and which of the four games. "
-                    L"Nothing personal. You can change it later at the top right."),
-              { ix, py + S(140), ix + iw, py + S(196) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
-        const int bw = S(150), bh = S(44), by = py + ph - S(24) - bh;
-        gTeleSim = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
-        gTeleNao = { gTeleSim.left - S(12) - bw, by, gTeleSim.left - S(12), by + bh };
-        COLORREF fs = sel.cor, fn = kBotao;
-        if (gHover == 20) fs = Mistura(fs, RGB(255, 255, 255), 0.15f);
-        if (gHover == 21) fn = Mistura(fn, RGB(255, 255, 255), 0.15f);
-        Caixa(dc, gTeleSim, S(14), fs);
-        Caixa(dc, gTeleNao, S(14), fn);
-        Texto(dc, T(L"Sim", L"Yes"), gTeleSim, fBotao, RGB(18, 12, 30), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        Texto(dc, T(L"Não", L"No"), gTeleNao, fBotao, kTexto, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        gAlvos.clear();
+        Ret(0, 0, W, H, 0, C(0x000000, gEscuro ? 0.45f : 0.3f));
+        const float dw = std::min(540.f, W - 64), dh = 286;
+        const float dx = (W - dw) / 2, dy = (H - dh) / 2;
+        Ret(dx, dy, dw, dh, 8, gEscuro ? C(0x2B2B2B) : C(0xFFFFFF), gEscuro ? C(0xFFFFFF, 0.09f) : C(0x000000, 0.1f));
+        Txt(T(L"Dados anônimos", L"Anonymous data"), dx + 24, dy + 22, dw - 48, 30, 20, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
+        Txt(T(L"Gostaria de mandar dados anônimos? Isso ajuda a descobrir se tudo está funcionando conforme planejado. "
+              L"Isso ocorre apenas com seu consentimento.",
+              L"Would you like to send anonymous data? It helps find out whether everything is working as planned. "
+              L"This only happens with your consent."),
+            dx + 24, dy + 64, dw - 48, 70, 14, NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+        Txt(T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão e qual dos quatro jogos. Nada pessoal. "
+              L"Dá para mudar depois em Sobre.",
+              L"Sent when a game starts, at most once a day: only the version and which of the four games. Nothing personal. "
+              L"You can change it later in About."),
+            dx + 24, dy + 136, dw - 48, 60, 12, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+        const float fy = dy + dh - 80;
+        RT->PushAxisAlignedClip(D2D1::RectF(dx + 1, fy, dx + dw - 1, dy + dh - 1), D2D1_ANTIALIAS_MODE_ALIASED);
+        Ret(dx + 1, fy - 10, dw - 2, 90, 7, gEscuro ? C(0x202020) : C(0xF3F3F3));
+        RT->PopAxisAlignedClip();
+        Ret(dx + 1, fy, dw - 2, 1, 0, BordaClara());
+        const float bw = (dw - 48 - 8) / 2;
+        Botao(dx + 24, fy + 24, bw, 34, T(L"Sim", L"Yes"), true, 20);
+        Botao(dx + 24 + bw + 8, fy + 24, bw, 34, T(L"Não", L"No"), false, 21);
     }
+}
 
-    // (03/12) the restore panel (1) and the crash report (2), over everything
-    if (gPainel && !gPergunta)
+void Pintar(HWND w)
+{
+    if (!gAlvoJanela)
     {
-        HBRUSH vel = CreateSolidBrush(Mistura(kFundo, RGB(0, 0, 0), 0.35f));
-        FillRect(dc, &cr, vel);
-        DeleteObject(vel);
-        const int n = gPainel == 1 ? (int)gBackups.size() : 0;
-        const int pw = std::min<int>(S(600), cr.right - S(56)), ph = gPainel == 1 ? S(128) + n * S(40) + S(64) : S(290);
-        const int px = (cr.right - pw) / 2, py = std::max<int>(S(10), (cr.bottom - ph) / 2);
-        Caixa(dc, { px, py, px + pw, py + ph }, S(20), kCartaoSel, sel.cor, S(2));
-        const int ix = px + S(28), iw = pw - S(56);
-        const int bw = S(170), bh = S(44), by = py + ph - S(24) - bh;
-        if (gPainel == 1)
-        {
-            Texto(dc, std::wstring(T(L"Restaurar save  —  ", L"Restore save  —  ")) + sel.nome, { ix, py + S(22), ix + iw, py + S(54) }, fNome, kTexto,
-                  DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
-            Texto(dc, T(L"Escolha um backup. O save atual é guardado como backup antes de restaurar.",
-                        L"Pick a backup. The current save is backed up before restoring."),
-                  { ix, py + S(60), ix + iw, py + S(100) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
-            for (int i = 0; i < n && i < 8; i++)
-            {
-                gItens[i] = { ix, py + S(104) + i * S(40), ix + iw, py + S(104) + i * S(40) + S(34) };
-                Caixa(dc, gItens[i], S(10), gHover == 40 + i ? Mistura(kCartao, sel.cor, 0.35f) : kCartao);
-                Texto(dc, NomeBackup(gBackups[i]), { gItens[i].left + S(14), gItens[i].top, gItens[i].right - S(14), gItens[i].bottom }, fTexto, kTexto,
-                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            }
-            gFechar = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
-            Caixa(dc, gFechar, S(14), gHover == 48 ? Mistura(kBotao, RGB(255, 255, 255), 0.15f) : kBotao);
-            Texto(dc, T(L"Fechar", L"Close"), gFechar, fBotao, kTexto, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        }
-        else
-        {
-            const bool erro = gSessaoEstado == "erro";
-            Texto(dc, erro ? T(L"O jogo parou com um erro", L"The game stopped with an error") : T(L"O jogo fechou sozinho", L"The game closed by itself"),
-                  { ix, py + S(22), ix + iw, py + S(54) }, fNome, kTexto);
-            std::wstring quando = Wide(gSessaoQuando);
-            Texto(dc, std::wstring(T(L"Da última vez (", L"Last time (")) + quando +
-                      T(L") o jogo não fechou normalmente. Quer salvar um relatório para mandar ao desenvolvedor? Isso ajuda a achar e corrigir o problema.",
-                        L") the game did not close normally. Would you like to save a report to send to the developer? It helps find and fix the problem."),
-                  { ix, py + S(62), ix + iw, py + S(140) }, fTexto, kTexto, DT_LEFT | DT_TOP | DT_WORDBREAK);
-            Texto(dc, T(L"O relatório é um .zip na Área de Trabalho com os logs e as configurações (nada do seu save); se houver, você escolhe "
-                        L"incluir o arquivo de memória da queda. Os logs podem ter nomes de pastas do seu PC. Nada é enviado sozinho.",
-                        L"The report is a .zip on your Desktop with the logs and settings (nothing from your save); if there is one, you choose "
-                        L"whether to include the crash memory file. The logs may contain folder names from your PC. Nothing is sent by itself."),
-                  { ix, py + S(146), ix + iw, py + S(206) }, fPeq, kFraco, DT_LEFT | DT_TOP | DT_WORDBREAK);
-            gPSim = { px + pw - S(28) - bw, by, px + pw - S(28), by + bh };
-            gPNao = { gPSim.left - S(12) - bw, by, gPSim.left - S(12), by + bh };
-            Caixa(dc, gPSim, S(14), gHover == 50 ? Mistura(sel.cor, RGB(255, 255, 255), 0.15f) : sel.cor);
-            Caixa(dc, gPNao, S(14), gHover == 51 ? Mistura(kBotao, RGB(255, 255, 255), 0.15f) : kBotao);
-            Texto(dc, T(L"Salvar relatório", L"Save report"), gPSim, fBotao, RGB(18, 12, 30), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            Texto(dc, T(L"Agora não", L"Not now"), gPNao, fBotao, kTexto, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        }
+        RECT rc;
+        GetClientRect(w, &rc);
+        const D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), gDpi, gDpi);
+        if (FAILED(Fluent::gD2->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(w, D2D1::SizeU(rc.right, rc.bottom)), &gAlvoJanela)))
+            return;
     }
-
-    BitBlt(dc0, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, ob);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    gAlvoJanela->SetDpi(gDpi, gDpi);
+    Fluent::RT = gAlvoJanela;
+    const D2D1_SIZE_F sz = gAlvoJanela->GetSize();
+    gAlvoJanela->BeginDraw();
+    Desenha(sz.width, sz.height);
+    if (gAlvoJanela->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) { gAlvoJanela->Release(); gAlvoJanela = nullptr; }
 }
 
 int Acerto(int x, int y)
 {
-    const POINT p { x, y };
-    if (gPergunta)   // (02/12) only the question's buttons while it is open
-    {
-        if (PtInRect(&gTeleSim, p)) return 20;
-        if (PtInRect(&gTeleNao, p)) return 21;
-        return -1;
-    }
-    if (gPainel == 1)   // (03/12) the restore panel
-    {
-        for (int i = 0; i < (int)gBackups.size() && i < 8; i++) if (PtInRect(&gItens[i], p)) return 40 + i;
-        return PtInRect(&gFechar, p) ? 48 : -1;
-    }
-    if (gPainel == 2)   // (03/12) the crash report
-    {
-        if (PtInRect(&gPSim, p)) return 50;
-        return PtInRect(&gPNao, p) ? 51 : -1;
-    }
-    if (!gNovaVersao.empty() && PtInRect(&gUpd, p)) return 33;
-    if (PtInRect(&gLinkRest, p)) return 31;
-    if (PtInRect(&gLinkVerif, p)) return 32;
-    if (gTele >= 0 && PtInRect(&gTeleLink, p)) return 30;
-    for (int i = 0; i < 4; i++) if (PtInRect(&gCards[i].r, p)) return i;
-    for (int b = 0; b < BT_N; b++) if (PtInRect(&gBt[b], p)) return 10 + b;
-    return -1;
-}
-
-HFONT Fonte(int px, int peso, const wchar_t* nome = L"Segoe UI")
-{
-    return CreateFontW(-S(px), 0, 0, 0, peso, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                       CLEARTYPE_QUALITY, DEFAULT_PITCH, nome);
+    const float k = 96.f / gDpi;
+    return Fluent::Acerta(x * k, y * k);
 }
 
 LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m)
     {
+    case WM_CREATE:
+        Fluent::AplicaJanela(w);
+        return 0;
     case WM_PAINT:
     {
         PAINTSTRUCT ps;
-        HDC dc = BeginPaint(w, &ps);
-        Pintar(w, dc);
+        BeginPaint(w, &ps);
+        Pintar(w);
         EndPaint(w, &ps);
         return 0;
     }
     case WM_ERASEBKGND: return 1;
     case WM_DPICHANGED:
     {
-        // dragged to a monitor with another scale: new fonts and the size Windows suggests
-        gS = HIWORD(wp) / 96.f;
-        for (HFONT* f : { &fTitulo, &fNome, &fTexto, &fPeq, &fBotao }) DeleteObject(*f);
-        fTitulo = Fonte(28, FW_SEMIBOLD, L"Segoe UI Semibold");
-        fNome = Fonte(22, FW_SEMIBOLD, L"Segoe UI Semibold");
-        fTexto = Fonte(15, FW_NORMAL);
-        fPeq = Fonte(13, FW_NORMAL);
-        fBotao = Fonte(16, FW_SEMIBOLD, L"Segoe UI Semibold");
+        gDpi = HIWORD(wp);
+        gS = gDpi / 96.f;
         const RECT* r = (const RECT*)lp;
         SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
-    case WM_SIZE: InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_SIZE:
+        if (gAlvoJanela) gAlvoJanela->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
     case WM_GETMINMAXINFO:
     {
         auto* mi = (MINMAXINFO*)lp;
-        mi->ptMinTrackSize = { S(720), S(500) };
+        mi->ptMinTrackSize = { MulDiv(960, (int)gDpi, 96), MulDiv(660, (int)gDpi, 96) };
         return 0;
     }
+    case WM_SETTINGCHANGE:   // the Windows theme / accent changed
+        if (lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) { Fluent::LeTema(); Fluent::AplicaJanela(w); InvalidateRect(w, nullptr, FALSE); }
+        return 0;
     case WM_MOUSEMOVE:
     {
         const int h = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-        if (h != gHover)
-        {
-            gHover = h;
-            SetCursor(LoadCursor(nullptr, h >= 0 ? IDC_HAND : IDC_ARROW));
-            InvalidateRect(w, nullptr, FALSE);
-        }
+        if (h != gHover) { gHover = h; InvalidateRect(w, nullptr, FALSE); }
         TRACKMOUSEEVENT t { sizeof(t), TME_LEAVE, w, 0 };
         TrackMouseEvent(&t);
         return 0;
     }
-    case WM_MOUSELEAVE: gHover = -1; InvalidateRect(w, nullptr, FALSE); return 0;
-    case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT) { SetCursor(LoadCursor(nullptr, gHover >= 0 ? IDC_HAND : IDC_ARROW)); return TRUE; }
-        break;
+    case WM_MOUSELEAVE: gHover = -1; Fluent::gPress = -1; InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_LBUTTONDOWN:
+        Fluent::gPress = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        SetCapture(w);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_LBUTTONUP:
     {
+        ReleaseCapture();
         const int h = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-        if (h >= 0 && h < 4) { gSel = h; gStatus.clear(); InvalidateRect(w, nullptr, FALSE); }
+        const int p = Fluent::gPress;
+        Fluent::gPress = -1;
+        InvalidateRect(w, nullptr, FALSE);
+        if (h < 0 || h != p) return 0;   // (Windows buttons act on release, over the same button)
+        if (h >= 0 && h < 4) { gSel = h; gStatus.clear(); }
         else if (h == 20 || h == 21)   // (02/12) the answer
         {
             gTele = h == 20 ? 1 : 0;
             gPergunta = false;
             gHover = -1;
             TeleSalvar();
-            Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar no canto de cima).", L"Thank you! Anonymous data on (you can change it at the top right).")
+            Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar em Sobre).", L"Thank you! Anonymous data on (you can change it in About).")
                                  : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
             if (gQuedaPendente) gPainel = 2;   // (03/12) then the crash report, if the last session did not end well
         }
-        else if (h == 30) { gPergunta = true; gHover = -1; InvalidateRect(w, nullptr, FALSE); }
-        else if (h == 31) AbrePainelBackups(w);
-        else if (h == 32) Verificar(w);
+        else if (h == 30)   // the switch in About
+        {
+            gTele = gTele == 1 ? 0 : 1;
+            TeleSalvar();
+            Status(w, gTele == 1 ? T(L"Dados anônimos ligados.", L"Anonymous data on.") : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
+        }
         else if (h == 33) PedeAtualizacao(w);
-        else if (h >= 40 && h < 48) { gHover = -1; RestauraBackup(w, h - 40); }
-        else if (h == 48) { gPainel = 0; gHover = -1; InvalidateRect(w, nullptr, FALSE); }
+        else if (h == 34) gAvisoFechado = true;
+        else if (h >= 40 && h < 48) { gHover = -1; RestauraBackup(w, h - 40); CarregaBackups(); }
         else if (h == 50 || h == 51)
         {
             gPainel = 0;
             gHover = -1;
             // (04/12, v0.3, Astra 6ª #39) "Agora não" consumes the notice; "Salvar relatório" only when the zip was made
             if (h == 51 || GeraRelatorio(w)) MarcaSessaoVista();
-            InvalidateRect(w, nullptr, FALSE);
+            else gPainel = 2;
         }
+        else if (h >= 60 && h < 64) { gStatus.clear(); IrPara(w, h - 60); }
+        else if (h >= 70 && h < 74) { gSel = h - 70; CarregaBackups(); }
+        else if (h == 80) { gVerif = VerificarItens(); Status(w, T(L"Instalação verificada.", L"Install checked.")); }
+        else if (h == 81)
+        {
+            const std::wstring d = BackupDir(gCards[gSel].jogo);
+            SHCreateDirectoryExW(nullptr, SemBarra(d).c_str(), nullptr);
+            ShellExecuteW(w, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        else if (h == 82) ShellExecuteW(w, L"open", L"https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp", nullptr, nullptr, SW_SHOWNORMAL);
+        else if (h == 83) { SHCreateDirectoryExW(nullptr, SemBarra(AppData()).c_str(), nullptr); ShellExecuteW(w, L"open", AppData().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
         else if (h >= 10 && h < 20) Acao(w, h - 10);
+        if (IsWindow(w)) InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
     case WM_ATUALIZACAO:   // (03/12) a newer version was found
@@ -1506,18 +1616,18 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDBLCLK:
     {
-        if (gPergunta || gPainel) return 0;
+        if (gPergunta) return 0;
         const int h = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         if (h >= 0 && h < 4) { gSel = h; Jogar(w); }
         return 0;
     }
     case WM_KEYDOWN:
-        if (gPergunta || gPainel) return 0;   // (02/12) answered with the buttons only
+        if (gPergunta) return 0;   // (02/12) answered with the buttons only
         switch (wp)
         {
-        case VK_LEFT: case VK_RIGHT: gSel ^= 1; break;
-        case VK_UP: case VK_DOWN: gSel ^= 2; break;
-        case VK_RETURN: Jogar(w); return 0;
+        case VK_DOWN: gSel = (gSel + 1) & 3; if (gNav == 1) CarregaBackups(); break;   // (v0.6) the games are a list
+        case VK_UP: gSel = (gSel + 3) & 3; if (gNav == 1) CarregaBackups(); break;
+        case VK_RETURN: if (gNav == 0) Jogar(w); return 0;
         case VK_ESCAPE: DestroyWindow(w); return 0;
         default: return 0;
         }
@@ -1650,29 +1760,23 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     wc.lpszClassName = L"PokemonAlolaLauncher";
     RegisterClassExW(&wc);
 
-    HDC sdc = GetDC(nullptr);
-    gS = GetDeviceCaps(sdc, LOGPIXELSY) / 96.f;
-    ReleaseDC(nullptr, sdc);
-    fTitulo = Fonte(28, FW_SEMIBOLD, L"Segoe UI Semibold");
-    fNome = Fonte(22, FW_SEMIBOLD, L"Segoe UI Semibold");
-    fTexto = Fonte(15, FW_NORMAL);
-    fPeq = Fonte(13, FW_NORMAL);
-    fBotao = Fonte(16, FW_SEMIBOLD, L"Segoe UI Semibold");
-
-    RECT r { 0, 0, S(820), S(560) };
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    if (!Fluent::Iniciar())
+    {
+        MessageBoxW(nullptr, T(L"Não consegui iniciar o Direct2D do Windows.", L"Could not start Windows' Direct2D."), L"Pokémon Alola PC", MB_ICONERROR);
+        return 1;
+    }
+    gDpi = (float)GetDpiForSystem();
+    gS = gDpi / 96.f;
     HWND w = CreateWindowExW(0, wc.lpszClassName, L"Pokémon Alola PC", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                             r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
-    // dark title bar (Windows 10 20H1+ / 11)
-    BOOL dark = TRUE;
-    using DwmSet = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
-    if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll"))
-        if (auto set = (DwmSet)GetProcAddress(dwm, "DwmSetWindowAttribute")) set(w, 20, &dark, sizeof(dark));
+                             MulDiv(1180, (int)gDpi, 96), MulDiv(780, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
+    gDpi = (float)GetDpiForWindow(w);
+    if (const char* pg = getenv("LAUNCHER_PAGINA")) IrPara(w, std::clamp(atoi(pg), 0, 3));   // (v0.6 test aid)
     if (const char* foto = getenv("LAUNCHER_FOTO"))   // test aid: draws the (hidden) window into a .bmp and quits
     {
         if (getenv("LAUNCHER_SEL")) gSel = std::clamp(atoi(getenv("LAUNCHER_SEL")), 0, 3);
         if (getenv("LAUNCHER_HOVER")) gHover = atoi(getenv("LAUNCHER_HOVER"));
         if (getenv("LAUNCHER_BACKUPS")) AbrePainelBackups(w);   // (03/12) test aid: the restore panel
+        if (gNav == 1) CarregaBackups();
         RECT cr;
         GetClientRect(w, &cr);
         HDC sdc2 = GetDC(nullptr);
@@ -1682,7 +1786,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         void* bits = nullptr;
         HBITMAP bmp = CreateDIBSection(sdc2, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
         HGDIOBJ ob = SelectObject(dc, bmp);
-        Pintar(w, dc);
+        {   // (v0.6) the same drawing through a Direct2D target on the bitmap (no Mica in a picture: solid background)
+            ID2D1DCRenderTarget* dcrt = nullptr;
+            const D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), gDpi, gDpi);
+            if (SUCCEEDED(Fluent::gD2->CreateDCRenderTarget(&p, &dcrt)) && SUCCEEDED(dcrt->BindDC(dc, &cr)))
+            {
+                Fluent::gMica = false;
+                Fluent::RT = dcrt;
+                dcrt->BeginDraw();
+                Desenha(cr.right * 96.f / gDpi, cr.bottom * 96.f / gDpi);
+                dcrt->EndDraw();
+            }
+            if (dcrt) dcrt->Release();
+        }
         GdiFlush();
         const DWORD n = (DWORD)cr.right * cr.bottom * 4;
         BITMAPFILEHEADER fh { 0x4D42, (DWORD)(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) + n), 0, 0,

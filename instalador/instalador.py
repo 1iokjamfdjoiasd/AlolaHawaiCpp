@@ -120,7 +120,9 @@ def ver_cancelado():
 def rodar(cmd, **kw):
     """subprocess.run(capture_output, text) that parar_tudo() can end"""
     ver_cancelado()
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+    # (v0.6) stdin = nothing: the engine reads its own stdin (the window's "cancelar"), and on Windows a child that
+    # touches a pipe another process is reading from blocks until that read ends (the extractor hung there)
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
     with _procs_lock:
         _procs.add(p)
     try:
@@ -366,8 +368,10 @@ def arquivos_do_programa():
         raiz = os.path.join(base, pasta)
         if os.path.isdir(raiz):
             out += [(os.path.join(pasta, r), os.path.join(raiz, r)) for r in _arquivos(raiz)]
-    if CONGELADO and os.path.isfile(os.path.join(RAIZ, 'Instalador.exe')):
-        out.append(('Instalador.exe', os.path.join(RAIZ, 'Instalador.exe')))
+    if CONGELADO:   # (v0.6) the window (Instalador.exe, C++) and this engine (instalador_motor.exe)
+        for n in ('Instalador.exe', 'instalador_motor.exe'):
+            if os.path.isfile(os.path.join(RAIZ, n)):
+                out.append((n, os.path.join(RAIZ, n)))
     return out
 
 
@@ -513,7 +517,7 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
         try:
             import capstone  # noqa: F401
         except ImportError:
-            subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--user', 'capstone'])
+            subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--user', 'capstone'], stdin=subprocess.DEVNULL)
 
     def prog(x, t):
         progresso(a + (b - a) * x, t)
@@ -538,7 +542,7 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
     prog(0.0, T('Lendo o código do jogo...', 'Reading the game code...'))
     r = rodar(ferramenta('extrair', fonte, ext), creationflags=sem_janela)
     if r.returncode:
-        raise Erro(T('A leitura do código falhou:', 'Reading the code failed:') + f'\n{(r.stdout + r.stderr)[-2000:]}')
+        raise Erro(T(f'A leitura do código falhou (código {r.returncode:#x}):', f'Reading the code failed (code {r.returncode:#x}):') + f'\n{(r.stdout + r.stderr)[-2000:]}')
 
     # translate (ARM -> C), the whole game: main program + modules
     prog(0.04, T('Traduzindo o código do jogo para C (cerca de 1 minuto)...', 'Translating the game code to C (about 1 minute)...'))
@@ -548,7 +552,7 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
     opc = ['--generoso'] + (['--extras', extras] if os.path.exists(extras) else [])
     r = rodar(ferramenta('gerar', ext, out_c, *opc), creationflags=sem_janela)
     if r.returncode:
-        raise Erro(T('A tradução falhou:', 'The translation failed:') + f'\n{(r.stdout + r.stderr)[-2000:]}')
+        raise Erro(T(f'A tradução falhou (código {r.returncode:#x}):', f'The translation failed (code {r.returncode:#x}):') + f'\n{(r.stdout + r.stderr)[-2000:]}')
     fontes = sorted(f for f in os.listdir(out_c) if f.endswith('.c') and (f.startswith('funcoes_') or f in ('tabela.c', 'runtime_host.c')))
 
     # compile (in parallel) and link the native DLL of this game
@@ -727,7 +731,7 @@ def _atalho_alvo():
           'if (Test-Path $l) { (New-Object -ComObject WScript.Shell).CreateShortcut($l).TargetPath }')
     psexe = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     try:
-        r = subprocess.run([psexe if os.path.exists(psexe) else 'powershell', '-NoProfile', '-NonInteractive', '-Command', ps],
+        r = subprocess.run([psexe if os.path.exists(psexe) else 'powershell', '-NoProfile', '-NonInteractive', '-Command', ps], stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         alvo = r.stdout.strip()
         return os.path.dirname(alvo) if alvo else None
@@ -831,7 +835,7 @@ def atalho_area_de_trabalho(dest, log):
     psexe = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     if not os.path.exists(psexe):
         psexe = 'powershell'
-    r = subprocess.run([psexe, '-NoProfile', '-NonInteractive', '-Command', ps], env=env, capture_output=True,
+    r = subprocess.run([psexe, '-NoProfile', '-NonInteractive', '-Command', ps], env=env, capture_output=True, stdin=subprocess.DEVNULL,
                        text=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     log(T('Atalho "Pokemon Alola PC" criado na Área de Trabalho.', '"Pokemon Alola PC" shortcut created on the desktop.') if r.returncode == 0
         else T('Não consegui criar o atalho na Área de Trabalho.', 'Could not create the desktop shortcut.'))
@@ -1277,6 +1281,72 @@ def preparar(argv):
     return 0
 
 
+# ------------------------------------------------------------------ (10/12, v0.6) the engine of the window
+# The window (Instalador.exe, C++ with the Windows 11 look) runs this exe as "instalador_motor.exe --motor instalar
+# <rom> <pasta>" or "--motor atualizar <pasta>" and reads lines from it: "P <0-1> <step>", "L <log>", and at the end
+# "OK <pasta>", "ERRO <message>" (line breaks as \n) or "CANCELADO <message>". It writes "cancelar" to stop; a closed
+# pipe (the window is gone) stops too.
+def _entrada():
+    if sys.stdin is not None and getattr(sys.stdin, 'fileno', None) is not None:
+        return sys.stdin
+    try:
+        import ctypes
+        import msvcrt
+        h = ctypes.windll.kernel32.GetStdHandle(-10)   # STD_INPUT_HANDLE
+        if h in (0, -1, None):
+            return None
+        return open(msvcrt.open_osfhandle(h, os.O_RDONLY), 'r', encoding='utf-8', errors='replace', closefd=False)
+    except Exception:
+        return None
+
+
+def motor(argv):
+    _saida_utf8()
+    ent = _entrada()
+
+    def vigia():
+        try:
+            for linha in ent:
+                if linha.strip() == 'cancelar':
+                    break
+        except Exception:
+            pass
+        parar_tudo()   # "cancelar", or the window closed the pipe
+    if ent is not None:
+        threading.Thread(target=vigia, daemon=True).start()
+    ult = [-1.0, '']
+
+    def prog(p, t):
+        if p - ult[0] >= 0.002 or t != ult[1] or p >= 1:
+            ult[0], ult[1] = p, t
+            print(f'P {p:.4f} {t}', flush=True)
+
+    def log(t):
+        for l in str(t).splitlines() or ['']:
+            print('L ' + l, flush=True)
+    try:
+        if len(argv) >= 2 and argv[0] == 'atualizar':
+            instalar_seguro(None, argv[1], log, prog, funcao=atualizar)
+            dest = argv[1]
+        elif len(argv) >= 3 and argv[0] == 'instalar':
+            instalar_seguro(argv[1], argv[2], log, prog)
+            dest = argv[2]
+        else:
+            print('ERRO uso: --motor instalar <rom> <pasta> | --motor atualizar <pasta>', flush=True)
+            return 2
+        print('OK ' + dest, flush=True)
+        return 0
+    except Cancelado as e:
+        print('CANCELADO ' + str(e), flush=True)
+        return 3
+    except Erro as e:
+        print('ERRO ' + str(e).replace('\r', '').replace('\n', '\\n'), flush=True)
+        return 1
+    except Exception:
+        print('ERRO ' + (T('Erro inesperado:\n', 'Unexpected error:\n') + traceback.format_exc()[-1500:]).replace('\n', '\\n'), flush=True)
+        return 1
+
+
 def rodar_ferramenta():
     """Instalador.exe --ferramenta <extrair|gerar> args: runs the translation tool packed inside the exe"""
     import runpy
@@ -1293,6 +1363,8 @@ if __name__ == '__main__':
     if len(sys.argv) >= 3 and sys.argv[1] == '--ferramenta':
         rodar_ferramenta()
         sys.exit(0)
+    if len(sys.argv) >= 2 and sys.argv[1] == '--motor':   # (v0.6) the engine of the window (Instalador.exe)
+        sys.exit(motor(sys.argv[2:]))
     if len(sys.argv) >= 2 and sys.argv[1] == '--prepare':   # (09/12) RecompLauncher's setup step
         try:
             sys.exit(preparar(sys.argv[2:]))

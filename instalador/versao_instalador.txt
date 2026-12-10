@@ -15,11 +15,11 @@ VSVersionInfo(
     StringFileInfo([
       StringTable('040904B0', [
         StringStruct('CompanyName', 'AlolaHawaiCpp (open source project, GPLv2+)'),
-        StringStruct('FileDescription', 'AlolaHawaiCpp installer: builds the native code from your own game dump'),
+        StringStruct('FileDescription', 'AlolaHawaiCpp installer engine: builds the native code from your own game dump'),
         StringStruct('FileVersion', '0.6.0'),
-        StringStruct('InternalName', 'Instalador'),
+        StringStruct('InternalName', 'instalador_motor'),
         StringStruct('LegalCopyright', 'GPLv2 or later - https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp'),
-        StringStruct('OriginalFilename', 'Instalador.exe'),
+        StringStruct('OriginalFilename', 'instalador_motor.exe'),
         StringStruct('ProductName', 'AlolaHawaiCpp'),
         StringStruct('ProductVersion', '0.6.0')
       ])
