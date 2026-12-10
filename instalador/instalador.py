@@ -1178,9 +1178,54 @@ def preparar(argv):
         return 2
     dest = os.path.join(data, 'build')
     os.makedirs(dest, exist_ok=True)
-    if not roms:   # run again (a new release) without the ROM: what is built stays
-        if any(f.startswith('montado') for f in os.listdir(dest)):
-            print('progress 1 Already built', flush=True)
+    # (10/12, v0.6) every game already built here is checked FIRST, from its own copy (build\jogo\<cxi>): up to date =
+    # nothing to do and the ROM is not even looked at (a player who moved / deleted the ROM after the setup was asked to
+    # pick it again at every release); built by another translator = rebuilt from that copy, no ROM, no 3.5 GB copy
+    prontos = set()
+    refeitos = 0
+    montados = [(pid, g) for pid, g in GAMES.items() if os.path.isfile(os.path.join(dest, 'jogo', g['cxi']))]
+    for n, (pid, g) in enumerate(montados):
+        info = dict(g, program_id=pid, tamanho=os.path.getsize(os.path.join(dest, 'jogo', g['cxi'])))
+        try:
+            with open(_marca(dest, info), encoding='utf-8') as f:
+                atual = f.read().strip() == _assinatura(info)
+        except OSError:
+            atual = False   # here a missing mark = a build cut short (the mark is always written last)
+        dll = os.path.join(dest, info['dll'])
+        try:
+            with open(dll, 'rb') as f:
+                atual = atual and f.read(2) == b'MZ' and os.path.getsize(dll) >= (1 << 20)
+        except OSError:
+            atual = False
+        if not atual or os.environ.get('INSTALADOR_FORCAR_NATIVO'):
+            base, parte = n / len(montados), 1 / len(montados)
+            ult = [-1.0, '']
+
+            def prog(p, t, base=base, parte=parte):
+                v = base + parte * p
+                if v - ult[0] >= 0.005 or t.split(':')[0] != ult[1] or p >= 1:
+                    ult[0], ult[1] = v, t.split(':')[0]
+                    print(f'progress {v:.3f} {t}', flush=True)
+
+            def refazer(d, log, progresso, info=info, dll=dll):
+                dll_nova = _gerar_nativo(os.path.join(d, 'jogo', info['cxi']), info, d, progresso, 0.0, 0.98)
+                _publicar(((dll_nova, dll),))
+                with open(_marca(d, info), 'w', encoding='utf-8') as f:
+                    f.write(_assinatura(info) + '\n')
+            print(T(f'Recompilando o código nativo do {info["nome"]} (a partir do jogo já preparado)...',
+                    f'Rebuilding the native code of {info["nome"]} (from the game already set up)...'), flush=True)
+            try:
+                instalar_seguro(None, dest, lambda t: print(t, flush=True), prog, funcao=refazer)
+            except Erro as e:
+                print(T('A preparação não terminou:', 'The setup did not finish:'), flush=True)
+                print(str(e), flush=True)
+                return 1
+            refeitos += 1
+        prontos.add(pid)
+    roms = [(e, r) for e, r in roms if ENTRADAS[e] not in prontos]
+    if not roms:   # nothing new to build: every game is ready (or no ROM was given at all)
+        if prontos:
+            print('progress 1 ' + ('Already built' if not refeitos else 'Done'), flush=True)
             return 0
         print(T('Escolha a ROM do jogo no RecompLauncher.', "Choose the game's ROM in RecompLauncher."))
         return 2
