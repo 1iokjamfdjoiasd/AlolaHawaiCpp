@@ -1425,6 +1425,78 @@ static bool HttpGetTexto(const std::wstring& url, std::string& out)
     WinHttpCloseHandle(s);
     return ok;
 }
+// (10/12, v0.6) the anonymous count moved here from the launcher (the launcher no longer sends anything): ONLY with the
+// consent the launcher asks for (%APPDATA%\Pokemon Ultra Moon\telemetria.txt consentimento=1), at most once a day,
+// two answers to the project's Google Form - the version and which game. Nothing else
+static void ContagemAnonima(const std::string& jogo)
+{
+    wchar_t ad[MAX_PATH * 2] = L"";
+    if (!GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2)) return;
+    const std::wstring arq = std::wstring(ad) + L"\\Pokemon Ultra Moon\\telemetria.txt";
+    bool sim = false;
+    std::string dia;
+    {
+        std::ifstream f(arq.c_str());
+        for (std::string l; std::getline(f, l);)
+        {
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            if (l.rfind("consentimento=", 0) == 0) sim = l.substr(14) == "1";
+            else if (l.rfind("dia=", 0) == 0) dia = l.substr(4);
+        }
+    }
+    const char* teste = getenv("PORTE_TELE_URL");   // (test aid: another place to send to, every time)
+    if (!sim) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char hoje[16];
+    snprintf(hoje, sizeof(hoje), "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
+    if (dia == hoje && !teste) return;
+    {
+        std::ofstream f(arq.c_str());
+        f << "# dados anonimos: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n"
+          << "consentimento=1\n" << "dia=" << hoje << "\n";
+    }
+    auto enc = [](const std::string& s) {
+        std::string o;
+        for (unsigned char ch : s)
+        {
+            if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') o += (char)ch;
+            else { char b[4]; snprintf(b, sizeof(b), "%%%02X", ch); o += b; }
+        }
+        return o;
+    };
+    const std::string corpo = std::string("entry.1530753237=") + enc(PORTE_VERSAO) + "&entry.1605608381=" + enc(jogo);
+    const std::string url8 = teste ? teste : "https://docs.google.com/forms/d/e/1FAIpQLScbcFpuaVoFVPO8xEZPCNEhJaxjqgdH2bAhaduGyH1B4rqAjQ/formResponse";
+    std::thread([corpo, url = std::wstring(url8.begin(), url8.end())] {
+        URL_COMPONENTS u { sizeof(u) };
+        wchar_t host[256] = L"", path[2048] = L"";
+        u.lpszHostName = host; u.dwHostNameLength = 256;
+        u.lpszUrlPath = path; u.dwUrlPathLength = 2048;
+        DWORD status = 0;
+        if (WinHttpCrackUrl(url.c_str(), 0, 0, &u))
+            if (HINTERNET s = WinHttpOpen(L"AlolaHawaiCpp-jogo", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0))
+            {
+                WinHttpSetTimeouts(s, 3000, 3000, 3000, 3000);
+                if (HINTERNET c = WinHttpConnect(s, host, u.nPort, 0))
+                {
+                    if (HINTERNET r = WinHttpOpenRequest(c, L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                         u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0))
+                    {
+                        if (WinHttpSendRequest(r, L"Content-Type: application/x-www-form-urlencoded\r\n", (DWORD)-1, (void*)corpo.data(),
+                                               (DWORD)corpo.size(), (DWORD)corpo.size(), 0) && WinHttpReceiveResponse(r, nullptr))
+                        {
+                            DWORD n = sizeof(status);
+                            WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &n, WINHTTP_NO_HEADER_INDEX);
+                        }
+                        WinHttpCloseHandle(r);
+                    }
+                    WinHttpCloseHandle(c);
+                }
+                WinHttpCloseHandle(s);
+            }
+        fprintf(stderr, "contagem anonima: status %lu (%s)\n", (unsigned long)status, corpo.c_str());
+    }).detach();
+}
 static void ChecaAtualizacaoJogo()
 {
     std::thread([] {
@@ -5818,6 +5890,7 @@ int main(int argc, char** argv)
         SDL_SetWindowTitle(gWindow.win, kGameName);
         if (gCfg.saveBackup && (!getenv("PORTE_HIDDEN") || getenv("PORTE_AUTOLOAD_TESTE"))) BackupGameSave();   // Saves > Backup automático
         fprintf(stderr, "jogo: %s\n", kGameName);
+        if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TELE_URL")) ContagemAnonima(j->nome);   // (v0.6) moved from the launcher
     }
     else
         Toast(T("Aviso: essa ROM não parece ser Pokémon Sun, Moon, Ultra Sun ou Ultra Moon",

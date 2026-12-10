@@ -83,6 +83,8 @@ The launcher asks once whether you want to send anonymous data, and nothing is s
 
 From v0.2 on, the launcher and the game check this project's GitHub releases when they open, only to see whether a newer version exists (nothing about you is sent). When one does, the launcher shows an **update** button: it downloads the update, backs up your saves, replaces the files and opens again. The game shows a notice and an **Update** item in System that closes it and opens the launcher.
 
+From v0.6 on, each release has **one zip** that both installs and updates. To update by hand, extract the new zip and run its `Instalador.exe`: it finds your install by itself and shows an **Update** button (no ROM needed, saves are backed up first). The game's native code is rebuilt from the installed game only when a release changes the translator.
+
 ## Building from source
 
 Toolchain: MSYS2 UCRT64 (GCC, CMake, Ninja), Python 3 with `capstone` and `pyinstaller`.
@@ -103,9 +105,13 @@ cmake --build build --target PokemonUltraMoonRecomp      # -> bin/PokemonUltraMo
 # 3. Launcher
 sh porte/launcher/compilar.sh                            # -> bin/Pokemon Alola PC.exe
 
-# 4. Installer (optional)
-cd instalador && python -m PyInstaller --noconfirm Instalador.spec
+# 4. Installer (optional): the window (C++) and its engine (Python, packed)
+sh porte/launcher/compilar_instalador.sh                 # -> bin/Instalador.exe
+cd instalador && python -m PyInstaller --noconfirm Instalador.spec   # -> dist/instalador_motor.exe
 ```
+
+The launcher and the installer window use Direct2D with the Windows 11 look (Mica, Segoe UI Variable, the
+system's accent colour and light / dark theme); on Windows 10 they draw a solid background instead.
 
 The native game library is **not** built here: it is produced by the installer from the user's own dump
 (`ferramentas/extrair.py` → `ferramentas/recomp/recomp2.py` → GCC).

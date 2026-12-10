@@ -4,8 +4,8 @@
 // (0.5) the menu fonts: Nunito + Anton as a distance-field atlas (fontes/gerar_fontes.py; SIL OFL 1.1)
 2 RCDATA "fontes/ui_fontes.bin"
 1 VERSIONINFO
-FILEVERSION 0,5,0,1
-PRODUCTVERSION 0,5,0,1
+FILEVERSION 0,6,0,0
+PRODUCTVERSION 0,6,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -18,12 +18,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "AlolaHawaiCpp (open source project, GPLv2+)"
             VALUE "FileDescription", "AlolaHawaiCpp: the recompiled game (Azahar core + native code built on your PC)"
-            VALUE "FileVersion", "0.5.0.1"
+            VALUE "FileVersion", "0.6.0"
             VALUE "InternalName", "PokemonUltraMoon-Recomp"
             VALUE "LegalCopyright", "GPLv2 or later - https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp"
             VALUE "OriginalFilename", "PokemonUltraMoon-Recomp.exe"
             VALUE "ProductName", "AlolaHawaiCpp"
-            VALUE "ProductVersion", "0.5.0.1"
+            VALUE "ProductVersion", "0.6.0"
         END
     END
     BLOCK "VarFileInfo"

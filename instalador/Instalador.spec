@@ -33,7 +33,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='Instalador',
+    name='instalador_motor',   # (v0.6) the engine; the window is Instalador.exe (C++, porte/launcher/instalador.cpp)
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
