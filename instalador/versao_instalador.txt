@@ -2,8 +2,8 @@
 # A program with no identity at all is one more point against it in some antivirus heuristics. Used by Instalador.spec
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(0, 5, 0, 0),
-    prodvers=(0, 5, 0, 0),
+    filevers=(0, 6, 0, 0),
+    prodvers=(0, 6, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -16,12 +16,12 @@ VSVersionInfo(
       StringTable('040904B0', [
         StringStruct('CompanyName', 'AlolaHawaiCpp (open source project, GPLv2+)'),
         StringStruct('FileDescription', 'AlolaHawaiCpp installer: builds the native code from your own game dump'),
-        StringStruct('FileVersion', '0.5.0'),
+        StringStruct('FileVersion', '0.6.0'),
         StringStruct('InternalName', 'Instalador'),
         StringStruct('LegalCopyright', 'GPLv2 or later - https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp'),
         StringStruct('OriginalFilename', 'Instalador.exe'),
         StringStruct('ProductName', 'AlolaHawaiCpp'),
-        StringStruct('ProductVersion', '0.5.0')
+        StringStruct('ProductVersion', '0.6.0')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

@@ -393,6 +393,7 @@ DWORD WINAPI BaixaAtualizacao(void* w)
     // (04/12, v0.3, Astra 6ª #25) a name of its own: two launchers (two installs) never share the download
     gZipTemp = std::wstring(tmp) + L"AlolaPC_atualizacao_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64()) + L".zip";
     const bool ok = HttpGet(gNovaUrl, nullptr, gZipTemp, (HWND)w);
+    if (!ok) DeleteFileW(gZipTemp.c_str());   // (10/12, v0.6, Astra L4) a cut download leaves no half zip in %TEMP%
     PostMessageW((HWND)w, WM_BAIXOU, ok, 0);
     return 0;
 }
@@ -460,7 +461,13 @@ enum class Copia { SemSave, Ok, Falhou };
 Copia CopiaSave(const Jogos::Jogo* j, const wchar_t* motivo)
 {
     const std::wstring s = SavePath(j);
-    if (!Existe(s)) return Copia::SemSave;
+    // (10/12, v0.6, Astra L3) only "not there" is "no save": a save that cannot be looked at (no access, disk error)
+    // fails the backup, so the update / restore that asked for it stops
+    if (GetFileAttributesW(s.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        const DWORD e = GetLastError();
+        return (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) ? Copia::SemSave : Copia::Falhou;
+    }
     const std::wstring d = BackupDir(j);
     SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
     std::wstring nome = d + L"main_" + Agora() + L"_" + motivo + L".bin";
@@ -473,8 +480,19 @@ Copia CopiaSave(const Jogos::Jogo* j, const wchar_t* motivo)
 // ---- (04/12, v0.3) applying an update safely
 const wchar_t* kPastaNova = L"atualizacao_nova";          // the zip opened here first
 const wchar_t* kPastaAnterior = L"atualizacao_anterior";  // the replaced files (removed at the next start)
-const wchar_t* kTravaAtualizacao = L"Local\\PokemonAlolaPC_atualizando";
-enum { APL_OK, APL_ZIP, APL_INCOMPLETO, APL_TROCA, APL_TEMPO, APL_OCUPADO };
+// (10/12, v0.6, Astra L2) the lock is per install folder (two installs never wait for each other) and the installer
+// takes the same one: Local\PokemonAlolaPC_atualizando_<FNV-1a of the folder in lower case, UTF-16, no final slash>
+std::wstring NomeTrava()
+{
+    std::wstring d = SemBarra(gDir);
+    if (!d.empty()) CharLowerBuffW(d.data(), (DWORD)d.size());
+    uint32_t h = 0x811C9DC5u;
+    for (wchar_t c : d) h = (h ^ (uint16_t)c) * 0x01000193u;
+    wchar_t b[80];
+    swprintf(b, 80, L"Local\\PokemonAlolaPC_atualizando_%08x", h);
+    return b;
+}
+enum { APL_OK, APL_ZIP, APL_INCOMPLETO, APL_TROCA, APL_TEMPO, APL_OCUPADO, APL_TRAVA };
 // (07/12, revisão L1) a mark on disk while files are being swapped: if the launcher dies in the middle (crash, power
 // off), the next start finishes the swap ("trocando": the new files are still in atualizacao_nova) or puts the old
 // files back ("voltando") BEFORE anything is cleaned. Before, the next start removed both folders = lost the files.
@@ -545,8 +563,14 @@ DWORD WINAPI AplicaThread(void* pw)
     namespace fs = std::filesystem;
     const HWND w = (HWND)pw;
     // (Astra 6ª #25) one update at a time in this install (a second launcher does not clean what this one uses)
-    HANDLE trava = CreateMutexW(nullptr, TRUE, kTravaAtualizacao);
-    if (trava && GetLastError() == ERROR_ALREADY_EXISTS)   // another launcher is applying an update: this one stops
+    HANDLE trava = CreateMutexW(nullptr, TRUE, NomeTrava().c_str());
+    const DWORD errTrava = GetLastError();
+    if (!trava)   // (v0.6, Astra L2) no lock is not "nobody else": nothing is touched
+    {
+        PostMessageW(w, WM_APLICOU, APL_TRAVA, 0);
+        return 0;
+    }
+    if (errTrava == ERROR_ALREADY_EXISTS)   // another launcher (or the installer) is updating this folder: this one stops
     {
         CloseHandle(trava);
         PostMessageW(w, WM_APLICOU, APL_OCUPADO, 0);
@@ -644,11 +668,12 @@ DWORD WINAPI AplicaThread(void* pw)
 
 void AplicaAtualizacao(HWND w)
 {
-    if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
+    if (JogoAberto()) { DeleteFileW(gZipTemp.c_str()); Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
     // (04/12, v0.3, Astra 6ª #17) the saves are backed up first; a backup that fails stops the update
     for (const auto& j : Jogos::kJogos)
         if (CopiaSave(&j, L"antes_atualizar") == Copia::Falhou)
         {
+            DeleteFileW(gZipTemp.c_str());   // (v0.6, Astra L4)
             Status(w, std::wstring(T(L"Atualização cancelada: não consegui fazer o backup do save do ", L"Update cancelled: could not back up the save of ")) +
                       Wide(j.nome) + T(L" (disco cheio ou pasta sem permissão?).", L" (disk full or folder without permission?)."));
             return;
@@ -659,7 +684,7 @@ void AplicaAtualizacao(HWND w)
     gBaixando = true;
     EnableWindow(w, FALSE);
     if (HANDLE t = CreateThread(nullptr, 0, AplicaThread, w, 0, nullptr)) CloseHandle(t);
-    else { gBaixando = false; EnableWindow(w, TRUE); Status(w, T(L"Não consegui começar a atualização.", L"Could not start the update.")); }
+    else { gBaixando = false; EnableWindow(w, TRUE); DeleteFileW(gZipTemp.c_str()); Status(w, T(L"Não consegui começar a atualização.", L"Could not start the update.")); }
 }
 
 void PedeAtualizacao(HWND w)
@@ -667,9 +692,9 @@ void PedeAtualizacao(HWND w)
     if (gBaixando || gNovaUrl.empty()) return;
     if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
     const std::wstring q = std::wstring(T(L"Atualizar para a ", L"Update to ")) + gNovaVersao +
-        T(L"?\n\nO launcher vai baixar a atualização (uns 30 MB), fazer um backup dos seus saves, trocar os arquivos e abrir de novo. "
+        T(L"?\n\nO launcher vai baixar a atualização (uns 65 MB), fazer um backup dos seus saves, trocar os arquivos e abrir de novo. "
           L"Os saves continuam.",
-          L"?\n\nThe launcher will download the update (about 30 MB), back up your saves, replace the files and open again. "
+          L"?\n\nThe launcher will download the update (about 65 MB), back up your saves, replace the files and open again. "
           L"Your saves stay.");
     if (Mensagem(w, q, T(L"Atualizar", L"Update"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
     gBaixando = true;
@@ -978,9 +1003,37 @@ void AbrirRom(HWND w)
     Abrir(w, rom);
 }
 
+void Instalar(HWND w);
+// (10/12, v0.6) the game's native code was built by another translator than this version's (an update changed it):
+// nativo_versao.txt (comes with the package) x the first field of montado_<game>.txt (written by the installer).
+// No mark = an install older than 0.6, built by the translator that is still current
+bool NativoDesatualizado(const Jogos::Jogo* j)
+{
+    auto primeira = [](const std::wstring& p) {
+        std::ifstream f(p.c_str());
+        std::string l;
+        std::getline(f, l);
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        return l;
+    };
+    const std::string atual = primeira(gDir + L"nativo_versao.txt");
+    const std::wstring marca = gDir + L"montado" + (*j->sufixo ? std::wstring(j->sufixo) : std::wstring(L"_ultramoon")) + L".txt";
+    if (atual.empty() || !Existe(marca)) return false;
+    const std::string feito = primeira(marca);
+    return feito.substr(0, feito.find('|')) != atual;
+}
+
 void Jogar(HWND w)
 {
     Card& c = gCards[gSel];
+    if (c.instalado && NativoDesatualizado(c.jogo))
+    {
+        const std::wstring q = std::wstring(T(L"Esta versão precisa recompilar o código nativo do ", L"This version needs to rebuild the native code of ")) + c.nome +
+            T(L" (alguns minutos, sem a ROM; os saves continuam).\n\nAbrir o instalador para fazer isso agora?",
+              L" (a few minutes, no ROM needed; your saves stay).\n\nOpen the installer to do it now?");
+        if (Mensagem(w, q, T(L"Atualizar", L"Update"), MB_YESNO | MB_ICONQUESTION) == IDYES) Instalar(w);
+        return;
+    }
     if (c.instalado) { Abrir(w, gDir + L"jogo\\" + c.jogo->cxi); return; }
     if (!c.rom.empty() && Existe(c.rom)) { Abrir(w, c.rom); return; }
     Status(w, std::wstring(c.nome) + T(L" não está instalado: use \"Instalar jogo…\" ou \"Abrir ROM…\".", L" is not installed: use \"Install game…\" or \"Open ROM…\"."));
@@ -1412,8 +1465,10 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (wp != APL_OK)
         {
             DeleteFileW(gZipTemp.c_str());
-            Status(w, wp == APL_OCUPADO ? T(L"Outro launcher já está atualizando esta instalação; espere ele terminar.",
-                                            L"Another launcher is already updating this install; wait for it to finish.")
+            Status(w, wp == APL_OCUPADO ? T(L"Outro launcher (ou o instalador) já está atualizando esta instalação; espere ele terminar.",
+                                            L"Another launcher (or the installer) is already updating this install; wait for it to finish.")
+                    : wp == APL_TRAVA ? T(L"Não consegui travar a pasta para atualizar; nada foi trocado. Tente de novo.",
+                                          L"Could not lock the folder to update it; nothing was replaced. Try again.")
                     : wp == APL_TEMPO ? T(L"A atualização demorou demais e foi cancelada; nada foi trocado. Tente de novo.",
                                           L"The update took too long and was cancelled; nothing was replaced. Try again.")
                     : wp == APL_INCOMPLETO ? T(L"O zip da atualização veio incompleto; nada foi trocado. Tente de novo.",
@@ -1509,7 +1564,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         }
         // (06/12, v0.4.1) an update brings a newer Instalador.exe into this folder: that one (it finds the package's
         // compiler through instalador_origem.txt)
-        if (!gInstaladorExe.empty() && Existe(gDir + L"Instalador.exe")) gInstaladorExe = gDir + L"Instalador.exe";
+        // (10/12, v0.6) since the one-zip package, the install folder has its own Instalador.exe with the compiler next
+        // to it (also when it was updated by an older launcher, without instalador_origem.txt pointing anywhere)
+        if (Existe(gDir + L"Instalador.exe")) gInstaladorExe = gDir + L"Instalador.exe";
     }
 
     // the cards, in the games' order: Sun, Moon, Ultra Sun, Ultra Moon
@@ -1543,16 +1600,33 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     gPergunta = gTele < 0 || getenv("LAUNCHER_PERGUNTA") != nullptr;   // (02/12) asked once (test aid: always)
     DeleteFileW((gDir + L"Pokemon Alola PC.old.exe").c_str());   // (03/12) the launcher an update replaced (v0.2)
     // (04/12, v0.3) the files the last update replaced; never while another launcher is applying one (Astra 6ª #25)
-    if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, kTravaAtualizacao)) CloseHandle(m);
-    else
+    // (10/12, v0.6, Astra L2) the lock is TAKEN for the whole recovery / clean-up (before, it was only looked at, and
+    // another launcher could start a swap between the look and the clean-up); held by someone else or not taken = skip
+    if (HANDLE m = CreateMutexW(nullptr, TRUE, NomeTrava().c_str()))
     {
-        // (07/12, revisão L1) an update cut in the middle is finished / undone first; the folders are kept while
-        // something could not be put back
-        if (RecuperaTroca())
+        if (GetLastError() != ERROR_ALREADY_EXISTS)
         {
-            std::error_code ec;
-            std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaAnterior, ec);
-            std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaNova, ec);
+            // (07/12, revisão L1) an update cut in the middle is finished / undone first; the folders are kept while
+            // something could not be put back
+            if (RecuperaTroca())
+            {
+                std::error_code ec;
+                std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaAnterior, ec);
+                std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaNova, ec);
+            }
+            ReleaseMutex(m);
+        }
+        CloseHandle(m);
+    }
+    // (v0.6) where this install is: the next installer (a new version downloaded by hand) finds it by itself
+    if (Existe(gDir + L"jogo") && !Jogos::SobRecompLauncher() && !Existe(gDir + L"recompdata"))
+    {
+        SHCreateDirectoryExW(nullptr, SemBarra(AppData()).c_str(), nullptr);
+        if (FILE* f = _wfopen((AppData() + L"pasta_instalada.txt").c_str(), L"wb"))
+        {
+            const std::string u = Utf8(SemBarra(gDir)) + "\n";
+            fwrite(u.data(), 1, u.size(), f);
+            fclose(f);
         }
     }
     LeSessao();   // (03/12) did the last session end well?
@@ -1635,7 +1709,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
             if (ac == "verificar") Verificar(w);
             else if (ac.rfind("restaurar:", 0) == 0) { AbrePainelBackups(w); RestauraBackup(w, atoi(ac.c_str() + 10)); }
             else if (ac == "relatorio") GeraRelatorio(w);
-            DestroyWindow(w);
+            else if (ac.rfind("jogar:", 0) == 0) { gSel = atoi(ac.c_str() + 6) & 3; Jogar(w); }   // (v0.6) only with LAUNCHER_SIM off-screen
+            if (IsWindow(w)) DestroyWindow(w);
         }
         // (03/12) a newer version on GitHub? (in the background; nothing happens without network)
         // (09/12) a folder installed by RecompLauncher (it has its recompdata\) is updated by it, never by this launcher

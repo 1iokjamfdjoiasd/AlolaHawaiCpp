@@ -51,8 +51,11 @@ def main():
     rom = open(rom_path, 'rb')
 
     hdr = rom.read(0x200)
-    assert hdr[0x100:0x104] == b'NCSD', 'não é uma ROM .3ds (NCSD)'
-    part0 = struct.unpack_from('<I', hdr, 0x120)[0] * MU
+    if hdr[0x100:0x104] == b'NCCH':   # (10/12, v0.6) the installed game itself (jogo\<cxi>): rebuild without the ROM
+        part0 = 0
+    else:
+        assert hdr[0x100:0x104] == b'NCSD', 'não é uma ROM .3ds (NCSD) nem um .cxi (NCCH)'
+        part0 = struct.unpack_from('<I', hdr, 0x120)[0] * MU
     rom.seek(part0)
     ncch = rom.read(0x200)
     assert ncch[0x100:0x104] == b'NCCH'

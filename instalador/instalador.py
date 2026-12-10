@@ -85,12 +85,90 @@ EN = _idioma_en()
 def T(pt, en):
     return en if EN else pt
 EXE = 'PokemonUltraMoon-Recomp.exe'
+LAUNCHER = 'Pokemon Alola PC.exe'
 CFLAGS = ['-O1', '-fwrapv', '-fno-strict-aliasing', '-ffp-contract=off', '-frounding-math',
           '-fno-math-errno', '-msse2', '-w']
 
 
+def prog_dir():
+    """(10/12, v0.6) where the program files of this package are: the zip is flat now (the launcher, the game's exe and
+    the lists next to Instalador.exe, the same files the launcher's update brings); bin\\ in the old layout / dev folder"""
+    b = os.path.join(RAIZ, 'bin')
+    return b if os.path.isfile(os.path.join(b, EXE)) else RAIZ
+
+
 class Erro(Exception):
     pass
+
+
+# (10/12, v0.6, Astra I1) closing the window in the middle: the work is asked to stop (no new step starts, the running
+# tools are ended) and the WORKER cleans what it made; the window waits for it. The final swap is never cut
+class Cancelado(Erro):
+    pass
+
+
+CANCELAR = threading.Event()
+_procs = set()
+_procs_lock = threading.Lock()
+
+
+def ver_cancelado():
+    if CANCELAR.is_set():
+        raise Cancelado(T('Instalação cancelada.', 'Installation cancelled.'))
+
+
+def rodar(cmd, **kw):
+    """subprocess.run(capture_output, text) that parar_tudo() can end"""
+    ver_cancelado()
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+    with _procs_lock:
+        _procs.add(p)
+    try:
+        out, err = p.communicate()
+    finally:
+        with _procs_lock:
+            _procs.discard(p)
+    ver_cancelado()
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
+def parar_tudo():
+    CANCELAR.set()
+    with _procs_lock:
+        for p in list(_procs):
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+
+def versao_exe(p):
+    """the version in a program's properties (the launcher and the game have one since 0.5): (0, 5, 0, 0) or None"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        v = ctypes.windll.version
+        n = v.GetFileVersionInfoSizeW(p, None)
+        if not n:
+            return None
+        buf = ctypes.create_string_buffer(n)
+        if not v.GetFileVersionInfoW(p, 0, n, buf):
+            return None
+        ptr, ln = ctypes.c_void_p(), wintypes.UINT()
+        if not v.VerQueryValueW(buf, '\\', ctypes.byref(ptr), ctypes.byref(ln)) or not ptr.value:
+            return None
+        ffi = (ctypes.c_uint32 * 4).from_address(ptr.value)   # signature, struct version, file version MS, LS
+        if ffi[0] != 0xFEEF04BD:
+            return None
+        return (ffi[2] >> 16, ffi[2] & 0xFFFF, ffi[3] >> 16, ffi[3] & 0xFFFF)
+    except Exception:
+        return None
+
+
+def versao_txt(v):
+    if not v:
+        return T('anterior à 0.5', 'older than 0.5')
+    return '.'.join(str(x) for x in (v[:3] if v[3] == 0 else v))
 
 
 def conferir_rom(path):
@@ -134,14 +212,48 @@ def _recentes_sao_os_daqui(src, dst):
         return True
 
 
-def instalar(rom, dest, log, progresso, so_jogo=False):
-    """log(texto), progresso(etapa 0..1 geral, texto da etapa). so_jogo (09/12, RecompLauncher): only the game (cxi)
-    and its native code in dest - the program, the launcher, the lists and the icons stay in the package's bin\\"""
-    t0 = time.time()
-    info = conferir_rom(rom)
-    log(f'ROM: {info["nome"]} ({info["tamanho"] / 2**30:.2f} GB ' + T('da parte principal)', 'main part)'))
-    os.makedirs(dest, exist_ok=True)
-    # leftovers of an earlier run of THIS installer that was killed (its own name patterns only; a file in use stays)
+APPDATA_JOGO = os.path.join(os.environ.get('APPDATA', ''), 'Pokemon Ultra Moon')   # the game's data (saves, config)
+NOVA, ANTERIOR, MARCA = 'atualizacao_nova', 'atualizacao_anterior', 'atualizacao_em_andamento.txt'   # as the launcher
+
+
+def _mesma_pasta(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _jogo_aberto():
+    """the game holds this mutex while it runs (main.cpp)"""
+    try:
+        import ctypes
+        h = ctypes.windll.kernel32.OpenMutexW(0x00100000, False, 'Local\\PokemonAlolaPC_jogo')
+        if h:
+            ctypes.windll.kernel32.CloseHandle(h)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _confere_livre(dest):
+    """(20/11) the game / launcher of this folder open: their files cannot be replaced - say so before doing anything"""
+    msg = T('O jogo ou o launcher desta pasta está aberto. Feche os dois e tente de novo.',
+            'The game or the launcher in this folder is open. Close both and try again.')
+    if _jogo_aberto():
+        raise Erro(msg)
+    fs = [os.path.join(dest, EXE), os.path.join(dest, LAUNCHER)]
+    fs += [os.path.join(dest, g['dll']) for g in GAMES.values()] + [os.path.join(dest, 'jogo', g['cxi']) for g in GAMES.values()]
+    for f in fs:
+        if os.path.exists(f):
+            try:
+                open(f, 'r+b').close()
+            except PermissionError:
+                raise Erro(msg)
+
+
+def _limpa_sobras(dest):
+    """leftovers of an earlier run of THIS installer that was killed (its own name patterns only; a file in use stays)"""
     try:
         for base in (dest, os.path.join(dest, 'jogo')):
             for f in (os.listdir(base) if os.path.isdir(base) else []):
@@ -155,50 +267,262 @@ def instalar(rom, dest, log, progresso, so_jogo=False):
                     shutil.rmtree(p, ignore_errors=True)
     except OSError:
         pass
-    livre = shutil.disk_usage(dest).free / 2**30
-    if livre < PRECISA_GB:
-        raise Erro(T(f'Espaço livre insuficiente: {livre:.1f} GB (precisa de {PRECISA_GB:.0f} GB).', f'Not enough free space: {livre:.1f} GB (needs {PRECISA_GB:.0f} GB).'))
-    # (20/11) the game / launcher of this folder open: their files cannot be replaced - say so before copying 3 GB
-    # (it copied everything, failed with a technical error and left the 3 GB copy behind)
-    for f in (os.path.join(dest, EXE), os.path.join(dest, info['dll']), os.path.join(dest, 'Pokemon Alola PC.exe'),
-              os.path.join(dest, 'jogo', info['cxi'])):
-        if os.path.exists(f):
+
+
+# ---- (10/12, v0.6) the install folder's program, replaced as the launcher's update does it: one at a time per folder
+# (the same lock name as the launcher), the new files first in atualizacao_nova, each old one kept in
+# atualizacao_anterior, a mark on disk while swapping (a cut swap is finished or undone by the next run or launcher)
+def _nome_trava(dest):
+    """Local\\PokemonAlolaPC_atualizando_<FNV-1a of the folder, lower case, UTF-16> - the launcher computes the same"""
+    p = os.path.abspath(dest).rstrip('\\/').lower().encode('utf-16-le')
+    h = 0x811C9DC5
+    for i in range(0, len(p), 2):
+        h = ((h ^ (p[i] | p[i + 1] << 8)) * 0x01000193) & 0xFFFFFFFF
+    return f'Local\\PokemonAlolaPC_atualizando_{h:08x}'
+
+
+class Trava:
+    def __init__(self, dest):
+        import ctypes
+        self.k = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.k.CreateMutexW.restype = ctypes.c_void_p
+        self.k.ReleaseMutex.argtypes = self.k.CloseHandle.argtypes = [ctypes.c_void_p]
+        self.h = self.k.CreateMutexW(None, True, _nome_trava(dest))
+        err = ctypes.get_last_error()
+        if not self.h:   # (Astra L2) a failure to lock is not "nobody else is updating"
+            raise Erro(T('Não consegui travar a pasta para atualizar (erro do Windows %d).' % err,
+                         'Could not lock the folder to update it (Windows error %d).' % err))
+        if err == 183:   # ERROR_ALREADY_EXISTS: someone else holds it
+            self.k.CloseHandle(self.h)
+            self.h = None
+            raise Erro(T('Outra atualização desta pasta está em andamento (o launcher?). Espere ela terminar.',
+                         'Another update of this folder is in progress (the launcher?). Wait for it to finish.'))
+
+    def soltar(self):
+        if self.h:
+            self.k.ReleaseMutex(self.h)
+            self.k.CloseHandle(self.h)
+            self.h = None
+
+
+def _grava_marca(dest, fase):
+    with open(os.path.join(dest, MARCA), 'w', encoding='ascii') as f:
+        f.write(fase)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _arquivos(base):
+    out = []
+    for d, _, fs in os.walk(base):
+        for f in fs:
+            out.append(os.path.relpath(os.path.join(d, f), base))
+    return out
+
+
+def recupera_troca(dest):
+    """an update cut in the middle (here or in the launcher): finished ("trocando") or undone ("voltando")"""
+    marca = os.path.join(dest, MARCA)
+    if not os.path.exists(marca):
+        return
+    with open(marca, encoding='ascii', errors='replace') as f:
+        fase = f.read()
+    nova, ant = os.path.join(dest, NOVA), os.path.join(dest, ANTERIOR)
+    ok = True
+    if fase.startswith('trocando'):
+        for rel in _arquivos(nova):
+            alvo = os.path.join(dest, rel)
             try:
-                open(f, 'r+b').close()
-            except PermissionError:
-                raise Erro(T('O jogo ou o launcher desta pasta está aberto. Feche os dois e clique em Instalar de novo.', 'The game or the launcher in this folder is open. Close both and click Install again.'))
+                if not os.path.exists(os.path.join(ant, rel)) and os.path.exists(alvo):
+                    os.makedirs(os.path.dirname(os.path.join(ant, rel)), exist_ok=True)
+                    os.replace(alvo, os.path.join(ant, rel))
+                os.makedirs(os.path.dirname(alvo), exist_ok=True)
+                os.replace(os.path.join(nova, rel), alvo)
+            except OSError:
+                ok = False
+    else:
+        for rel in _arquivos(ant):
+            try:
+                os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
+                os.replace(os.path.join(ant, rel), os.path.join(dest, rel))
+            except OSError:
+                ok = False
+    if not ok:
+        raise Erro(T('Uma atualização anterior desta pasta ficou pela metade e não consegui terminá-la. Feche o jogo e o '
+                     'launcher (e o antivírus, se ele estiver segurando arquivos) e tente de novo.',
+                     'An earlier update of this folder was cut in the middle and could not be finished. Close the game and '
+                     'the launcher (and the antivirus, if it holds files) and try again.'))
+    os.remove(marca)
+
+
+def arquivos_do_programa():
+    """(published path, source) of everything an install folder gets from this package: the launcher, the game's exe,
+    the lists, the controller icons and (so the folder can add games and rebuild by itself) Instalador.exe, the
+    compiler and the extras lists"""
+    pd = prog_dir()
+    out = [(n, os.path.join(pd, n)) for n in (LAUNCHER, EXE) if os.path.isfile(os.path.join(pd, n))]
+    out += [(f, os.path.join(pd, f)) for f in sorted(os.listdir(pd)) if re.fullmatch(r'recomp_desligar(_\w+)?\.txt', f)]
+    for pasta, base in (('icones_controle', pd), ('compilador', RAIZ), (os.path.join('instalador', 'extras'), RAIZ)):
+        raiz = os.path.join(base, pasta)
+        if os.path.isdir(raiz):
+            out += [(os.path.join(pasta, r), os.path.join(raiz, r)) for r in _arquivos(raiz)]
+    if CONGELADO and os.path.isfile(os.path.join(RAIZ, 'Instalador.exe')):
+        out.append(('Instalador.exe', os.path.join(RAIZ, 'Instalador.exe')))
+    return out
+
+
+def _igual(src, dst):
+    try:
+        a, b = os.stat(src), os.stat(dst)
+        return a.st_size == b.st_size and int(a.st_mtime) == int(b.st_mtime)
+    except OSError:
+        return False
+
+
+def _backup_saves(log):
+    """(as the launcher's update) a checked copy of each game's save before the program is replaced; a copy that fails
+    stops the update"""
+    stamp = time.strftime('%Y%m%d_%H%M%S')
+    for pid, g in GAMES.items():
+        s = os.path.join(APPDATA_JOGO, 'sdmc', 'Nintendo 3DS', '0' * 32, '0' * 32, 'title', '00040000',
+                         f'{pid & 0xFFFFFFFF:08x}', 'data', '00000001', 'main')
+        try:
+            os.stat(s)
+        except FileNotFoundError:
+            continue
+        except OSError as e:   # (as Astra L3) a save that cannot be looked at is not "no save"
+            raise Erro(T(f'Não consegui ler o save do {g["nome"]} ({e.strerror}): nada foi trocado.',
+                         f'Could not read the save of {g["nome"]} ({e.strerror}): nothing was replaced.'))
+        d = os.path.join(APPDATA_JOGO, 'backups', g['nome'].replace('Pokémon ', ''))
+        nome = os.path.join(d, f'main_{stamp}_antes_atualizar.bin')
+        i = 2
+        while os.path.exists(nome):
+            nome = os.path.join(d, f'main_{stamp}_antes_atualizar_{i}.bin')
+            i += 1
+        try:
+            os.makedirs(d, exist_ok=True)
+            shutil.copyfile(s, nome + '.parcial')
+            with open(s, 'rb') as a, open(nome + '.parcial', 'rb') as b:
+                if a.read() != b.read():
+                    raise OSError('cópia diferente')
+            os.replace(nome + '.parcial', nome)
+        except OSError:
+            try:
+                os.remove(nome + '.parcial')
+            except OSError:
+                pass
+            raise Erro(T(f'Não consegui fazer o backup do save do {g["nome"]} (disco cheio ou pasta sem permissão?): '
+                         'nada foi trocado.',
+                         f'Could not back up the save of {g["nome"]} (disk full or folder without permission?): nothing '
+                         'was replaced.'))
+        log(T(f'Backup do save do {g["nome"]}: {nome}', f'Backup of the {g["nome"]} save: {nome}'))
+
+
+def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
+    """the program of this package into the install folder; False when nothing was copied (same folder, or the folder
+    has a newer version)"""
+    pd = prog_dir()
+    if _mesma_pasta(pd, dest):
+        log(T('O programa desta pasta já é o deste pacote.', "This folder's program is already this package's."))
+        return False
+    v_pac, v_dest = versao_exe(os.path.join(pd, EXE)), versao_exe(os.path.join(dest, EXE))
+    if (v_pac and v_dest and v_dest > v_pac) or \
+            ((not v_pac or not v_dest) and not _recentes_sao_os_daqui(os.path.join(pd, EXE), os.path.join(dest, EXE))):
+        log(T(f'O programa desta pasta ({versao_txt(v_dest)}) é mais novo que o deste pacote ({versao_txt(v_pac)}): mantido.',
+              f"The program in this folder ({versao_txt(v_dest)}) is newer than this package's ({versao_txt(v_pac)}): kept."))
+        return False
+    tinha = os.path.exists(os.path.join(dest, EXE)) or os.path.exists(os.path.join(dest, LAUNCHER))
+    arqs = [(rel, src) for rel, src in arquivos_do_programa() if not _igual(src, os.path.join(dest, rel))]
+    nova, ant = os.path.join(dest, NOVA), os.path.join(dest, ANTERIOR)
+    trava = Trava(dest)
+    try:
+        recupera_troca(dest)
+        shutil.rmtree(nova, ignore_errors=True)
+        shutil.rmtree(ant, ignore_errors=True)
+        if tinha:
+            _backup_saves(log)
+        for i, (rel, src) in enumerate(arqs):   # the new files first, in a folder of their own
+            ver_cancelado()
+            os.makedirs(os.path.dirname(os.path.join(nova, rel)), exist_ok=True)
+            shutil.copy2(src, os.path.join(nova, rel))
+            progresso(p0 + (p1 - p0) * 0.9 * (i + 1) / max(1, len(arqs)),
+                      T(f'Copiando o programa: {i + 1} de {len(arqs)} arquivos', f'Copying the program: {i + 1} of {len(arqs)} files'))
+        ver_cancelado()
+        # from here on nothing is cut short: every file goes in, or every old one comes back
+        _grava_marca(dest, 'trocando')
+        feitos = []
+        try:
+            for i, (rel, _) in enumerate(arqs):
+                alvo = os.path.join(dest, rel)
+                velho = os.path.exists(alvo)
+                if velho:
+                    os.makedirs(os.path.dirname(os.path.join(ant, rel)), exist_ok=True)
+                    os.replace(alvo, os.path.join(ant, rel))
+                try:   # from the moment the old file is aside until the new one is in: a failure puts it back
+                    if os.environ.get('INSTALADOR_TESTE_FALHA_TROCA') == str(i):   # (test aid)
+                        raise OSError('falha de teste na troca')
+                    os.makedirs(os.path.dirname(alvo), exist_ok=True)
+                    os.replace(os.path.join(nova, rel), alvo)
+                except OSError:
+                    if velho:
+                        os.replace(os.path.join(ant, rel), alvo)
+                    raise
+                feitos.append((rel, velho))
+        except OSError as e:
+            _grava_marca(dest, 'voltando')
+            voltou = True
+            for rel, velho in reversed(feitos):
+                try:
+                    if velho:
+                        os.replace(os.path.join(ant, rel), os.path.join(dest, rel))
+                    else:
+                        os.remove(os.path.join(dest, rel))
+                except OSError:
+                    voltou = False
+            if voltou:
+                os.remove(os.path.join(dest, MARCA))
+                shutil.rmtree(nova, ignore_errors=True)
+                shutil.rmtree(ant, ignore_errors=True)
+            raise Erro(T(f'Não consegui trocar os arquivos ({e}); a versão anterior foi mantida. Feche o jogo e o launcher '
+                         '(e o antivírus, se ele estiver segurando arquivos) e tente de novo.',
+                         f'Could not replace the files ({e}); the previous version was kept. Close the game and the launcher '
+                         '(and the antivirus, if it holds files) and try again.'))
+        os.remove(os.path.join(dest, MARCA))
+        shutil.rmtree(nova, ignore_errors=True)
+        shutil.rmtree(ant, ignore_errors=True)
+    finally:
+        trava.soltar()
+    with open(os.path.join(dest, 'nativo_versao.txt'), 'w', encoding='ascii') as f:
+        f.write(GERADOR_VERSAO + '\n')
+    progresso(p1, T('Programa copiado.', 'Program copied.'))
+    log(T(f'Programa {versao_txt(v_pac)} copiado ({len(arqs)} arquivos novos ou mudados).',
+          f'Program {versao_txt(v_pac)} copied ({len(arqs)} new or changed files).'))
+    return True
+
+
+def _gerar_nativo(fonte, info, dest, progresso, a, b):
+    """the game's code (from the ROM or the installed .cxi) translated to C and compiled into a new DLL next to the
+    final one (<dll>.nova.<run>); progresso goes from a to b. Returns that file's path"""
     gcc = achar_gcc()
     if not gcc:
         raise Erro(T('Não achei o compilador (pasta "compilador" ao lado do instalador). Baixe o pacote de novo '
-                   'e extraia tudo antes de abrir o Instalador.exe.',
-                   'Could not find the compiler (the "compilador" folder next to the installer). Download the package again '
-                   'and extract everything before opening Instalador.exe.'))
-    log(T('Compilador: ', 'Compiler: ') + gcc)
-    try:
-        import capstone  # noqa: F401
-    except ImportError:
-        log(T('Instalando o capstone (desmontador ARM, usado na tradução)...', 'Installing capstone (ARM disassembler, used by the translation)...'))
-        subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--user', 'capstone'])
+                     'e extraia tudo antes de abrir o Instalador.exe.',
+                     'Could not find the compiler (the "compilador" folder next to the installer). Download the package again '
+                     'and extract everything before opening Instalador.exe.'))
+    if not CONGELADO:
+        try:
+            import capstone  # noqa: F401
+        except ImportError:
+            subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--user', 'capstone'])
 
-    # 1. the game: the main partition of the ROM, as a 3DS installs it (an NCCH / .cxi)
-    jogo = os.path.join(dest, 'jogo')
-    os.makedirs(jogo, exist_ok=True)
-    cxi = os.path.join(jogo, info['cxi'])
-    cxi_novo = cxi + '.parcial.' + RUN
-    total = info['tamanho']
-    with open(rom, 'rb') as src, open(cxi_novo, 'wb') as out:
-        src.seek(info['offset'])
-        done = 0
-        while done < total:
-            b = src.read(min(16 << 20, total - done))
-            if not b:
-                raise Erro(T('A ROM terminou antes do esperado.', 'The ROM ended earlier than expected.'))
-            out.write(b)
-            done += len(b)
-            progresso(0.40 * done / total, T(f'Copiando o jogo: {done / 2**30:.2f} de {total / 2**30:.2f} GB', f'Copying the game: {done / 2**30:.2f} of {total / 2**30:.2f} GB'))
-    log(T('Jogo copiado.', 'Game copied.'))   # (published only at the end, with the native code)
+    def prog(x, t):
+        progresso(a + (b - a) * x, t)
 
     py = [sys.executable, '-I']
+    if os.path.basename(sys.executable).lower() == 'pythonw.exe':   # (the window runs in pythonw: use python.exe)
+        alt = os.path.join(os.path.dirname(sys.executable), 'python.exe')
+        if os.path.exists(alt):
+            py = [alt, '-I']
 
     def ferramenta(nome, *args):   # extrair / gerar: inside the exe when packaged, the .py files otherwise
         if CONGELADO:
@@ -206,73 +530,66 @@ def instalar(rom, dest, log, progresso, so_jogo=False):
         script = os.path.join(RAIZ, 'ferramentas', 'extrair.py') if nome == 'extrair' else \
             os.path.join(RAIZ, 'ferramentas', 'recomp', nome + '.py')
         return py + [script] + list(args)
-    if os.path.basename(sys.executable).lower() == 'pythonw.exe':   # (the window runs in pythonw: use python.exe)
-        alt = os.path.join(os.path.dirname(sys.executable), 'python.exe')
-        if os.path.exists(alt):
-            py = [alt, '-I']
     sem_janela = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
-    # 2. what the translator needs: the exheader, the code and the modules (.cro) - read from the ROM
+    # what the translator needs: the exheader, the code and the modules (.cro)
     comp = os.path.join(dest, 'compilacao_' + RUN)
     ext = os.path.join(comp, 'extraido')
-    progresso(0.41, T('Lendo o código do jogo...', 'Reading the game code...'))
-    r = subprocess.run(ferramenta('extrair', rom, ext), capture_output=True, text=True,
-                       creationflags=sem_janela)
+    prog(0.0, T('Lendo o código do jogo...', 'Reading the game code...'))
+    r = rodar(ferramenta('extrair', fonte, ext), creationflags=sem_janela)
     if r.returncode:
         raise Erro(T('A leitura do código falhou:', 'Reading the code failed:') + f'\n{(r.stdout + r.stderr)[-2000:]}')
 
-    # 3. translate (ARM -> C), the whole game: main program + modules
-    progresso(0.43, T('Traduzindo o código do jogo para C (cerca de 1 minuto)...', 'Translating the game code to C (about 1 minute)...'))
+    # translate (ARM -> C), the whole game: main program + modules
+    prog(0.04, T('Traduzindo o código do jogo para C (cerca de 1 minuto)...', 'Translating the game code to C (about 1 minute)...'))
     out_c = os.path.join(comp, 'c')
     # extra entry points found by playing (instalador\extras): what takes the game from ~96% to 98-99% native
     extras = os.path.join(AQUI, 'extras', info['extras'])
     opc = ['--generoso'] + (['--extras', extras] if os.path.exists(extras) else [])
-    r = subprocess.run(ferramenta('gerar', ext, out_c, *opc),
-                       capture_output=True, text=True, creationflags=sem_janela)
+    r = rodar(ferramenta('gerar', ext, out_c, *opc), creationflags=sem_janela)
     if r.returncode:
         raise Erro(T('A tradução falhou:', 'The translation failed:') + f'\n{(r.stdout + r.stderr)[-2000:]}')
     fontes = sorted(f for f in os.listdir(out_c) if f.endswith('.c') and (f.startswith('funcoes_') or f in ('tabela.c', 'runtime_host.c')))
-    log(T(f'Tradução pronta: {len(fontes)} arquivos C.', f'Translation done: {len(fontes)} C files.'))
 
-    # 4. compile (in parallel) and link the native DLL of this game
+    # compile (in parallel) and link the native DLL of this game
     env = dict(os.environ)
     env['PATH'] = os.path.dirname(gcc) + os.pathsep + env.get('PATH', '')
     feitos = [0]
     lock = threading.Lock()
 
     def compilar(fn):
-        r = subprocess.run([gcc] + CFLAGS + ['-c', fn, '-o', fn + '.o'], cwd=out_c, env=env,
-                           capture_output=True, text=True, creationflags=sem_janela)
+        r = rodar([gcc] + CFLAGS + ['-c', fn, '-o', fn + '.o'], cwd=out_c, env=env, creationflags=sem_janela)
         if r.returncode:
             raise Erro(T(f'O compilador falhou em {fn}:', f'The compiler failed on {fn}:') + f'\n{r.stderr[-2000:]}')
         with lock:
             feitos[0] += 1
-            progresso(0.46 + 0.46 * feitos[0] / len(fontes), T(f'Compilando: {feitos[0]} de {len(fontes)} partes', f'Compiling: {feitos[0]} of {len(fontes)} parts'))
+            prog(0.06 + 0.88 * feitos[0] / len(fontes), T(f'Compilando: {feitos[0]} de {len(fontes)} partes', f'Compiling: {feitos[0]} of {len(fontes)} parts'))
 
     workers = max(1, min(len(fontes), 8, (os.cpu_count() or 4) - 1))   # (at most 8: the PC stays usable)
     with concurrent.futures.ThreadPoolExecutor(workers) as ex:
         list(ex.map(compilar, fontes))
-    progresso(0.93, T('Ligando a biblioteca nativa...', 'Linking the native library...'))
+    prog(0.95, T('Ligando a biblioteca nativa...', 'Linking the native library...'))
     objs = [f + '.o' for f in fontes]
     if os.environ.get('INSTALADOR_TESTE_FALHA') == 'ligacao':   # (test aid: a failure after the copy and the compile)
         raise Erro('falha de teste na ligação')
-    dll = os.path.join(dest, info['dll'])
-    dll_nova = dll + '.nova.' + RUN
-    r = subprocess.run([gcc, '-shared', '-s', '-o', dll_nova] + objs,
-                       cwd=out_c, env=env, capture_output=True, text=True, creationflags=sem_janela)
+    dll_nova = os.path.join(dest, info['dll']) + '.nova.' + RUN
+    r = rodar([gcc, '-shared', '-s', '-o', dll_nova] + objs, cwd=out_c, env=env, creationflags=sem_janela)
     if r.returncode:
         raise Erro(T('A ligação falhou:', 'Linking failed:') + f'\n{r.stderr[-2000:]}')
     with open(dll_nova, 'rb') as f:   # a real Windows DLL, not an empty / cut file
         if f.read(2) != b'MZ' or os.path.getsize(dll_nova) < (1 << 20):
             raise Erro(T('A biblioteca nativa saiu incompleta. Instale de novo.', 'The native library came out incomplete. Install again.'))
-    log(T('Biblioteca nativa compilada: ', 'Native library compiled: ') + info['dll'])
+    shutil.rmtree(comp, ignore_errors=True)
+    prog(1.0, T('Biblioteca nativa compilada.', 'Native library compiled.'))
+    return dll_nova
 
-    # (04/12, Astra 6ª #30) the game and its native code go in place together: the old pair is kept aside until both
-    # new files are in, and comes back if either fails (never a new game with an old DLL or the other way round)
-    progresso(0.96, T('Colocando o jogo no lugar...', 'Putting the game in place...'))
+
+def _publicar(pares):
+    """(04/12, Astra 6ª #30) new files in place together (the game and its native code): the old ones are kept aside
+    until all are in, and come back if any fails"""
     trocados = []
     try:
-        for novo, final in ((cxi_novo, cxi), (dll_nova, dll)):
+        for novo, final in pares:
             if os.path.exists(final):
                 os.replace(final, final + '.anterior.' + RUN)
                 trocados.append((final, True))
@@ -296,59 +613,210 @@ def instalar(rom, dest, log, progresso, so_jogo=False):
             except OSError:
                 pass
 
-    if so_jogo:
-        shutil.rmtree(comp, ignore_errors=True)
-        progresso(1.0, T('Pronto!', 'Done!'))
-        log(T(f'{info["nome"]} pronto em {(time.time() - t0) / 60:.1f} min.', f'{info["nome"]} ready in {(time.time() - t0) / 60:.1f} min.'))
-        return info
 
-    # 5. the program (shared by the four games), this game's list, its shortcut; clean up
-    progresso(0.97, T('Copiando o programa...', 'Copying the program...'))
-    src_exe = os.path.join(RAIZ, 'bin', EXE)
-    if not os.path.exists(src_exe):
-        raise Erro(T(f'O programa {EXE} não está em {os.path.join(RAIZ, "bin")}.', f'The program {EXE} is not in {os.path.join(RAIZ, "bin")}.'))
-    if _recentes_sao_os_daqui(src_exe, os.path.join(dest, EXE)):
-        shutil.copy2(src_exe, os.path.join(dest, EXE))
-    else:
-        log(T('O programa desta pasta é mais novo que o deste pacote (foi atualizado): mantido.',
-              'The program in this folder is newer than this package\'s (it was updated): kept.'))
-    launcher = os.path.join(RAIZ, 'bin', 'Pokemon Alola PC.exe')   # the launcher: the four games in one window
-    if os.path.exists(launcher) and _recentes_sao_os_daqui(launcher, os.path.join(dest, 'Pokemon Alola PC.exe')):
-        shutil.copy2(launcher, os.path.join(dest, 'Pokemon Alola PC.exe'))
-    # (22/11) the game's button icons in the controller's style (Xbox / PlayStation), used only with a controller connected
-    icones = os.path.join(RAIZ, 'bin', 'icones_controle')
-    if os.path.isdir(icones) and _recentes_sao_os_daqui(src_exe, os.path.join(dest, EXE)):
-        shutil.copytree(icones, os.path.join(dest, 'icones_controle'), dirs_exist_ok=True)
-    lista = f'recomp_desligar{info["suf"]}.txt'   # functions that stay emulated (found by the live check)
-    if os.path.exists(os.path.join(RAIZ, 'bin', lista)):
-        shutil.copy2(os.path.join(RAIZ, 'bin', lista), os.path.join(dest, lista))
-    nome_curto = info['nome'].replace('Pokémon ', '')
-    # (20/11) the games are opened by the launcher only (Pokemon Alola PC.exe / the desktop shortcut): no .bat per game;
-    # one left by an older install goes away
-    try:
-        os.remove(os.path.join(dest, f'Jogar Pokemon {nome_curto}.bat'))
-    except OSError:
-        pass
-    if CONGELADO:   # the launcher's "Instalar jogo..." opens this Instalador.exe again
-        # (06/12, v0.4.1) always the PACKAGE's one (the folder with the compiler), also when this copy runs from the
-        # install folder; the launcher prefers an Instalador.exe in its own folder (brought by an update)
+def _depois_de_instalar(dest, log):
+    """what an install folder keeps for later: where the installer is, the folder itself (the next installer finds it),
+    the desktop shortcut"""
+    if CONGELADO:   # the launcher's "Instalar jogo..." opens an installer again (it prefers the one in its own folder)
         pac = os.path.join(RAIZ, 'Instalador.exe')
         with open(os.path.join(dest, 'instalador_origem.txt'), 'w', encoding='utf-8') as f:
             f.write(pac if os.path.exists(pac) else sys.executable)
-    # (21/11) the desktop shortcut is an extra: a failure there (PowerShell blocked / not found) only warns - it used to
-    # fail the whole installation ("Não achei o arquivo: None") and the clean-up removed part of what was done
+    try:
+        os.makedirs(APPDATA_JOGO, exist_ok=True)
+        with open(os.path.join(APPDATA_JOGO, 'pasta_instalada.txt'), 'w', encoding='utf-8') as f:
+            f.write(os.path.abspath(dest) + '\n')
+    except OSError:
+        pass
+    # (21/11) the desktop shortcut is an extra: a failure there (PowerShell blocked / not found) only warns
     try:
         atalho_area_de_trabalho(dest, log)
     except Exception as e:
         log(T(f'Aviso: não consegui criar o atalho na Área de Trabalho ({e}). Abra o jogo pelo "Pokemon Alola PC.exe" na pasta instalada.',
                f'Warning: could not create the desktop shortcut ({e}). Open the game with "Pokemon Alola PC.exe" in the install folder.'))
-    shutil.rmtree(comp, ignore_errors=True)
+
+
+def instalar(rom, dest, log, progresso, so_jogo=False):
+    """log(texto), progresso(etapa 0..1 geral, texto da etapa). so_jogo (09/12, RecompLauncher): only the game (cxi)
+    and its native code in dest - the program, the launcher, the lists and the icons stay in the package"""
+    t0 = time.time()
+    info = conferir_rom(rom)
+    log(f'ROM: {info["nome"]} ({info["tamanho"] / 2**30:.2f} GB ' + T('da parte principal)', 'main part)'))
+    os.makedirs(dest, exist_ok=True)
+    _limpa_sobras(dest)
+    livre = shutil.disk_usage(dest).free / 2**30
+    if livre < PRECISA_GB:
+        raise Erro(T(f'Espaço livre insuficiente: {livre:.1f} GB (precisa de {PRECISA_GB:.0f} GB).', f'Not enough free space: {livre:.1f} GB (needs {PRECISA_GB:.0f} GB).'))
+    _confere_livre(dest)
+    if not achar_gcc():
+        raise Erro(T('Não achei o compilador (pasta "compilador" ao lado do instalador). Baixe o pacote de novo '
+                     'e extraia tudo antes de abrir o Instalador.exe.',
+                     'Could not find the compiler (the "compilador" folder next to the installer). Download the package again '
+                     'and extract everything before opening Instalador.exe.'))
+    log(T('Compilador: ', 'Compiler: ') + achar_gcc())
+
+    # 1. the game: the main partition of the ROM, as a 3DS installs it (an NCCH / .cxi)
+    jogo = os.path.join(dest, 'jogo')
+    os.makedirs(jogo, exist_ok=True)
+    cxi = os.path.join(jogo, info['cxi'])
+    cxi_novo = cxi + '.parcial.' + RUN
+    total = info['tamanho']
+    fim_jogo = 0.40 if so_jogo else 0.36
+    with open(rom, 'rb') as src, open(cxi_novo, 'wb') as out:
+        src.seek(info['offset'])
+        done = 0
+        while done < total:
+            ver_cancelado()
+            b = src.read(min(16 << 20, total - done))
+            if not b:
+                raise Erro(T('A ROM terminou antes do esperado.', 'The ROM ended earlier than expected.'))
+            out.write(b)
+            done += len(b)
+            progresso(fim_jogo * done / total, T(f'Copiando o jogo: {done / 2**30:.2f} de {total / 2**30:.2f} GB', f'Copying the game: {done / 2**30:.2f} of {total / 2**30:.2f} GB'))
+    log(T('Jogo copiado.', 'Game copied.'))   # (published only at the end, with the native code)
+
+    # 2-4. (10/12, v0.6, Astra I4) the code is read from that same copy, not from the ROM again
+    dll_nova = _gerar_nativo(cxi_novo, info, dest, progresso, fim_jogo + 0.01, 0.95 if so_jogo else 0.86)
+    log(T('Biblioteca nativa compilada: ', 'Native library compiled: ') + info['dll'])
+    ver_cancelado()
+    progresso(0.96 if so_jogo else 0.87, T('Colocando o jogo no lugar...', 'Putting the game in place...'))
+    _publicar(((cxi_novo, cxi), (dll_nova, os.path.join(dest, info['dll']))))
+
+    if so_jogo:
+        progresso(1.0, T('Pronto!', 'Done!'))
+        log(T(f'{info["nome"]} pronto em {(time.time() - t0) / 60:.1f} min.', f'{info["nome"]} ready in {(time.time() - t0) / 60:.1f} min.'))
+        return info
+
+    with open(_marca(dest, info), 'w', encoding='utf-8') as f:   # (v0.6) what built this native code
+        f.write(_assinatura(info) + '\n')
+    # 5. the program (shared by the four games): the launcher, the exe, the lists, the icons, the compiler
+    copiar_programa(dest, log, progresso, 0.88, 0.98)
+    # (20/11) the games are opened by the launcher only: a .bat left by an older install goes away
+    try:
+        os.remove(os.path.join(dest, f'Jogar Pokemon {info["nome"].replace("Pokémon ", "")}.bat'))
+    except OSError:
+        pass
+    _depois_de_instalar(dest, log)
     with open(os.path.join(dest, 'instalacao.txt'), 'a', encoding='utf-8') as f:
         f.write(f'{info["nome"]} PC (recompilation test): installed on {time.strftime("%d/%m/%Y %H:%M")}\n'
                 f'  jogo: jogo\\{info["cxi"]} ({total / 2**30:.2f} GB) | nativo: {info["dll"]} | open with the launcher (Pokemon Alola PC.exe)\n')
     progresso(1.0, T('Pronto!', 'Done!'))
     log(T(f'Instalação concluída em {(time.time() - t0) / 60:.1f} min. Para jogar: abra o "Pokemon Alola PC" (atalho na Área de Trabalho) e escolha {info["nome"]}.',
            f'Installation finished in {(time.time() - t0) / 60:.1f} min. To play: open "Pokemon Alola PC" (desktop shortcut) and choose {info["nome"]}.'))
+
+
+# ---- (10/12, v0.6) an install that is already there: found by itself, updated without the ROM
+def instalacao_em(d):
+    """{'versao': (0, 5, 0, 0) | None, 'jogos': [info of each game whose .cxi is there]} or None (not an install)"""
+    if not d or not os.path.isdir(os.path.join(d, 'jogo')):
+        return None
+    if not (os.path.isfile(os.path.join(d, EXE)) or os.path.isfile(os.path.join(d, LAUNCHER))):
+        return None
+    jogos = []
+    for pid, g in GAMES.items():
+        c = os.path.join(d, 'jogo', g['cxi'])
+        if os.path.isfile(c):
+            jogos.append(dict(g, program_id=pid, tamanho=os.path.getsize(c)))
+    if not jogos:
+        return None
+    return {'versao': versao_exe(os.path.join(d, EXE)), 'jogos': jogos}
+
+
+def _atalho_alvo():
+    """the folder the desktop shortcut "Pokemon Alola PC" points to (installs older than 0.6 left only that)"""
+    ps = ('$d=[Environment]::GetFolderPath("Desktop"); $l=Join-Path $d "Pokemon Alola PC.lnk"; '
+          'if (Test-Path $l) { (New-Object -ComObject WScript.Shell).CreateShortcut($l).TargetPath }')
+    psexe = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    try:
+        r = subprocess.run([psexe if os.path.exists(psexe) else 'powershell', '-NoProfile', '-NonInteractive', '-Command', ps],
+                           capture_output=True, text=True, timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        alvo = r.stdout.strip()
+        return os.path.dirname(alvo) if alvo else None
+    except Exception:
+        return None
+
+
+def achar_instalacao(com_atalho=True):
+    """the install this installer updates, without asking: the folder it was installed to last time, the desktop
+    shortcut's folder, the default folder"""
+    cands = []
+    try:
+        with open(os.path.join(APPDATA_JOGO, 'pasta_instalada.txt'), encoding='utf-8') as f:
+            cands.append(f.readline().strip())
+    except OSError:
+        pass
+    cands.append(os.path.join(os.path.expanduser('~'), 'Pokemon Alola PC'))
+    for c in cands:
+        if instalacao_em(c):
+            return c
+    if com_atalho:
+        c = _atalho_alvo()
+        if c and instalacao_em(c):
+            return c
+    return None
+
+
+def _nativo_desatualizado(dest, info):
+    """this game's DLL is missing / broken, or was built by another translator (montado_<jogo>.txt). No mark = an
+    install older than 0.6, built by the translator that is still current (GERADOR_VERSAO 1)"""
+    dll = os.path.join(dest, info['dll'])
+    try:
+        with open(dll, 'rb') as f:
+            if f.read(2) != b'MZ' or os.path.getsize(dll) < (1 << 20):
+                return True
+    except OSError:
+        return True
+    if os.environ.get('INSTALADOR_FORCAR_NATIVO'):   # (test aid)
+        return True
+    try:
+        with open(_marca(dest, info), encoding='utf-8') as f:
+            return f.read().strip() != _assinatura(info)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def atualizar(dest, log, progresso):
+    """the install in dest goes to this package's version: saves backed up, program swapped, and each game's native
+    code built again (from its own .cxi, no ROM) only when the translator changed or it is missing"""
+    t0 = time.time()
+    inst = instalacao_em(dest)
+    if not inst:
+        raise Erro(T('Não achei uma instalação do Alola PC nesta pasta.', 'No Alola PC install was found in this folder.'))
+    v_pac = versao_exe(os.path.join(prog_dir(), EXE))
+    log(T(f'Instalação encontrada: versão {versao_txt(inst["versao"])}, com ', f'Install found: version {versao_txt(inst["versao"])}, with ') +
+        ', '.join(j['nome'] for j in inst['jogos']) + '.')
+    _limpa_sobras(dest)
+    _confere_livre(dest)
+    refazer = [j for j in inst['jogos'] if _nativo_desatualizado(dest, j)]
+    copiar_programa(dest, log, progresso, 0.0, 0.25 if refazer else 0.9)
+    for n, info in enumerate(refazer):
+        livre = shutil.disk_usage(dest).free / 2**30
+        if livre < 2:
+            raise Erro(T(f'Espaço livre insuficiente para recompilar: {livre:.1f} GB (precisa de 2 GB).',
+                         f'Not enough free space to rebuild: {livre:.1f} GB (needs 2 GB).'))
+        log(T(f'Recompilando o código nativo do {info["nome"]} (a partir do jogo instalado)...',
+              f'Rebuilding the native code of {info["nome"]} (from the installed game)...'))
+        a = 0.25 + 0.7 * n / len(refazer)
+        b = 0.25 + 0.7 * (n + 1) / len(refazer)
+        # (the old mark stays until the new DLL is in: a rebuild cut short leaves the old pair, still marked as old,
+        # so the next update builds it again - a missing mark would mean "current")
+        dll_nova = _gerar_nativo(os.path.join(dest, 'jogo', info['cxi']), info, dest, progresso, a, b - 0.01)
+        ver_cancelado()
+        _publicar(((dll_nova, os.path.join(dest, info['dll'])),))
+        with open(_marca(dest, info), 'w', encoding='utf-8') as f:
+            f.write(_assinatura(info) + '\n')
+        log(T(f'{info["nome"]}: código nativo novo.', f'{info["nome"]}: new native code.'))
+    for info in inst['jogos']:   # installs older than 0.6: the mark of what built them
+        if not os.path.exists(_marca(dest, info)):
+            with open(_marca(dest, info), 'w', encoding='utf-8') as f:
+                f.write(_assinatura(info) + '\n')
+    _depois_de_instalar(dest, log)
+    with open(os.path.join(dest, 'instalacao.txt'), 'a', encoding='utf-8') as f:
+        f.write(f'Updated to {versao_txt(v_pac)} on {time.strftime("%d/%m/%Y %H:%M")} (from {versao_txt(inst["versao"])})\n')
+    progresso(1.0, T('Pronto!', 'Done!'))
+    log(T(f'Atualização concluída em {(time.time() - t0) / 60:.1f} min. Os saves continuam.',
+          f'Update finished in {(time.time() - t0) / 60:.1f} min. Your saves stay.'))
 
 
 def atalho_area_de_trabalho(dest, log):
@@ -386,11 +854,17 @@ def limpar(dest):
                 os.remove(p)
             except OSError:
                 pass
+    # (v0.6) new program files staged but never swapped (no swap mark: nothing of the folder's program was touched)
+    if not os.path.exists(os.path.join(dest, MARCA)):
+        shutil.rmtree(os.path.join(dest, NOVA), ignore_errors=True)
 
 
-def instalar_seguro(rom, dest, log, progresso, so_jogo=False):
-    """instalar() with messages a person understands (no traceback) and the leftovers cleaned on failure"""
+def instalar_seguro(rom, dest, log, progresso, so_jogo=False, funcao=None):
+    """instalar() (or funcao(dest, log, progresso), v0.6: atualizar) with messages a person understands (no traceback)
+    and the leftovers cleaned on failure"""
     try:
+        if funcao:
+            return funcao(dest, log, progresso)
         return instalar(rom, dest, log, progresso, so_jogo)
     except Erro:
         limpar(dest)
@@ -416,7 +890,7 @@ def janela():
 
     root = tk.Tk()
     root.title(T('Instalador — Pokémon Alola PC (teste)', 'Installer — Pokémon Alola PC (test)'))
-    root.geometry('640x520')
+    root.geometry('640x580')
     root.configure(bg='#1b1530')
     try:
         root.iconbitmap(os.path.join(RAIZ, 'porte_recomp', 'PokemonUM.ico'))
@@ -432,13 +906,17 @@ def janela():
 
     q = queue.Queue()
     rom_v = tk.StringVar()
-    dest_v = tk.StringVar(value=os.path.join(os.path.expanduser('~'), 'Pokemon Alola PC') if CONGELADO
-                          else os.path.join(RAIZ, 'instalado'))
+    padrao = os.path.join(os.path.expanduser('~'), 'Pokemon Alola PC') if CONGELADO else os.path.join(RAIZ, 'instalado')
+    # (10/12, v0.6) an install that is already on this PC comes chosen (then the button updates it, no ROM needed)
+    achada = achar_instalacao(com_atalho=False) if CONGELADO else None
+    dest_v = tk.StringVar(value=achada or padrao)
     # (04/12, Astra 6ª #32) opened by the launcher's "Install game...": its folder comes already chosen
     if '--pasta' in sys.argv[1:-1]:
         dest_v.set(sys.argv[sys.argv.index('--pasta') + 1])
     destino_trabalho = [None]   # (Astra 6ª #29) the folder of the run in progress, not what the field says now
     etapa_v = tk.StringVar(value='')
+    estado_v = tk.StringVar(value='')
+    auto = bool(os.environ.get('INSTALADOR_AUTO'))   # (test aid: starts by itself, answers Yes, writes the result)
 
     ttk.Label(root, text='Pokémon Sun · Moon · Ultra Sun · Ultra Moon PC', style='T.TLabel').pack(anchor='w', padx=20, pady=(18, 0))
     ttk.Label(root, text=T('Instala o jogo a partir da sua ROM (uma vez só) e compila o código nativo neste PC.\n'
@@ -466,10 +944,15 @@ def janela():
         p = filedialog.askdirectory(title=T('Onde instalar', 'Where to install'))
         if p:
             p = os.path.normpath(p)
-            dest_v.set(p if os.path.basename(p).lower() == 'pokemon alola pc' else os.path.join(p, 'Pokemon Alola PC'))
+            # (v0.6) a folder that is an install keeps its name (it may be called anything)
+            dest_v.set(p if os.path.basename(p).lower() == 'pokemon alola pc' or instalacao_em(p)
+                       else os.path.join(p, 'Pokemon Alola PC'))
 
     linha(T('ROM do jogo', 'Game ROM'), rom_v, escolher_rom)
     linha(T('Instalar em', 'Install to'), dest_v, escolher_dest)
+    estado = tk.Label(root, textvariable=estado_v, bg='#1b1530', fg='#f5b13d', font=('Segoe UI Semibold', 10),
+                      justify='left', anchor='w', wraplength=600)
+    estado.pack(fill='x', padx=20, pady=(6, 0))
     info = ttk.Label(root, text=T(f'Precisa de cerca de {PRECISA_GB:.0f} GB livres durante a instalação (3,6 GB depois).',
                             f'Needs about {PRECISA_GB:.0f} GB free during the installation (3.6 GB afterwards).'),
                      style='D.TLabel')
@@ -486,6 +969,52 @@ def janela():
     b_inst.pack(side='right')
     b_jogar = ttk.Button(botoes, text=T('Abrir o jogo', 'Open the game'), state='disabled')
     b_jogar.pack(side='right', padx=8)
+    rodando = [False]
+    trabalhador = [None]
+    v_pac = versao_exe(os.path.join(prog_dir(), EXE))
+
+    def modo():
+        """(v0.6) 'atualizar' when the folder is an install and no ROM was chosen (a ROM adds that game)"""
+        return 'atualizar' if not rom_v.get().strip() and instalacao_em(dest_v.get().strip()) else 'instalar'
+
+    def refaz_estado(*_):
+        if rodando[0]:
+            return
+        d = dest_v.get().strip()
+        inst = instalacao_em(d)
+        if not inst:
+            estado_v.set('')
+            b_inst.configure(text=T('Instalar', 'Install'))
+            return
+        nomes = ', '.join(j['nome'].replace('Pokémon ', '') for j in inst['jogos'])
+        vi = inst['versao']
+        if vi and v_pac and vi > v_pac:
+            txt = T(f'Esta pasta já tem uma versão mais nova ({versao_txt(vi)}, com {nomes}) que este pacote ({versao_txt(v_pac)}).',
+                    f'This folder already has a newer version ({versao_txt(vi)}, with {nomes}) than this package ({versao_txt(v_pac)}).')
+        elif vi and v_pac and vi == v_pac:
+            txt = T(f'Esta pasta já está na versão {versao_txt(vi)} ({nomes}). "Atualizar" confere e repara a instalação.',
+                    f'This folder is already on version {versao_txt(vi)} ({nomes}). "Update" checks and repairs the install.')
+        else:
+            txt = T(f'Encontrei o Alola PC {versao_txt(vi)} nesta pasta ({nomes}). Clique em Atualizar para ir para a '
+                    f'{versao_txt(v_pac)}: a ROM não é necessária e os saves continuam.',
+                    f'Found Alola PC {versao_txt(vi)} in this folder ({nomes}). Click Update to go to {versao_txt(v_pac)}: '
+                    'the ROM is not needed and your saves stay.')
+        if rom_v.get().strip():
+            txt += T(' Com a ROM escolhida, o jogo dela é adicionado (e o programa atualizado).',
+                     " With the ROM chosen, its game is added (and the program updated).")
+        estado_v.set(txt)
+        b_inst.configure(text=T('Atualizar', 'Update') if modo() == 'atualizar' else T('Instalar', 'Install'))
+
+    dest_v.trace_add('write', refaz_estado)
+    rom_v.trace_add('write', refaz_estado)
+    refaz_estado()
+
+    if CONGELADO and not achada and '--pasta' not in sys.argv:   # older installs: only the desktop shortcut knows where
+        def pelo_atalho():
+            c = _atalho_alvo()
+            if c and instalacao_em(c):
+                q.put(('achada', c))
+        threading.Thread(target=pelo_atalho, daemon=True).start()
 
     def escrever(t):
         caixa.configure(state='normal')
@@ -493,48 +1022,63 @@ def janela():
         caixa.see('end')
         caixa.configure(state='disabled')
 
-    def trabalho(rom, dest):
+    def trabalho(rom, dest, funcao):
         try:
-            instalar_seguro(rom, dest, lambda t: q.put(('log', t)), lambda p, t: q.put(('prog', p, t)))
+            instalar_seguro(rom, dest, lambda t: q.put(('log', t)), lambda p, t: q.put(('prog', p, t)), funcao=funcao)
             q.put(('fim', dest))
+        except Cancelado as e:
+            q.put(('cancelado', str(e)))
         except Erro as e:
             q.put(('erro', str(e)))
         except Exception:
             q.put(('erro', T('Erro inesperado:\n', 'Unexpected error:\n') + traceback.format_exc()[-1500:]))
 
     def iniciar():
-        if not rom_v.get():
-            messagebox.showwarning(T('Instalador', 'Installer'), T('Escolha a ROM primeiro.', 'Choose the ROM first.'))
-            return
-        try:
-            conferir_rom(rom_v.get())
-        except (Erro, OSError) as e:
-            messagebox.showerror(T('Instalador', 'Installer'), str(e))
-            return
+        funcao = atualizar if modo() == 'atualizar' else None
+        if not funcao:
+            if not rom_v.get():
+                messagebox.showwarning(T('Instalador', 'Installer'), T('Escolha a ROM primeiro.', 'Choose the ROM first.'))
+                return
+            try:
+                conferir_rom(rom_v.get())
+            except (Erro, OSError) as e:
+                messagebox.showerror(T('Instalador', 'Installer'), str(e))
+                return
         b_inst.configure(state='disabled')
         rodando[0] = True
-        destino_trabalho[0] = dest_v.get()
-        threading.Thread(target=trabalho, args=(rom_v.get(), destino_trabalho[0]), daemon=True).start()
+        destino_trabalho[0] = dest_v.get().strip()
+        trabalhador[0] = threading.Thread(target=trabalho, args=(rom_v.get(), destino_trabalho[0], funcao), daemon=True)
+        trabalhador[0].start()
 
     def abrir():   # the launcher (the four games); the port's exe if it is missing
         d = destino_trabalho[0] or dest_v.get()   # (Astra 6ª #29) where it was installed
-        l = os.path.join(d, 'Pokemon Alola PC.exe')
+        l = os.path.join(d, LAUNCHER)
         subprocess.Popen([l if os.path.exists(l) else os.path.join(d, EXE)], cwd=d)
 
-    rodando = [False]
-
     def fechar():
-        if rodando[0] and not messagebox.askyesno(T('Instalador', 'Installer'), T('A instalação ainda não terminou. Fechar mesmo assim?\n'
-                                                  '(o que já foi copiado é apagado; dá para instalar de novo depois)',
-                                                  'The installation has not finished yet. Close anyway?\n'
-                                                  '(what was copied so far is deleted; you can install again later)')):
+        if rodando[0]:
+            if not (auto or messagebox.askyesno(T('Instalador', 'Installer'), T(
+                    'A instalação ainda não terminou. Cancelar e fechar?\n'
+                    '(o que esta instalação já copiou é apagado; o que já estava na pasta fica como estava)',
+                    'The installation has not finished yet. Cancel and close?\n'
+                    '(what this installation copied so far is deleted; what was already in the folder stays as it was)'))):
+                return
+            # (v0.6, Astra I1) the work stops and cleans up by itself; the window closes when it has
+            parar_tudo()
+            b_inst.configure(state='disabled')
+            etapa_v.set(T('Cancelando…', 'Cancelling…'))
+            fechar_pedido[0] = True
             return
-        if rodando[0] and destino_trabalho[0]:
-            limpar(destino_trabalho[0])
         root.destroy()
+    fechar_pedido = [False]
     root.protocol('WM_DELETE_WINDOW', fechar)
     b_inst.configure(command=iniciar)
     b_jogar.configure(command=abrir)
+
+    def resultado(t):
+        if os.environ.get('INSTALADOR_SAIDA'):
+            with open(os.environ['INSTALADOR_SAIDA'], 'a', encoding='utf-8') as f:
+                f.write(t + '\n')
 
     def bomba():
         try:
@@ -542,15 +1086,25 @@ def janela():
                 m = q.get_nowait()
                 if m[0] == 'log':
                     escrever(m[1])
+                    resultado('log ' + m[1])
                 elif m[0] == 'prog':
                     barra['value'] = int(m[1] * 1000)
                     etapa_v.set(m[2])
-                elif m[0] in ('fim', 'erro'):
+                elif m[0] == 'achada':
+                    if not rodando[0] and dest_v.get() == padrao:
+                        dest_v.set(m[1])
+                elif m[0] in ('fim', 'erro', 'cancelado'):
                     rodando[0] = False
+                    resultado(m[0] + (' ' + m[1] if len(m) > 1 else ''))
+                    if fechar_pedido[0] or auto:
+                        root.destroy()
+                        return
                 if m[0] == 'fim':
                     escrever(T('Pronto! A ROM original já pode ser guardada ou apagada.', 'Done! The original ROM can now be stored away or deleted.'))
                     b_jogar.configure(state='normal')
-                elif m[0] == 'erro':
+                    b_inst.configure(state='normal')
+                    refaz_estado()
+                elif m[0] in ('erro', 'cancelado'):
                     escrever(T('ERRO: ', 'ERROR: ') + m[1])
                     etapa_v.set(T('A instalação não terminou.', 'The installation did not finish.'))
                     b_inst.configure(state='normal')
@@ -563,6 +1117,15 @@ def janela():
     if os.environ.get('INSTALADOR_TESTE'):   # test aid: build the window hidden, then close (nothing shown)
         root.withdraw()
         root.after(500, root.destroy)
+    if auto:
+        if os.environ.get('INSTALADOR_OCULTO'):
+            root.withdraw()
+        if os.environ.get('INSTALADOR_ROM'):
+            rom_v.set(os.environ['INSTALADOR_ROM'])
+        resultado('modo ' + modo() + ' | ' + estado_v.get())
+        root.after(300, iniciar)
+        if os.environ.get('INSTALADOR_FECHAR_MS'):   # (test aid: the close button in the middle of the work)
+            root.after(300 + int(os.environ['INSTALADOR_FECHAR_MS']), fechar)
     root.mainloop()
 
 
@@ -694,7 +1257,7 @@ if __name__ == '__main__':
             print(traceback.format_exc()[-1500:], flush=True)
             print(T('Erro inesperado na preparação.', 'Unexpected error during the setup.'), flush=True)
             sys.exit(1)
-    if len(sys.argv) >= 4 and sys.argv[1] == '--auto':
+    if (len(sys.argv) >= 4 and sys.argv[1] == '--auto') or (len(sys.argv) >= 3 and sys.argv[1] == '--atualizar'):
         ult = [0.0]
 
         def prog(p, t):
@@ -702,7 +1265,10 @@ if __name__ == '__main__':
                 ult[0] = p
                 print(f'[{p * 100:5.1f}%] {t}', flush=True)
         try:
-            instalar_seguro(sys.argv[2], sys.argv[3], lambda t: print(t, flush=True), prog)
+            if sys.argv[1] == '--atualizar':   # (v0.6) the install in that folder to this package's version
+                instalar_seguro(None, sys.argv[2], lambda t: print(t, flush=True), prog, funcao=atualizar)
+            else:
+                instalar_seguro(sys.argv[2], sys.argv[3], lambda t: print(t, flush=True), prog)
         except Erro as e:
             print('ERRO:', e)
             sys.exit(1)
