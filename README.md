@@ -5,6 +5,9 @@
 A static recompilation toolkit and PC frontend for a family of Nintendo 3DS titles released in 2016–2017
 (the "Alola" generation: Sun, Moon, Ultra Sun and Ultra Moon, USA versions).
 
+Join our discord server!:
+https://discord.gg/58unMKnkRq
+
 The game's ARM code is translated to C **on your own PC, from your own game dump**, compiled into a native
 library, and run inside a modified [Azahar](https://github.com/azahar-emu/azahar) core with a custom frontend.
 
