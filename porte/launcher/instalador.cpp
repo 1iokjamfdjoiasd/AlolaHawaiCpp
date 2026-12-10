@@ -20,6 +20,8 @@
 #include <vector>
 #include <cstdio>
 #include "fluent.h"
+#include <winhttp.h>
+#include "../atualiza.h"   // (v0.6) LinkNosso: only this project's release links
 
 namespace {
 
@@ -183,7 +185,13 @@ float gProg = 0;
 bool gDetalhes = false, gAtualizando = false, gCancelando = false, gFecharDepois = false, gAuto = false;
 std::vector<std::wstring> gLog;
 HANDLE gProc = nullptr, gEntrada = nullptr;   // the engine and its stdin (write end)
-enum { WM_LINHA = WM_APP + 1, WM_FIM };
+enum { WM_LINHA = WM_APP + 1, WM_FIM, WM_PACOTE_PROG, WM_PACOTE_FIM };
+// (10/12, v0.6) --atualizar-online (opened by the launcher's "Download and install"): this window downloads the new
+// version's zip, opens it in a folder of its own and hands over to THAT version's installer (--auto-atualizar), which
+// updates the install folder. So nothing replaces itself while it runs, and the launcher downloads nothing.
+bool gBaixandoPacote = false, gIniciarSozinho = false;
+volatile bool gParaDown = false;
+std::wstring gUrlNova, gVersaoNova, gPacoteNovo;
 
 bool ModoAtualizar() { return gRom.empty() && gInst.existe; }
 void RefazEstado() { gInst = InstalacaoEm(gDest); }
@@ -256,6 +264,115 @@ bool IniciaMotor()
     if (HANDLE t = CreateThread(nullptr, 0, Leitor, outR, 0, nullptr)) CloseHandle(t);
     return true;
 }
+struct Baixa { std::wstring url; };
+DWORD WINAPI BaixaPacote(void* arg)
+{
+    const std::wstring url = ((Baixa*)arg)->url;
+    delete (Baixa*)arg;
+    wchar_t tmp[MAX_PATH] = L"";
+    GetTempPathW(MAX_PATH, tmp);
+    const std::wstring nome = std::wstring(tmp) + L"AlolaPC_pacote_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64());
+    const std::wstring zip = nome + L".zip", pasta = nome + L"\\";
+    std::wstring erro;
+    // 1. the download (WinHTTP follows GitHub's redirects), with progress
+    bool ok = false;
+    URL_COMPONENTS u { sizeof(u) };
+    wchar_t host[256] = L"", path[4096] = L"";
+    u.lpszHostName = host; u.dwHostNameLength = 256;
+    u.lpszUrlPath = path; u.dwUrlPathLength = 4096;
+    if (WinHttpCrackUrl(url.c_str(), 0, 0, &u))
+        if (HINTERNET ss = WinHttpOpen(L"AlolaHawaiCpp-instalador", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0))
+        {
+            WinHttpSetTimeouts(ss, 10000, 10000, 20000, 30000);
+            if (HINTERNET c = WinHttpConnect(ss, host, u.nPort, 0))
+            {
+                if (HINTERNET r = WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                     u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0))
+                {
+                    if (WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr))
+                    {
+                        DWORD st = 0, n = sizeof(st);
+                        WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &st, &n, WINHTTP_NO_HEADER_INDEX);
+                        wchar_t lb[32] = L"";
+                        DWORD ln = sizeof(lb);
+                        unsigned long long total = 0, got = 0;
+                        if (WinHttpQueryHeaders(r, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, lb, &ln, WINHTTP_NO_HEADER_INDEX)) total = _wcstoui64(lb, nullptr, 10);
+                        FILE* f = st == 200 ? _wfopen(zip.c_str(), L"wb") : nullptr;
+                        if (f)
+                        {
+                            ok = true;
+                            std::vector<char> buf(65536);
+                            int last = -1;
+                            for (;;)
+                            {
+                                if (gParaDown) { ok = false; erro = T(L"Atualização cancelada.", L"Update cancelled."); break; }
+                                DWORD rd = 0;
+                                if (!WinHttpReadData(r, buf.data(), (DWORD)buf.size(), &rd)) { ok = false; break; }
+                                if (rd == 0) break;
+                                if (fwrite(buf.data(), 1, rd, f) != rd) { ok = false; break; }
+                                got += rd;
+                                if (total) { const int pc = (int)(got * 1000 / total); if (pc != last) { last = pc; PostMessageW(gJan, WM_PACOTE_PROG, pc, 0); } }
+                            }
+                            if (total && got != total) ok = false;
+                            fclose(f);
+                        }
+                        else if (st != 200) erro = std::wstring(T(L"O GitHub respondeu ", L"GitHub answered ")) + std::to_wstring(st) + L".";
+                    }
+                    WinHttpCloseHandle(r);
+                }
+                WinHttpCloseHandle(c);
+            }
+            WinHttpCloseHandle(ss);
+        }
+    if (ok && !gParaDown)
+    {
+        // 2. opened with Windows' own tar, in a folder of its own; it must be a whole package of this project
+        CreateDirectoryW(pasta.c_str(), nullptr);
+        wchar_t sys[MAX_PATH] = L"";
+        GetSystemDirectoryW(sys, MAX_PATH);
+        std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -xf \"" + zip + L"\" -C \"" + SemBarra(pasta) + L"\"";
+        STARTUPINFOW si { sizeof(si) };
+        PROCESS_INFORMATION pi {};
+        DWORD code = 1;
+        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+        {
+            if (WaitForSingleObject(pi.hProcess, 180000) == WAIT_TIMEOUT) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, INFINITE); }
+            GetExitCodeProcess(pi.hProcess, &code);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+        ok = code == 0 && Existe(pasta + L"Instalador.exe") && Existe(pasta + kMotor) && Existe(pasta + kExe) && Existe(pasta + kLauncher);
+        if (!ok) erro = T(L"O pacote baixado veio incompleto. Tente de novo.", L"The downloaded package is incomplete. Try again.");
+    }
+    else if (erro.empty()) erro = T(L"O download falhou. Confira a internet e tente de novo.", L"The download failed. Check your connection and try again.");
+    DeleteFileW(zip.c_str());
+    if (!ok)
+    {
+        SHFILEOPSTRUCTW op {};   // (a half-opened folder goes away)
+        std::wstring dup = SemBarra(pasta) + L'\0';
+        op.wFunc = FO_DELETE;
+        op.pFrom = dup.c_str();
+        op.fFlags = FOF_NO_UI;
+        SHFileOperationW(&op);
+    }
+    PostMessageW(gJan, WM_PACOTE_FIM, ok, (LPARAM)new std::wstring(ok ? pasta : erro));
+    return 0;
+}
+void ComecaPacote()
+{
+    if (!Atualiza::LinkNosso(Utf8(gUrlNova)) && !getenv("INSTALADOR_TESTE_URL"))   // (only this project's releases)
+    {
+        gErro = T(L"Link de atualização desconhecido: nada foi baixado.", L"Unknown update link: nothing was downloaded.");
+        return;
+    }
+    gEstado = TRABALHO;
+    gAtualizando = true;
+    gBaixandoPacote = true;
+    gProg = 0;
+    gEtapa = std::wstring(T(L"Baixando a versão ", L"Downloading version ")) + gVersaoNova + L"…";
+    if (HANDLE t = CreateThread(nullptr, 0, BaixaPacote, new Baixa { gUrlNova }, 0, nullptr)) CloseHandle(t);
+    else { gEstado = FORM; gBaixandoPacote = false; gErro = T(L"Não consegui começar o download.", L"Could not start the download."); }
+}
 void Comecar()
 {
     gErro.clear();
@@ -277,6 +394,7 @@ void Comecar()
 }
 void Cancelar()
 {
+    if (gBaixandoPacote) { gParaDown = true; gCancelando = true; gEtapa = T(L"Cancelando…", L"Cancelling…"); return; }
     if (gEstado != TRABALHO || gCancelando) return;
     gCancelando = true;
     gEtapa = T(L"Cancelando… (o que esta instalação copiou é apagado)", L"Cancelling… (what this installation copied is deleted)");
@@ -659,12 +777,41 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (gEstado == FORM && !gErro.empty()) MessageBoxW(w, gErro.c_str(), T(L"Instalador", L"Installer"), MB_ICONERROR);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
+    case WM_PACOTE_PROG:
+        gProg = wp / 1000.f;
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_PACOTE_FIM:
+    {
+        std::wstring* r = (std::wstring*)lp;
+        const std::wstring v = *r;
+        delete r;
+        gBaixandoPacote = false;
+        gCancelando = false;
+        Saida(wp ? L"pacote " + v : L"erro " + v);
+        if (wp)   // the new version's installer updates the folder (this one may be in it, and must not be running)
+        {
+            const std::wstring args = L"--pasta \"" + SemBarra(gDest) + L"\" --auto-atualizar";
+            if ((INT_PTR)ShellExecuteW(w, L"open", (v + L"Instalador.exe").c_str(), args.c_str(), v.c_str(), SW_SHOWNORMAL) > 32)
+            {
+                DestroyWindow(w);
+                return 0;
+            }
+            gErro = T(L"Não consegui abrir o instalador da versão nova.", L"Could not open the new version's installer.");
+        }
+        else gErro = v;
+        gEstado = FORM;
+        if (gFecharDepois || gAuto) { DestroyWindow(w); return 0; }
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
     case WM_CLOSE:
         Fechar(w);
         return 0;
     case WM_TIMER:
         KillTimer(w, wp);
         if (wp == 1) { Comecar(); if (gEstado == FORM) { Saida(L"erro " + gErro); DestroyWindow(w); } }
+        else if (wp == 3) { if (gUrlNova.empty()) Comecar(); else ComecaPacote(); if (gEstado == FORM && gAuto) { Saida(L"erro " + gErro); DestroyWindow(w); } }
         else if (wp == 2) Fechar(w);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -746,6 +893,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     RefazEstado();
     if (const char* r = getenv("INSTALADOR_ROM")) { gRom = Wide(r); ConfereRom(gRom, &gRomNome); }
     gAuto = getenv("INSTALADOR_AUTO") != nullptr;
+    // (v0.6) --atualizar-online --url <zip> --versao <tag> (from the launcher) / --auto-atualizar (the new version's
+    // installer, handed over to): the work starts by itself
+    for (int i = 1; i < argc; i++)
+    {
+        if (wcscmp(argv[i], L"--auto-atualizar") == 0) gIniciarSozinho = true;
+        if (i + 1 < argc && wcscmp(argv[i], L"--url") == 0) gUrlNova = argv[i + 1];
+        if (i + 1 < argc && wcscmp(argv[i], L"--versao") == 0) gVersaoNova = argv[i + 1];
+    }
+    if (!gUrlNova.empty()) gIniciarSozinho = true;
 
     WNDCLASSEXW wc { sizeof(wc) };
     wc.lpfnWndProc = Proc;
@@ -776,10 +932,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         return 0;
     }
     if (!getenv("INSTALADOR_OCULTO")) { ShowWindow(gJan, show); UpdateWindow(gJan); }
+    if (gIniciarSozinho && !gAuto) SetTimer(gJan, 3, 300, nullptr);
     if (gAuto)
     {
         Saida(std::wstring(L"pasta ") + gDest + (gInst.existe ? L" | instalacao " + VersaoTxt(gInst.versao) + L" " + gInst.jogos : L" | nova"));
-        SetTimer(gJan, 1, 200, nullptr);
+        SetTimer(gJan, gIniciarSozinho ? 3 : 1, 200, nullptr);
         if (const char* ms = getenv("INSTALADOR_FECHAR_MS")) SetTimer(gJan, 2, 200 + atoi(ms), nullptr);
     }
     MSG msg;

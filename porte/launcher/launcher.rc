@@ -2,6 +2,7 @@
 // in some antivirus heuristics
 #include <winver.h>
 1 ICON "../PokemonUM.ico"
+1 24 "app.manifest"   // (v0.6) RT_MANIFEST: an ordinary Windows program (asInvoker, Windows 10/11, DPI)
 1 VERSIONINFO
 FILEVERSION 0,6,0,0
 PRODUCTVERSION 0,6,0,0

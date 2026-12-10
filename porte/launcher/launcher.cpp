@@ -77,14 +77,11 @@ const wchar_t* kBtEn[BT_N] = { L"Play", L"Open ROM…", L"Install game…", L"Ga
 // background, the project's Google Form with two answers - the version and which game. Nothing else: no ID, no name,
 // no hardware, nothing from the ROM or the saves. Asked once in the launcher; changed any time (top right).
 const wchar_t* kVersao = L"" PORTE_VERSAO;   // (03/12) versao.h: one number for the launcher and the game
-const wchar_t* kFormUrl = L"https://docs.google.com/forms/d/e/1FAIpQLScbcFpuaVoFVPO8xEZPCNEhJaxjqgdH2bAhaduGyH1B4rqAjQ/formResponse";
-const char* kCampoVersao = "entry.1530753237";
-const char* kCampoJogo = "entry.1605608381";
+// (v0.6) the count itself is sent by the game now (main.cpp ContagemAnonima); the launcher only asks and keeps the answer
 int gTele = -1;                  // -1 not asked yet, 0 no, 1 yes
 std::string gTeleDia;            // the day of the last count
 bool gPergunta = false;          // the question is on the screen
 RECT gTeleSim {}, gTeleNao {}, gTeleLink {};
-HANDLE gTeleThread = nullptr;
 
 const COLORREF kFundo = RGB(20, 15, 38), kCartao = RGB(34, 27, 60), kCartaoSel = RGB(46, 37, 82),
                kTexto = RGB(242, 238, 252), kFraco = RGB(170, 160, 205), kBotao = RGB(52, 43, 90);
@@ -175,83 +172,6 @@ void TeleSalvar()
     f << "# dados anonimos do launcher: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n";
     f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
     if (!gTeleDia.empty()) f << "dia=" << gTeleDia << "\n";
-}
-
-std::string TeleHoje()
-{
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    char b[16];
-    snprintf(b, sizeof(b), "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
-    return b;
-}
-
-std::string UrlEnc(const std::string& s)
-{
-    std::string o;
-    for (unsigned char c : s)
-    {
-        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c;
-        else { char b[4]; snprintf(b, sizeof(b), "%%%02X", c); o += b; }
-    }
-    return o;
-}
-
-struct TeleEnvio { std::wstring url; std::string corpo; };
-
-// one POST of the two answers, short timeouts; it runs after the game was started (the launcher waits at most 5 s for
-// it on closing)
-DWORD WINAPI TeleThread(void* arg)
-{
-    TeleEnvio* e = (TeleEnvio*)arg;
-    DWORD status = 0;
-    URL_COMPONENTS u { sizeof(u) };
-    wchar_t host[256] = L"", path[2048] = L"";
-    u.lpszHostName = host; u.dwHostNameLength = 256;
-    u.lpszUrlPath = path; u.dwUrlPathLength = 2048;
-    if (WinHttpCrackUrl(e->url.c_str(), 0, 0, &u))
-        if (HINTERNET s = WinHttpOpen(L"AlolaHawaiCpp-launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0))
-        {
-            WinHttpSetTimeouts(s, 3000, 3000, 3000, 3000);
-            if (HINTERNET c = WinHttpConnect(s, host, u.nPort, 0))
-            {
-                if (HINTERNET r = WinHttpOpenRequest(c, L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                                     u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0))
-                {
-                    const wchar_t* h = L"Content-Type: application/x-www-form-urlencoded\r\n";
-                    if (WinHttpSendRequest(r, h, (DWORD)-1, (void*)e->corpo.data(), (DWORD)e->corpo.size(), (DWORD)e->corpo.size(), 0) &&
-                        WinHttpReceiveResponse(r, nullptr))
-                    {
-                        DWORD n = sizeof(status);
-                        WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &n, WINHTTP_NO_HEADER_INDEX);
-                    }
-                    WinHttpCloseHandle(r);
-                }
-                WinHttpCloseHandle(c);
-            }
-            WinHttpCloseHandle(s);
-        }
-    if (const char* lg = getenv("LAUNCHER_TELE_LOG"))   // test aid: what happened
-        if (FILE* f = fopen(lg, "a")) { fprintf(f, "status %lu corpo %s\n", (unsigned long)status, e->corpo.c_str()); fclose(f); }
-    delete e;
-    return 0;
-}
-
-// a game is being started: with consent, at most once a day, the count of this version and game, in the background
-void TeleTalvez(const Card& c)
-{
-    std::wstring url = kFormUrl;
-    if (const char* t = getenv("LAUNCHER_TELE_URL")) url = Wide(t);   // test aid (another place to send to)
-    if (gTele != 1 || url.empty()) return;
-    const std::string hoje = TeleHoje();
-    if (gTeleDia == hoje && !getenv("LAUNCHER_TELE_URL")) return;
-    gTeleDia = hoje;
-    TeleSalvar();
-    std::wstring jogo = c.nome;   // "Ultra Moon"
-    if (jogo.rfind(L"Pokémon ", 0) == 0) jogo = jogo.substr(8);
-    TeleEnvio* e = new TeleEnvio { url, std::string(kCampoVersao) + "=" + UrlEnc(Utf8(kVersao)) + "&" + kCampoJogo + "=" + UrlEnc(Utf8(jogo)) };
-    gTeleThread = CreateThread(nullptr, 0, TeleThread, e, 0, nullptr);
-    if (!gTeleThread) delete e;
 }
 
 // (04/12, v0.3, Astra 6ª #40) the native code: a real Windows DLL (at least 1 MB, starting with "MZ"), not an empty file
@@ -358,7 +278,8 @@ bool HttpGet(const std::wstring& url, std::string* out, const std::wstring& file
         DWORD ln = sizeof(lb);
         unsigned long long total = 0;
         if (WinHttpQueryHeaders(r, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, lb, &ln, WINHTTP_NO_HEADER_INDEX)) total = _wcstoui64(lb, nullptr, 10);
-        FILE* f = (st == 200 && !out) ? _wfopen(file.c_str(), L"wb") : nullptr;
+        FILE* f = nullptr;   // (v0.6) never into a file: the launcher downloads nothing
+        (void)file;
         if (st == 200 && (out || f))
         {
             ok = true;
@@ -400,18 +321,6 @@ DWORD WINAPI ChecaAtualizacao(void* w)
     if (!Atualiza::AchaNova(js, atual, getenv("LAUNCHER_ATUALIZA_API") != nullptr, tag, url)) { PostMessageW((HWND)w, WM_SEMNOVA, 2, 0); return 0; }
     NovaVersao* n = new NovaVersao { Wide(tag), Wide(url) };
     if (!PostMessageW((HWND)w, WM_ATUALIZACAO, 0, (LPARAM)n)) delete n;
-    return 0;
-}
-
-DWORD WINAPI BaixaAtualizacao(void* w)
-{
-    wchar_t tmp[MAX_PATH] = L"";
-    GetTempPathW(MAX_PATH, tmp);
-    // (04/12, v0.3, Astra 6ª #25) a name of its own: two launchers (two installs) never share the download
-    gZipTemp = std::wstring(tmp) + L"AlolaPC_atualizacao_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64()) + L".zip";
-    const bool ok = HttpGet(gNovaUrl, nullptr, gZipTemp, (HWND)w);
-    if (!ok) DeleteFileW(gZipTemp.c_str());   // (10/12, v0.6, Astra L4) a cut download leaves no half zip in %TEMP%
-    PostMessageW((HWND)w, WM_BAIXOU, ok, 0);
     return 0;
 }
 
@@ -514,16 +423,6 @@ enum { APL_OK, APL_ZIP, APL_INCOMPLETO, APL_TROCA, APL_TEMPO, APL_OCUPADO, APL_T
 // off), the next start finishes the swap ("trocando": the new files are still in atualizacao_nova) or puts the old
 // files back ("voltando") BEFORE anything is cleaned. Before, the next start removed both folders = lost the files.
 const wchar_t* kMarcaTroca = L"atualizacao_em_andamento.txt";
-static bool GravaMarcaTroca(const char* fase)
-{
-    const std::wstring p = gDir + kMarcaTroca;
-    HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    DWORD n = 0;
-    const bool ok = WriteFile(h, fase, (DWORD)strlen(fase), &n, nullptr) && n == strlen(fase) && FlushFileBuffers(h);
-    CloseHandle(h);
-    return ok;
-}
 // puts a file in place; the running launcher cannot be replaced, but it can be renamed out of the way (it is removed
 // at the next start as "Pokemon Alola PC.old.exe")
 static bool PoeNoLugar(const std::filesystem::path& de, const std::filesystem::path& para)
@@ -575,149 +474,31 @@ static bool RecuperaTroca()
     if (ok) DeleteFileW(marca.c_str());
     return ok;
 }
-DWORD WINAPI AplicaThread(void* pw)
-{
-    namespace fs = std::filesystem;
-    const HWND w = (HWND)pw;
-    // (Astra 6ª #25) one update at a time in this install (a second launcher does not clean what this one uses)
-    HANDLE trava = CreateMutexW(nullptr, TRUE, NomeTrava().c_str());
-    const DWORD errTrava = GetLastError();
-    if (!trava)   // (v0.6, Astra L2) no lock is not "nobody else": nothing is touched
-    {
-        PostMessageW(w, WM_APLICOU, APL_TRAVA, 0);
-        return 0;
-    }
-    if (errTrava == ERROR_ALREADY_EXISTS)   // another launcher (or the installer) is updating this folder: this one stops
-    {
-        CloseHandle(trava);
-        PostMessageW(w, WM_APLICOU, APL_OCUPADO, 0);
-        return 0;
-    }
-    auto fim = [&](int r) { if (trava) { ReleaseMutex(trava); CloseHandle(trava); } PostMessageW(w, WM_APLICOU, r, 0); return (DWORD)0; };
-    std::error_code ec;
-    const fs::path dir(gDir), nova = dir / kPastaNova, ant = dir / kPastaAnterior;
-    fs::remove_all(nova, ec);
-    fs::remove_all(ant, ec);
-    fs::create_directories(nova, ec);
-    wchar_t sys[MAX_PATH] = L"";
-    GetSystemDirectoryW(sys, MAX_PATH);
-    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -xf \"" + gZipTemp + L"\" -C \"" + nova.wstring() + L"\"";
-    STARTUPINFOW si { sizeof(si) };
-    PROCESS_INFORMATION pi {};
-    DWORD code = 1;
-    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, gDir.c_str(), &si, &pi))
-    {
-        // (Astra 6ª #24) a timeout ends tar and WAITS for it to really end before anything is removed
-        const int limite = getenv("LAUNCHER_TESTE_TAR_MS") ? atoi(getenv("LAUNCHER_TESTE_TAR_MS")) : 180000;   // (test aid)
-        if (WaitForSingleObject(pi.hProcess, limite) == WAIT_TIMEOUT)
-        {
-            TerminateProcess(pi.hProcess, 1);
-            WaitForSingleObject(pi.hProcess, INFINITE);
-            code = 0x7FFFFFFF;
-        }
-        else GetExitCodeProcess(pi.hProcess, &code);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    }
-    if (code != 0) { fs::remove_all(nova, ec); return fim(code == 0x7FFFFFFF ? APL_TEMPO : APL_ZIP); }
-    // the files that every update zip has (else it is not a whole update: nothing is touched)
-    if (!fs::is_regular_file(nova / L"Pokemon Alola PC.exe", ec) || !fs::is_regular_file(nova / kExe, ec) ||
-        fs::file_size(nova / kExe, ec) < (1u << 20))
-    {
-        fs::remove_all(nova, ec);
-        return fim(APL_INCOMPLETO);
-    }
-    std::vector<fs::path> arqs;   // relative paths, files only
-    for (auto it = fs::recursive_directory_iterator(nova, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-        if (it->is_regular_file(ec)) arqs.push_back(fs::relative(it->path(), nova, ec));
-    // (07/12, revisão L1 + item 4 da 1ª revisão) a listing that failed in the middle is not a whole update; and the mark
-    // goes on disk before the first file moves
-    if (ec || arqs.empty() || !GravaMarcaTroca("trocando"))
-    {
-        fs::remove_all(nova, ec);
-        return fim(APL_INCOMPLETO);
-    }
-    // the swap: old file -> atualizacao_anterior\<path>, new file -> its place. A running exe (this launcher) cannot
-    // be overwritten, but it can be renamed (moved within the disk)
-    struct Feito { fs::path rel; bool tinhaVelho; };
-    std::vector<Feito> feitos;
-    bool ok = true;
-    const int falharEm = getenv("LAUNCHER_TESTE_FALHA_TROCA") ? atoi(getenv("LAUNCHER_TESTE_FALHA_TROCA")) : -1;   // (test aid)
-    for (size_t i = 0; i < arqs.size() && ok; i++)
-    {
-        const fs::path& rel = arqs[i];
-        const fs::path alvo = dir / rel;
-        bool velho = fs::exists(alvo, ec);
-        if (velho)
-        {
-            fs::create_directories((ant / rel).parent_path(), ec);
-            if (!MoveFileExW(alvo.c_str(), (ant / rel).c_str(), MOVEFILE_REPLACE_EXISTING)) { ok = false; break; }
-        }
-        fs::create_directories(alvo.parent_path(), ec);
-        if ((int)i == falharEm || !MoveFileExW((nova / rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING))
-        {
-            GravaMarcaTroca("voltando");
-            if (velho) MoveFileExW((ant / rel).c_str(), alvo.c_str(), MOVEFILE_REPLACE_EXISTING);
-            ok = false;
-            break;
-        }
-        feitos.push_back({ rel, velho });
-        if (getenv("LAUNCHER_TESTE_MORRE_TROCA") && (int)i == atoi(getenv("LAUNCHER_TESTE_MORRE_TROCA"))) ExitProcess(9);   // (test aid)
-    }
-    if (!ok)   // every file already swapped goes back
-    {
-        bool voltou = true;
-        for (auto f = feitos.rbegin(); f != feitos.rend(); ++f)
-        {
-            const fs::path alvo = dir / f->rel;
-            if (f->tinhaVelho) { if (!PoeNoLugar(ant / f->rel, alvo)) voltou = false; }
-            else DeleteFileW(alvo.c_str());
-        }
-        fs::remove_all(nova, ec);
-        if (voltou) DeleteFileW((gDir + kMarcaTroca).c_str());   // else: the next start tries again (mark "voltando")
-        return fim(APL_TROCA);
-    }
-    DeleteFileW((gDir + kMarcaTroca).c_str());   // whole: nothing to recover
-    fs::remove_all(nova, ec);
-    DeleteFileW(gZipTemp.c_str());
-    return fim(APL_OK);   // atualizacao_anterior (with the old launcher in use) goes at the next start
-}
-
-void AplicaAtualizacao(HWND w)
-{
-    if (JogoAberto()) { DeleteFileW(gZipTemp.c_str()); Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
-    // (04/12, v0.3, Astra 6ª #17) the saves are backed up first; a backup that fails stops the update
-    for (const auto& j : Jogos::kJogos)
-        if (CopiaSave(&j, L"antes_atualizar") == Copia::Falhou)
-        {
-            DeleteFileW(gZipTemp.c_str());   // (v0.6, Astra L4)
-            Status(w, std::wstring(T(L"Atualização cancelada: não consegui fazer o backup do save do ", L"Update cancelled: could not back up the save of ")) +
-                      Wide(j.nome) + T(L" (disco cheio ou pasta sem permissão?).", L" (disk full or folder without permission?)."));
-            return;
-        }
-    // (04/12, v0.3, Astra 6ª #23/#24) the zip is opened in a folder of its own, checked, and only then the files are
-    // swapped one by one, each old one kept aside; any failure puts every old file back (never a mix of two
-    // versions). All of it in a thread: the window keeps painting (and is disabled meanwhile)
-    gBaixando = true;
-    EnableWindow(w, FALSE);
-    if (HANDLE t = CreateThread(nullptr, 0, AplicaThread, w, 0, nullptr)) CloseHandle(t);
-    else { gBaixando = false; EnableWindow(w, TRUE); DeleteFileW(gZipTemp.c_str()); Status(w, T(L"Não consegui começar a atualização.", L"Could not start the update.")); }
-}
-
+// (10/12, v0.6) the launcher no longer downloads, unpacks or replaces anything (that is what made antivirus heuristics
+// take it for a "stealer"): the installer does the update - it downloads the new version, opens it and updates this
+// folder (the same work as an update by hand). The launcher only says there is one and opens the installer.
 void PedeAtualizacao(HWND w)
 {
-    if (gBaixando || gNovaUrl.empty()) return;
+    if (gNovaUrl.empty()) return;
     if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de atualizar.", L"Close the game before updating.")); return; }
+    const std::wstring inst = gDir + L"Instalador.exe";
+    if (!Existe(inst))   // (an install without its own installer: the release page)
+    {
+        ShellExecuteW(w, L"open", L"https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases/latest", nullptr, nullptr, SW_SHOWNORMAL);
+        Status(w, T(L"Baixe o zip da versão nova e abra o Instalador.exe dele: ele atualiza esta pasta.",
+                    L"Download the new version's zip and open its Instalador.exe: it updates this folder."));
+        return;
+    }
     const std::wstring q = std::wstring(T(L"Atualizar para a ", L"Update to ")) + gNovaVersao +
-        T(L"?\n\nO launcher vai baixar a atualização (uns 65 MB), fazer um backup dos seus saves, trocar os arquivos e abrir de novo. "
-          L"Os saves continuam.",
-          L"?\n\nThe launcher will download the update (about 65 MB), back up your saves, replace the files and open again. "
-          L"Your saves stay.");
+        T(L"?\n\nO instalador vai abrir, baixar a versão nova, fazer um backup dos seus saves e trocar os arquivos. Os saves continuam.",
+          L"?\n\nThe installer will open, download the new version, back up your saves and replace the files. Your saves stay.");
     if (Mensagem(w, q, T(L"Atualizar", L"Update"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
-    gBaixando = true;
-    Status(w, T(L"Baixando a atualização…", L"Downloading the update…"));
-    if (HANDLE t = CreateThread(nullptr, 0, BaixaAtualizacao, w, 0, nullptr)) CloseHandle(t);
-    else { gBaixando = false; Status(w, T(L"Não consegui começar o download.", L"Could not start the download.")); }
+    const std::wstring args = L"--atualizar-online --pasta \"" + SemBarra(gDir) + L"\" --url \"" + gNovaUrl + L"\" --versao \"" + gNovaVersao + L"\"";
+    TesteSaida(L"[instalador] " + args);
+    if (getenv("LAUNCHER_TESTE_SAIDA") && getenv("LAUNCHER_SIM")) { DestroyWindow(w); return; }   // (test aid: only what it would run)
+    HINSTANCE r = ShellExecuteW(w, L"open", inst.c_str(), args.c_str(), gDir.c_str(), SW_SHOWNORMAL);
+    if ((INT_PTR)r <= 32) { Status(w, T(L"Não consegui abrir o instalador.", L"Could not open the installer.")); return; }
+    DestroyWindow(w);   // (the installer replaces this launcher's files: it must be closed)
 }
 
 // ---- restore a save backup
@@ -988,7 +769,6 @@ bool Abrir(HWND w, const std::wstring& arquivo)
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     Salvar();
-    TeleTalvez(gCards[gSel]);   // (02/12) only with consent; in the background
     if (gFecharAoJogar) DestroyWindow(w);
     else ShowWindow(w, SW_MINIMIZE);   // (v0.6, Settings) the launcher stays, minimized
     return true;
@@ -1715,66 +1495,8 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         gChecagem = 4;
         if (NovaVersao* n = (NovaVersao*)lp) { gNovaVersao = n->tag; gNovaUrl = n->url; delete n; }
         InvalidateRect(w, nullptr, FALSE);
-        if (getenv("LAUNCHER_ATUALIZA_AUTO") && !gNovaUrl.empty())   // test aid: no question, straight to the download
-        {
-            gBaixando = true;
-            if (HANDLE t = CreateThread(nullptr, 0, BaixaAtualizacao, w, 0, nullptr)) CloseHandle(t);
-        }
+        if (getenv("LAUNCHER_ATUALIZA_AUTO") && !gNovaUrl.empty()) PedeAtualizacao(w);   // test aid
         return 0;
-    case WM_BAIXANDO:
-        Status(w, std::wstring(T(L"Baixando a atualização… ", L"Downloading the update… ")) + std::to_wstring((int)wp) + L"%");
-        return 0;
-    case WM_BAIXOU:
-        gBaixando = false;
-        if (wp) { Status(w, T(L"Instalando a atualização…", L"Installing the update…")); UpdateWindow(w); AplicaAtualizacao(w); }
-        else Status(w, T(L"O download da atualização falhou. Confira a internet e tente de novo.", L"The update download failed. Check your connection and try again."));
-        return 0;
-    case WM_APLICOU:   // (04/12, v0.3) the update thread finished
-    {
-        gBaixando = false;
-        EnableWindow(w, TRUE);
-        if (wp != APL_OK)
-        {
-            DeleteFileW(gZipTemp.c_str());
-            Status(w, wp == APL_OCUPADO ? T(L"Outro launcher (ou o instalador) já está atualizando esta instalação; espere ele terminar.",
-                                            L"Another launcher (or the installer) is already updating this install; wait for it to finish.")
-                    : wp == APL_TRAVA ? T(L"Não consegui travar a pasta para atualizar; nada foi trocado. Tente de novo.",
-                                          L"Could not lock the folder to update it; nothing was replaced. Try again.")
-                    : wp == APL_TEMPO ? T(L"A atualização demorou demais e foi cancelada; nada foi trocado. Tente de novo.",
-                                          L"The update took too long and was cancelled; nothing was replaced. Try again.")
-                    : wp == APL_INCOMPLETO ? T(L"O zip da atualização veio incompleto; nada foi trocado. Tente de novo.",
-                                               L"The update zip is incomplete; nothing was replaced. Try again.")
-                    : wp == APL_TROCA ? T(L"Não consegui trocar os arquivos (antivírus ou pasta sem permissão?); a versão anterior foi mantida.",
-                                          L"Could not replace the files (antivirus or folder without permission?); the previous version was kept.")
-                                      : T(L"A atualização falhou (o zip não abriu); nada foi trocado. Tente de novo ou copie o zip à mão.",
-                                          L"The update failed (the zip did not open); nothing was replaced. Try again or copy the zip by hand."));
-            return 0;
-        }
-        // (04/12, v0.3, Astra 6ª #33) this window closes only when the new launcher really opened
-        wchar_t self[MAX_PATH * 2] = L"";
-        GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
-        const std::wstring novo = gDir + L"Pokemon Alola PC.exe";
-        STARTUPINFOW s2 { sizeof(s2) };
-        PROCESS_INFORMATION p2 {};
-        std::wstring c2 = L"\"" + novo + L"\"";
-        if (getenv("LAUNCHER_ATUALIZA_SEM_REABRIR")) { Status(w, T(L"Atualizado (teste: sem reabrir).", L"Updated (test: not reopened).")); DestroyWindow(w); return 0; }
-        if (CreateProcessW(novo.c_str(), c2.data(), nullptr, nullptr, FALSE, 0, nullptr, gDir.c_str(), &s2, &p2))
-        {
-            CloseHandle(p2.hThread);
-            CloseHandle(p2.hProcess);
-            DestroyWindow(w);
-        }
-        else
-        {
-            gNovaVersao.clear();
-            gNovaUrl.clear();
-            Mensagem(w, T(L"A atualização foi instalada, mas não consegui abrir o launcher novo. Feche esta janela e abra o \"Pokemon Alola PC\" de novo.",
-                          L"The update was installed, but the new launcher did not open. Close this window and open \"Pokemon Alola PC\" again."),
-                     T(L"Atualizar", L"Update"), MB_ICONWARNING);
-            Status(w, T(L"Atualizado: feche e abra o launcher de novo.", L"Updated: close and open the launcher again."));
-        }
-        return 0;
-    }
     case WM_LBUTTONDBLCLK:
     {
         if (gPergunta) return 0;
@@ -1900,16 +1622,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
             fclose(f);
         }
     }
+    // (v0.6) the folders the installer opened a downloaded version in (%TEMP%\AlolaPC_pacote_*): gone once the
+    // update is over (one still in use stays for the next time)
+    {
+        wchar_t tmp[MAX_PATH] = L"";
+        GetTempPathW(MAX_PATH, tmp);
+        std::error_code ec;
+        for (auto it = std::filesystem::directory_iterator(tmp, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
+            if (it->path().filename().wstring().rfind(L"AlolaPC_pacote_", 0) == 0) { std::error_code e2; std::filesystem::remove_all(it->path(), e2); }
+    }
     LeSessao();   // (03/12) did the last session end well?
     if (gQuedaPendente && !gPergunta) gPainel = 2;
     if (getenv("LAUNCHER_QUEDA")) { gSessaoEstado = getenv("LAUNCHER_QUEDA"); gSessaoQuando = "2026-12-03 14:00:00"; gQuedaPendente = true; gPainel = 2; }   // test aid
     if (const char* nv = getenv("LAUNCHER_NOVA")) gNovaVersao = Wide(nv);   // test aid: the button only
-    if (getenv("LAUNCHER_TELE_TESTE"))   // test aid: only the sending (with the saved choice), then quit
-    {
-        TeleTalvez(gCards[3]);   // (Ultra Moon)
-        if (gTeleThread) { WaitForSingleObject(gTeleThread, 5000); CloseHandle(gTeleThread); }
-        return 0;
-    }
 
     WNDCLASSEXW wc { sizeof(wc) };
     wc.style = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
@@ -2002,6 +1727,5 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (gTeleThread) { WaitForSingleObject(gTeleThread, 5000); CloseHandle(gTeleThread); }   // (02/12) the game is already open
     return 0;
 }
