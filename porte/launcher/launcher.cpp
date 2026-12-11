@@ -457,16 +457,25 @@ static bool PoeNoLugar(const std::filesystem::path& de, const std::filesystem::p
     return false;
 }
 // at the start (no other launcher applying): true when there is nothing left to recover
+bool gTrocaPendente = false;   // (v0.7, Astra I10) a cut update could not be finished / undone: the games do not open
 static bool RecuperaTroca()
 {
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path dir(gDir), nova = dir / kPastaNova, ant = dir / kPastaAnterior, marca = dir / kMarcaTroca;
-    if (!fs::exists(marca, ec)) return true;
+    // (v0.7, Astra I10) "no mark" only when that is CERTAIN: an error looking at it, or reading it, keeps everything
+    const bool existe = fs::exists(marca, ec);
+    if (ec) return false;
+    if (!existe) return true;
     std::string fase;
-    if (FILE* f = _wfopen(marca.c_str(), L"rb")) { char b[32] = {}; fase.assign(b, fread(b, 1, sizeof(b) - 1, f)); fclose(f); }
+    FILE* f = _wfopen(marca.c_str(), L"rb");
+    if (!f) return false;
+    { char b[32] = {}; fase.assign(b, fread(b, 1, sizeof(b) - 1, f)); fclose(f); }
+    while (!fase.empty() && (fase.back() == '\n' || fase.back() == '\r' || fase.back() == ' ')) fase.pop_back();
+    // (Astra I11) only the two phases the installer and this launcher write; anything else is left as it is
+    if (fase != "trocando" && fase != "voltando") return false;
     bool ok = true;
-    if (fase.rfind("trocando", 0) == 0)   // finish the swap: what is still in atualizacao_nova goes in place
+    if (fase == "trocando")   // finish the swap: what is still in atualizacao_nova goes in place
     {
         std::vector<fs::path> arqs;
         for (auto it = fs::recursive_directory_iterator(nova, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
@@ -483,16 +492,45 @@ static bool RecuperaTroca()
             if (!PoeNoLugar(nova / rel, alvo)) ok = false;
         }
     }
-    else   // "voltando" (or unreadable): the old files go back
+    else   // "voltando": the old files go back
     {
         std::vector<fs::path> arqs;
         for (auto it = fs::recursive_directory_iterator(ant, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
             if (it->is_regular_file(ec)) arqs.push_back(fs::relative(it->path(), ant, ec));
         { std::error_code e2; if (ec && fs::exists(ant, e2)) ok = false; }
         for (const auto& rel : arqs)
-            if (!PoeNoLugar(ant / rel, dir / rel)) ok = false;
+            if (rel != fs::path(L".criados.txt") && !PoeNoLugar(ant / rel, dir / rel)) ok = false;
+        // (v0.7, Astra I09) the files the swap had ADDED (the installer lists them before each one goes in) go too
+        if (FILE* c = _wfopen((ant / L".criados.txt").c_str(), L"rb"))
+        {
+            std::string tudo;
+            char b[4096];
+            for (size_t n; (n = fread(b, 1, sizeof(b), c)) > 0;) tudo.append(b, n);
+            fclose(c);
+            size_t a = 0;
+            while (a < tudo.size())
+            {
+                size_t e = tudo.find('\n', a);
+                if (e == std::string::npos) e = tudo.size();
+                std::string l = tudo.substr(a, e - a);
+                a = e + 1;
+                while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+                if (l.empty() || l.find("..") != std::string::npos || l.find(':') != std::string::npos) continue;   // (only inside the folder)
+                const int n = MultiByteToWideChar(CP_UTF8, 0, l.data(), (int)l.size(), nullptr, 0);
+                std::wstring wl(n, L'\0');
+                MultiByteToWideChar(CP_UTF8, 0, l.data(), (int)l.size(), wl.data(), n);
+                const fs::path alvo = dir / wl;
+                std::error_code e3;
+                if (fs::exists(alvo, e3) && !DeleteFileW(alvo.c_str())) ok = false;
+            }
+        }
     }
-    if (ok) DeleteFileW(marca.c_str());
+    // (Astra I10) the mark is gone for sure before the caller cleans the folders
+    if (ok && !DeleteFileW(marca.c_str()))
+    {
+        std::error_code e4;
+        if (fs::exists(marca, e4) || e4) ok = false;
+    }
     return ok;
 }
 // (10/12, v0.6) the launcher no longer downloads, unpacks or replaces anything (that is what made antivirus heuristics
@@ -854,6 +892,15 @@ bool NativoDesatualizado(const Jogos::Jogo* j)
 void Jogar(HWND w)
 {
     Card& c = gCards[gSel];
+    if (gTrocaPendente)   // (v0.7, Astra I10) a cut update is still pending: opening a half-swapped install is refused
+    {
+        Mensagem(w, T(L"Uma atualização desta pasta ficou pela metade e ainda não foi terminada (os arquivos estão guardados). "
+                      L"Feche o jogo e o antivírus e abra o launcher de novo; se continuar, abra o instalador.",
+                      L"An update of this folder was cut in the middle and is not finished yet (the files are kept). Close the game "
+                      L"and the antivirus and open the launcher again; if it stays, open the installer."),
+                 T(L"Atualização pendente", L"Update pending"), MB_OK | MB_ICONWARNING);
+        return;
+    }
     if (c.instalado && NativoDesatualizado(c.jogo))
     {
         const std::wstring q = std::wstring(T(L"Esta versão precisa recompilar o código nativo do ", L"This version needs to rebuild the native code of ")) + c.nome +
@@ -1648,6 +1695,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
                 std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaAnterior, ec);
                 std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaNova, ec);
             }
+            else gTrocaPendente = true;   // (v0.7, Astra I10) kept: the games do not open until it is finished
             ReleaseMutex(m);
         }
         CloseHandle(m);

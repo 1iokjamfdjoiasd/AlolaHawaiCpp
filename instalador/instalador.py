@@ -108,13 +108,26 @@ class Cancelado(Erro):
 
 
 CANCELAR = threading.Event()
+# (v0.7, Astra I05) set once the work has passed its point of no return (the game published, the update installed):
+# from then on a cancel asked is not honoured - the work finishes whole instead of stopping with the new game in place
+# and the rest of the old install around it
+SEM_VOLTA = threading.Event()
 _procs = set()
 _procs_lock = threading.Lock()
 
 
 def ver_cancelado():
-    if CANCELAR.is_set():
+    if CANCELAR.is_set() and not SEM_VOLTA.is_set():
         raise Cancelado(T('Instalação cancelada.', 'Installation cancelled.'))
+
+
+def _sem_volta(log):
+    """(v0.7, Astra I05) the point of no return: what follows finishes even if cancel is pressed"""
+    if not SEM_VOLTA.is_set():
+        SEM_VOLTA.set()
+        if CANCELAR.is_set():
+            log(T('O cancelamento chegou depois da troca: a instalação vai até o fim para não ficar pela metade.',
+                  'The cancel came after the swap: the install finishes so it is not left half done.'))
 
 
 def rodar(cmd, **kw):
@@ -136,6 +149,8 @@ def rodar(cmd, **kw):
 
 def parar_tudo():
     CANCELAR.set()
+    if SEM_VOLTA.is_set():   # (v0.7, Astra I05) past the point of no return: what runs now finishes
+        return
     with _procs_lock:
         for p in list(_procs):
             try:
@@ -254,21 +269,48 @@ def _confere_livre(dest):
                 raise Erro(msg)
 
 
+MARCA_COMPILACAO = '.alola_pc_compilacao'   # (v0.7, Astra I03) inside each compilacao_<run>: it is ours
+
+
 def _limpa_sobras(dest):
-    """leftovers of an earlier run of THIS installer that was killed (its own name patterns only; a file in use stays)"""
+    """leftovers of an earlier run of THIS installer that was killed. (v0.7, Astra I03) only this port's exact names - a
+    game's native code / its update's, a game's .cxi, our compilation folder - never anything else that merely looks
+    alike (a folder chosen by mistake may hold the user's files). (Astra I02) an ".anterior" whose final file is GONE is
+    the only copy left of it (a publish cut in the middle): it is put back, not deleted. A file in use stays"""
+    dlls = {g['dll'] for g in GAMES.values()} | {u['dll'] for u in ATUALIZACOES.values()}
+    cxis = {g['cxi'] for g in GAMES.values()}
+    for base, nomes, sufixos in ((dest, dlls, ('nova', 'anterior')), (os.path.join(dest, 'jogo'), cxis, ('parcial', 'anterior'))):
+        try:
+            lista = os.listdir(base) if os.path.isdir(base) else []
+        except OSError:
+            continue
+        for f in lista:
+            m = re.fullmatch(r'(.+)\.(parcial|nova|anterior)\.(\d+_\d+)', f)
+            if not m or m.group(1) not in nomes or m.group(2) not in sufixos or m.group(3) == RUN:
+                continue
+            p, final = os.path.join(base, f), os.path.join(base, m.group(1))
+            try:
+                if m.group(2) == 'anterior' and not os.path.exists(final):
+                    os.replace(p, final)   # (I02) the only copy left: back in place
+                else:
+                    os.remove(p)
+            except OSError:
+                pass
     try:
-        for base in (dest, os.path.join(dest, 'jogo')):
-            for f in (os.listdir(base) if os.path.isdir(base) else []):
-                p = os.path.join(base, f)
-                if re.search(r'\.(parcial|nova|anterior)\.\d+_\d+$', f) and RUN not in f:
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
-                elif base == dest and re.fullmatch(r'compilacao_\d+_\d+', f) and f != 'compilacao_' + RUN:
-                    shutil.rmtree(p, ignore_errors=True)
+        lista = os.listdir(dest) if os.path.isdir(dest) else []
     except OSError:
-        pass
+        lista = []
+    for f in lista:
+        p = os.path.join(dest, f)
+        if not re.fullmatch(r'compilacao_\d+_\d+', f) or f == 'compilacao_' + RUN or not os.path.isdir(p):
+            continue
+        try:
+            dentro = set(os.listdir(p))
+        except OSError:
+            continue
+        # ours: it has our mark, or (folders of before the mark) exactly what the compilation makes there
+        if MARCA_COMPILACAO in dentro or (dentro and dentro <= {'extraido', 'c'}):
+            shutil.rmtree(p, ignore_errors=True)
 
 
 # ---- (10/12, v0.6) the install folder's program, replaced as the launcher's update does it: one at a time per folder
@@ -283,9 +325,18 @@ def _nome_trava(dest):
     return f'Local\\PokemonAlolaPC_atualizando_{h:08x}'
 
 
+_TRAVAS = {}   # (v0.7, Astra I04) the folder locks this process holds: name -> how many holders (reentrant)
+
+
 class Trava:
     def __init__(self, dest):
         import ctypes
+        self.nome = _nome_trava(dest)
+        self.aninhada = self.nome in _TRAVAS   # already held by this process (the whole operation): just counted
+        self.h = None
+        if self.aninhada:
+            _TRAVAS[self.nome] += 1
+            return
         self.k = ctypes.WinDLL('kernel32', use_last_error=True)
         self.k.CreateMutexW.restype = ctypes.c_void_p
         self.k.ReleaseMutex.argtypes = self.k.CloseHandle.argtypes = [ctypes.c_void_p]
@@ -299,27 +350,54 @@ class Trava:
             self.h = None
             raise Erro(T('Outra atualização desta pasta está em andamento (o launcher?). Espere ela terminar.',
                          'Another update of this folder is in progress (the launcher?). Wait for it to finish.'))
+        _TRAVAS[self.nome] = 1
 
     def soltar(self):
+        if self.aninhada:
+            if self.nome in _TRAVAS:
+                _TRAVAS[self.nome] -= 1
+            self.aninhada = False
+            return
         if self.h:
             self.k.ReleaseMutex(self.h)
             self.k.CloseHandle(self.h)
             self.h = None
+            _TRAVAS.pop(self.nome, None)
 
 
 def _grava_marca(dest, fase):
-    with open(os.path.join(dest, MARCA), 'w', encoding='ascii') as f:
+    """(v0.7, Astra I11) written whole or not at all: a temporary next to it, flushed, then renamed over the mark (a cut
+    write leaves the old mark, never an empty / half one)"""
+    marca = os.path.join(dest, MARCA)
+    with open(marca + '.tmp', 'w', encoding='ascii') as f:
         f.write(fase)
         f.flush()
         os.fsync(f.fileno())
+    os.replace(marca + '.tmp', marca)
 
 
-def _arquivos(base):
-    out = []
-    for d, _, fs in os.walk(base):
+def _arquivos(base, estrito=False):
+    """the files under base (relative paths). (v0.7, Astra I08) estrito: a folder that cannot be listed is an error, not
+    "nothing there" (a recovery must never finish with part of its files unseen)"""
+    out, erros = [], []
+    for d, _, fs in os.walk(base, onerror=erros.append):
         for f in fs:
             out.append(os.path.relpath(os.path.join(d, f), base))
+    if estrito and erros and not (len(erros) == 1 and isinstance(erros[0], FileNotFoundError) and not os.path.exists(base)):
+        raise OSError(f'não consegui listar {erros[0].filename}: {erros[0].strerror}')
     return out
+
+
+CRIADOS = '.criados.txt'   # (v0.7, Astra I09) in ANTERIOR: the files the swap ADDED (the old version did not have them)
+
+
+def _anota_criado(ant, rel):
+    """written (and flushed) BEFORE the new file goes in: a revert after a restart removes it too"""
+    os.makedirs(ant, exist_ok=True)
+    with open(os.path.join(ant, CRIADOS), 'a', encoding='utf-8') as f:
+        f.write(rel + '\n')
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def recupera_troca(dest):
@@ -327,12 +405,30 @@ def recupera_troca(dest):
     marca = os.path.join(dest, MARCA)
     if not os.path.exists(marca):
         return
-    with open(marca, encoding='ascii', errors='replace') as f:
-        fase = f.read()
+    pendente = T('Uma atualização anterior desta pasta ficou pela metade e não consegui terminá-la. Feche o jogo e o '
+                 'launcher (e o antivírus, se ele estiver segurando arquivos) e tente de novo. Nada foi apagado.',
+                 'An earlier update of this folder was cut in the middle and could not be finished. Close the game and '
+                 'the launcher (and the antivirus, if it holds files) and try again. Nothing was deleted.')
+    try:
+        with open(marca, encoding='ascii', errors='replace') as f:
+            fase = f.read().strip()
+    except OSError:
+        raise Erro(pendente)
+    # (v0.7, Astra I11) only the two phases this code writes; anything else (a damaged mark) is left as it is, with the
+    # old and new copies - never a guess that could delete the only good one
+    if fase not in ('trocando', 'voltando'):
+        raise Erro(T(f'A marca de uma atualização anterior desta pasta está danificada ("{fase[:20]}"). Os arquivos guardados '
+                     f'estão em {ANTERIOR} e {NOVA}: nada foi apagado. Reinstale o programa nesta pasta.',
+                     f'The mark of an earlier update of this folder is damaged ("{fase[:20]}"). The kept files are in {ANTERIOR} '
+                     f'and {NOVA}: nothing was deleted. Reinstall the program in this folder.'))
     nova, ant = os.path.join(dest, NOVA), os.path.join(dest, ANTERIOR)
     ok = True
-    if fase.startswith('trocando'):
-        for rel in _arquivos(nova):
+    try:   # (v0.7, Astra I08) a folder that cannot be listed: stop and keep everything
+        lista = _arquivos(nova if fase == 'trocando' else ant, estrito=True)
+    except OSError:
+        raise Erro(pendente)
+    if fase == 'trocando':
+        for rel in lista:
             alvo = os.path.join(dest, rel)
             try:
                 if not os.path.exists(os.path.join(ant, rel)) and os.path.exists(alvo):
@@ -343,17 +439,33 @@ def recupera_troca(dest):
             except OSError:
                 ok = False
     else:
-        for rel in _arquivos(ant):
+        for rel in lista:
+            if rel == CRIADOS:
+                continue
             try:
                 os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
                 os.replace(os.path.join(ant, rel), os.path.join(dest, rel))
             except OSError:
                 ok = False
+        # (v0.7, Astra I09) the files the swap had added go too: the folder is again what it was before
+        try:
+            with open(os.path.join(ant, CRIADOS), encoding='utf-8', errors='replace') as f:
+                criados = [l.strip() for l in f if l.strip()]
+        except FileNotFoundError:
+            criados = []
+        except OSError:
+            ok, criados = False, []
+        for rel in criados:
+            alvo = os.path.normpath(os.path.join(dest, rel))
+            if not alvo.startswith(os.path.normpath(dest) + os.sep):   # (only inside the install folder)
+                continue
+            try:
+                if os.path.exists(alvo):
+                    os.remove(alvo)
+            except OSError:
+                ok = False
     if not ok:
-        raise Erro(T('Uma atualização anterior desta pasta ficou pela metade e não consegui terminá-la. Feche o jogo e o '
-                     'launcher (e o antivírus, se ele estiver segurando arquivos) e tente de novo.',
-                     'An earlier update of this folder was cut in the middle and could not be finished. Close the game and '
-                     'the launcher (and the antivirus, if it holds files) and try again.'))
+        raise Erro(pendente)
     os.remove(marca)
 
 
@@ -376,11 +488,36 @@ def arquivos_do_programa():
 
 
 def _igual(src, dst):
+    """(v0.7, Astra I12) the same CONTENT: the size first (quick no), then the bytes - the size and the second of the
+    date alone let a damaged file with the same size be skipped by a repair"""
     try:
-        a, b = os.stat(src), os.stat(dst)
-        return a.st_size == b.st_size and int(a.st_mtime) == int(b.st_mtime)
+        if os.stat(src).st_size != os.stat(dst).st_size:
+            return False
+        with open(src, 'rb') as a, open(dst, 'rb') as b:
+            while True:
+                x, y = a.read(1 << 20), b.read(1 << 20)
+                if x != y:
+                    return False
+                if not x:
+                    return True
     except OSError:
         return False
+
+
+def _confere_pacote():
+    """(v0.7, Astra I14) everything an install folder needs from this package, checked BEFORE anything there is
+    touched: a package missing a piece is said by name (before: the piece was just left out and the old one stayed)"""
+    pd = prog_dir()
+    faltam = [n for n in (EXE, LAUNCHER) if not os.path.isfile(os.path.join(pd, n))]
+    faltam += [p for p, base in (('icones_controle', pd), ('compilador', RAIZ), (os.path.join('instalador', 'extras'), RAIZ))
+               if not os.path.isdir(os.path.join(base, p))]
+    if CONGELADO:
+        faltam += [n for n in ('Instalador.exe', 'instalador_motor.exe') if not os.path.isfile(os.path.join(RAIZ, n))]
+    if faltam:
+        raise Erro(T('O pacote do instalador está incompleto (falta: ' + ', '.join(faltam) + '). Baixe o pacote de novo e '
+                     'extraia tudo antes de abrir o Instalador.exe. Nada foi mudado.',
+                     'The installer package is incomplete (missing: ' + ', '.join(faltam) + '). Download the package again and '
+                     'extract everything before opening Instalador.exe. Nothing was changed.'))
 
 
 def _backup_saves(log):
@@ -398,23 +535,32 @@ def _backup_saves(log):
             raise Erro(T(f'Não consegui ler o save do {g["nome"]} ({e.strerror}): nada foi trocado.',
                          f'Could not read the save of {g["nome"]} ({e.strerror}): nothing was replaced.'))
         d = os.path.join(APPDATA_JOGO, 'backups', g['nome'].replace('Pokémon ', ''))
-        nome = os.path.join(d, f'main_{stamp}_antes_atualizar.bin')
-        i = 2
-        while os.path.exists(nome):
-            nome = os.path.join(d, f'main_{stamp}_antes_atualizar_{i}.bin')
-            i += 1
+        # (v0.7, Astra I15) the final name is RESERVED (created exclusively: two installs at the same second never pick
+        # the same one) and the copy goes through a temporary of this run only, then replaces the reservation
+        nome, tmp, reservado = None, None, False
         try:
             os.makedirs(d, exist_ok=True)
-            shutil.copyfile(s, nome + '.parcial')
-            with open(s, 'rb') as a, open(nome + '.parcial', 'rb') as b:
+            i = 1
+            while True:
+                nome = os.path.join(d, f'main_{stamp}_antes_atualizar' + (f'_{i}' if i > 1 else '') + '.bin')
+                try:
+                    open(nome, 'xb').close()
+                    reservado = True
+                    break
+                except FileExistsError:
+                    i += 1
+            tmp = nome + '.parcial.' + RUN
+            shutil.copyfile(s, tmp)
+            with open(s, 'rb') as a, open(tmp, 'rb') as b:
                 if a.read() != b.read():
                     raise OSError('cópia diferente')
-            os.replace(nome + '.parcial', nome)
+            os.replace(tmp, nome)
         except OSError:
-            try:
-                os.remove(nome + '.parcial')
-            except OSError:
-                pass
+            for p in ([tmp] if tmp else []) + ([nome] if reservado else []):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
             raise Erro(T(f'Não consegui fazer o backup do save do {g["nome"]} (disco cheio ou pasta sem permissão?): '
                          'nada foi trocado.',
                          f'Could not back up the save of {g["nome"]} (disk full or folder without permission?): nothing '
@@ -429,18 +575,21 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
     if _mesma_pasta(pd, dest):
         log(T('O programa desta pasta já é o deste pacote.', "This folder's program is already this package's."))
         return False
-    v_pac, v_dest = versao_exe(os.path.join(pd, EXE)), versao_exe(os.path.join(dest, EXE))
-    if (v_pac and v_dest and v_dest > v_pac) or \
-            ((not v_pac or not v_dest) and not _recentes_sao_os_daqui(os.path.join(pd, EXE), os.path.join(dest, EXE))):
-        log(T(f'O programa desta pasta ({versao_txt(v_dest)}) é mais novo que o deste pacote ({versao_txt(v_pac)}): mantido.',
-              f"The program in this folder ({versao_txt(v_dest)}) is newer than this package's ({versao_txt(v_pac)}): kept."))
-        return False
-    tinha = os.path.exists(os.path.join(dest, EXE)) or os.path.exists(os.path.join(dest, LAUNCHER))
-    arqs = [(rel, src) for rel, src in arquivos_do_programa() if not _igual(src, os.path.join(dest, rel))]
+    _confere_pacote()   # (v0.7, Astra I14) before anything is touched
     nova, ant = os.path.join(dest, NOVA), os.path.join(dest, ANTERIOR)
+    # (v0.7, Astra I07) the lock and a cut update's recovery FIRST, then the plan made from the files as they are now
+    # (before: the plan came from the state before the recovery, and a file the recovery put back was left out)
     trava = Trava(dest)
     try:
         recupera_troca(dest)
+        v_pac, v_dest = versao_exe(os.path.join(pd, EXE)), versao_exe(os.path.join(dest, EXE))
+        if (v_pac and v_dest and v_dest > v_pac) or \
+                ((not v_pac or not v_dest) and not _recentes_sao_os_daqui(os.path.join(pd, EXE), os.path.join(dest, EXE))):
+            log(T(f'O programa desta pasta ({versao_txt(v_dest)}) é mais novo que o deste pacote ({versao_txt(v_pac)}): mantido.',
+                  f"The program in this folder ({versao_txt(v_dest)}) is newer than this package's ({versao_txt(v_pac)}): kept."))
+            return False
+        tinha = os.path.exists(os.path.join(dest, EXE)) or os.path.exists(os.path.join(dest, LAUNCHER))
+        arqs = [(rel, src) for rel, src in arquivos_do_programa() if not _igual(src, os.path.join(dest, rel))]
         shutil.rmtree(nova, ignore_errors=True)
         shutil.rmtree(ant, ignore_errors=True)
         if tinha:
@@ -463,6 +612,8 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
                 if velho:
                     os.makedirs(os.path.dirname(os.path.join(ant, rel)), exist_ok=True)
                     os.replace(alvo, os.path.join(ant, rel))
+                else:
+                    _anota_criado(ant, rel)   # (v0.7, Astra I09) a file the old version did not have
                 try:   # from the moment the old file is aside until the new one is in: a failure puts it back
                     if os.environ.get('INSTALADOR_TESTE_FALHA_TROCA') == str(i):   # (test aid)
                         raise OSError('falha de teste na troca')
@@ -503,13 +654,19 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
                          'feche o jogo, o launcher e o antivírus e abra o instalador (ou o launcher) de novo para terminar a recuperação.',
                          f'Replacing the files failed ({e}) and some old files have not gone back yet. They are kept: close the '
                          'game, the launcher and the antivirus and open the installer (or the launcher) again to finish the recovery.'))
+        # (v0.7, Astra I13) the generator's stamp goes in with the program, under the lock and before the swap is
+        # declared done (a failure here leaves the "trocando" mark: the next run finishes it)
+        carimbo = os.path.join(dest, 'nativo_versao.txt')
+        with open(carimbo + '.tmp', 'w', encoding='ascii') as f:
+            f.write(GERADOR_VERSAO + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(carimbo + '.tmp', carimbo)
         os.remove(os.path.join(dest, MARCA))
         shutil.rmtree(nova, ignore_errors=True)
         shutil.rmtree(ant, ignore_errors=True)
     finally:
         trava.soltar()
-    with open(os.path.join(dest, 'nativo_versao.txt'), 'w', encoding='ascii') as f:
-        f.write(GERADOR_VERSAO + '\n')
     progresso(p1, T('Programa copiado.', 'Program copied.'))
     log(T(f'Programa {versao_txt(v_pac)} copiado ({len(arqs)} arquivos novos ou mudados).',
           f'Program {versao_txt(v_pac)} copied ({len(arqs)} new or changed files).'))
@@ -550,6 +707,9 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
 
     # what the translator needs: the exheader, the code and the modules (.cro)
     comp = os.path.join(dest, 'compilacao_' + RUN)
+    os.makedirs(comp, exist_ok=True)
+    with open(os.path.join(comp, MARCA_COMPILACAO), 'w', encoding='ascii') as f:   # (v0.7, Astra I03) ours
+        f.write(RUN + '\n')
     ext = os.path.join(comp, 'extraido')
     prog(0.0, T('Lendo o código do jogo...', 'Reading the game code...'))
     r = rodar(ferramenta('extrair', fonte, ext), creationflags=sem_janela)
@@ -695,6 +855,7 @@ def instalar(rom, dest, log, progresso, so_jogo=False):
     log(T('Biblioteca nativa compilada: ', 'Native library compiled: ') + info['dll'])
     ver_cancelado()
     progresso(0.96 if so_jogo else 0.87, T('Colocando o jogo no lugar...', 'Putting the game in place...'))
+    _sem_volta(log)   # (v0.7, Astra I05) from here the install finishes whole
     _publicar(((cxi_novo, cxi), (dll_nova, os.path.join(dest, info['dll']))))
 
     if so_jogo:
@@ -805,24 +966,34 @@ def atualizar(dest, log, progresso):
     _limpa_sobras(dest)
     _confere_livre(dest)
     refazer = [j for j in inst['jogos'] if _nativo_desatualizado(dest, j)]
-    copiar_programa(dest, log, progresso, 0.0, 0.25 if refazer else 0.9)
-    for n, info in enumerate(refazer):
+    # (v0.7, Astra I06) every new DLL is made BEFORE anything of the install changes, with the space for all of them
+    # checked up front (2 GB for the compilation + each new DLL kept until the end); then the program and all the DLLs
+    # go in together. Before: the program went in first and each DLL after it, so a failure on the second game left a
+    # new program with one new DLL and the other old
+    if refazer:
+        precisa = 2 + 0.15 * len(refazer)
         livre = shutil.disk_usage(dest).free / 2**30
-        if livre < 2:
-            raise Erro(T(f'Espaço livre insuficiente para recompilar: {livre:.1f} GB (precisa de 2 GB).',
-                         f'Not enough free space to rebuild: {livre:.1f} GB (needs 2 GB).'))
+        if livre < precisa:
+            raise Erro(T(f'Espaço livre insuficiente para recompilar: {livre:.1f} GB (precisa de {precisa:.1f} GB). Nada foi mudado.',
+                         f'Not enough free space to rebuild: {livre:.1f} GB (needs {precisa:.1f} GB). Nothing was changed.'))
+    novas = []
+    for n, info in enumerate(refazer):
         log(T(f'Recompilando o código nativo do {info["nome"]} (a partir do jogo instalado)...',
               f'Rebuilding the native code of {info["nome"]} (from the installed game)...'))
-        a = 0.25 + 0.7 * n / len(refazer)
-        b = 0.25 + 0.7 * (n + 1) / len(refazer)
-        # (the old mark stays until the new DLL is in: a rebuild cut short leaves the old pair, still marked as old,
-        # so the next update builds it again - a missing mark would mean "current")
-        dll_nova = _gerar_nativo(os.path.join(dest, 'jogo', info['cxi']), info, dest, progresso, a, b - 0.01)
+        a = 0.7 * n / len(refazer)
+        b = 0.7 * (n + 1) / len(refazer)
+        novas.append((info, _gerar_nativo(os.path.join(dest, 'jogo', info['cxi']), info, dest, progresso, a, b - 0.01)))
         ver_cancelado()
-        _publicar(((dll_nova, os.path.join(dest, info['dll'])),))
-        with open(_marca(dest, info), 'w', encoding='utf-8') as f:
-            f.write(_assinatura(info) + '\n')
-        log(T(f'{info["nome"]}: código nativo novo.', f'{info["nome"]}: new native code.'))
+    copiar_programa(dest, log, progresso, 0.7 if refazer else 0.0, 0.95)
+    if novas:
+        _sem_volta(log)   # (Astra I05) the program is in: its DLLs go in too
+        # (the old marks stay until the new DLLs are in: a publish cut short leaves old pairs marked as old, so the next
+        # update builds them again - a missing mark would mean "current")
+        _publicar(tuple((dll, os.path.join(dest, info['dll'])) for info, dll in novas))
+        for info, _ in novas:
+            with open(_marca(dest, info), 'w', encoding='utf-8') as f:
+                f.write(_assinatura(info) + '\n')
+            log(T(f'{info["nome"]}: código nativo novo.', f'{info["nome"]}: new native code.'))
     for info in inst['jogos']:   # installs older than 0.6: the mark of what built them
         if not os.path.exists(_marca(dest, info)):
             with open(_marca(dest, info), 'w', encoding='utf-8') as f:
@@ -919,6 +1090,7 @@ def instalar_atualizacao(cia, dest, log, progresso, dados_build=None, env_extra=
     dll_nova = _gerar_nativo(cia, upd, pasta, progresso, 0.0, 0.88)
     ver_cancelado()
     # 2. the update into the game's data folder, by the game's own exe (from here on nothing is cut short)
+    _sem_volta(log)   # (v0.7, Astra I05)
     progresso(0.90, T('Instalando a atualização no jogo...', 'Installing the update into the game...'))
     env = dict(os.environ, **(env_extra or {}))
     r = subprocess.run([exe, '--instalar-cia', cia], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True,
@@ -984,6 +1156,17 @@ def limpar(dest):
 def instalar_seguro(rom, dest, log, progresso, so_jogo=False, funcao=None):
     """instalar() (or funcao(dest, log, progresso), v0.6: atualizar) with messages a person understands (no traceback)
     and the leftovers cleaned on failure"""
+    # (v0.7, Astra I04) the folder's lock for the WHOLE operation (before: only around the program's swap - the
+    # leftovers' cleaning, the game's copy and its publishing ran outside it, and a second installer on the same folder
+    # could clean the first one's work). Another one on this folder (or the launcher updating it) is refused at once
+    trava = Trava(dest)
+    try:
+        return _instalar_seguro(rom, dest, log, progresso, so_jogo, funcao)
+    finally:
+        trava.soltar()
+
+
+def _instalar_seguro(rom, dest, log, progresso, so_jogo, funcao):
     try:
         if funcao:
             return funcao(dest, log, progresso)
