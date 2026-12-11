@@ -776,6 +776,7 @@ template <class T>
 static T Sym(const char* name) { return (T)GetProcAddress(gDll, name); }
 
 // (05/12) FNV-1a 64 of the game's code in memory, [lo, hi) - the same fingerprint gerar.py writes into the DLL
+static bool gDllV12 = false;   // (v0.7) the DLL in use is the 1.2 update's (<name>_v12.dll): its own list of functions
 static uint64_t HashCodigo(Memory::MemorySystem& mem, uint32_t lo, uint32_t hi)
 {
     uint64_t h = 0xCBF29CE484222325ull;
@@ -807,7 +808,41 @@ bool Start(Core::System& system, const std::wstring& exeDir)
     }
     const Jogos::Jogo& jogo = *Jogos::gAtual;
     fprintf(stderr, "recomp: jogo Pokémon %s, código nativo %ls\n", jogo.nome, jogo.dll);
-    if (!gDll) gDll = LoadLibraryW((Jogos::PastaMontada(exeDir) + jogo.dll).c_str());   // (09/12) RecompLauncher: <dados>\build
+    // (v0.7, from the 1.2 study of 05/12) one DLL per version of the game: <name>.dll (1.0) and <name>_v12.dll (the 1.2
+    // update). The one whose code fingerprint matches the code in memory is used; a DLL without a fingerprint (made
+    // before 0.7) is kept only as the last choice (and then the installed-update check below decides).
+    // (09/12) RecompLauncher: in <data>\build
+    if (!gDll)
+    {
+        const std::wstring pasta = Jogos::PastaMontada(exeDir);
+        const std::wstring base = jogo.dll;
+        const std::wstring stem = base.size() > 4 ? base.substr(0, base.size() - 4) : base;
+        HMODULE semHash = nullptr;
+        for (const std::wstring& cand : { base, stem + L"_v12.dll" })
+        {
+            HMODULE h = LoadLibraryW((pasta + cand).c_str());
+            if (!h) continue;
+            auto* hh = (const uint64_t*)GetProcAddress(h, "recomp_code_hash");
+            auto* lo = (const uint32_t*)GetProcAddress(h, "recomp_code_lo");
+            auto* hi = (const uint32_t*)GetProcAddress(h, "recomp_code_hi");
+            if (hh && lo && hi)
+            {
+                if (HashCodigo(system.Memory(), *lo, *hi) == *hh)
+                {
+                    gDll = h;
+                    gDllV12 = cand != base;
+                    fprintf(stderr, "recomp: %ls é desta versão do jogo\n", cand.c_str());
+                    break;
+                }
+                fprintf(stderr, "recomp: %ls é de outra versão do jogo (não usada)\n", cand.c_str());
+                FreeLibrary(h);
+            }
+            else if (!semHash) semHash = h;
+            else FreeLibrary(h);
+        }
+        if (gDll && semHash) FreeLibrary(semHash);
+        else if (!gDll) gDll = semHash;
+    }
     if (!gDll)
     {
         fprintf(stderr, "recomp: momiji_nativo.dll não encontrada ao lado do exe: só JIT\n");
@@ -882,7 +917,7 @@ bool Start(Core::System& system, const std::wstring& exeDir)
     if (getenv("PORTE_RECOMP_SEM_MODULOS")) gModCount = 0;
     gMem = &system.Memory();
     gMissLog = getenv("PORTE_RECOMP_MISS") != nullptr;
-    const std::wstring suf = std::wstring(jogo.sufixo);   // (Ultra Moon: the names of before)
+    const std::wstring suf = std::wstring(jogo.sufixo) + (gDllV12 ? L"_v12" : L"");   // (Ultra Moon: the names of before; the 1.2: its own list)
     Conf::desligarPath = exeDir + L"recomp_desligar" + suf + L".txt";
     std::wstring outDir = exeDir;
     if (const char* pd = getenv("PORTE_CONFERIR_PASTA"))

@@ -63,6 +63,7 @@
 #include "geocap.h"
 #include "interp_rec.h"
 #include "porte_log.h"
+#include "core/hle/service/am/am.h"   // (v0.7) PORTE_INSTALAR_CIA: the 1.2 update into the game's data folder (installer)
 #include "discord_rpc.h"   // (22/11) Sistema > Discord   // (22/11) Sistema > Log avançado
 #include "common/porte_counters.h"
 #include "porte_bridge.h"
@@ -5728,6 +5729,28 @@ int main(int argc, char** argv)
     Common::Log::Initialize();
     Common::Log::Start();
     LoadConfig();
+    // (v0.7; 05/12 study) --instalar-cia <file.cia> (the installer) / PORTE_INSTALAR_CIA (test aid): install it (the 1.2
+    // update) into THIS data folder - the same NAND/SD the game reads (RECOMPLAUNCHER_DATA / PORTE_DATA when given) - and
+    // quit. Read as UTF-16 from the command line: a path with accents works
+    {
+        std::string cia;
+        int n = 0;
+        if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &n))
+        {
+            for (int i = 1; i + 1 < n; i++)
+                if (wcscmp(wa[i], L"--instalar-cia") == 0) cia = Narrow(wa[i + 1]);
+            LocalFree(wa);
+        }
+        if (cia.empty())
+            if (const wchar_t* e = _wgetenv(L"PORTE_INSTALAR_CIA")) cia = Narrow(e);
+        if (!cia.empty())
+        {
+            const auto r = Service::AM::InstallCIA(cia);
+            fprintf(stderr, "instalar cia: %s (código %d)\n", r == Service::AM::InstallStatus::Success ? "ok" : "FALHOU", (int)r);
+            printf("instalar cia: %s (codigo %d)\n", r == Service::AM::InstallStatus::Success ? "ok" : "FALHOU", (int)r);
+            return r == Service::AM::InstallStatus::Success ? 0 : 5;
+        }
+    }
     // (22/11) Sistema > Log avançado (or PORTE_LOG=1): stderr and everything else to <dados>\log\porte_*.txt
     if ((gCfg.logAdv && !hidden) || getenv("PORTE_LOG"))
         if (PorteLog::Start(Widen(gDataDir))) PorteLog::Header(kVersion, kGameName, Widen(ConfigPath()));
@@ -5916,16 +5939,19 @@ int main(int argc, char** argv)
         if (const Jogos::Jogo* j = Jogos::Por(Jogos::TitleDoArquivo(Widen(rom)))) Jogos::gAtual = j;
         bool nativeDll = GetFileAttributesW((Jogos::PastaMontada(dir) + Jogos::gAtual->dll).c_str()) != INVALID_FILE_ATTRIBUTES;
         {
-            // (05/12) an update of this game installed: the installed native code is of the base version (refused by the
-            // version check) - the JIT then (fast), not the interpreter alone (~70%)
+            // (05/12; v0.7) an update of this game installed (1.2): native code only with that version's DLL
+            // (<name>_v12.dll, made by the installer from the update); without it the JIT (fast) - the 1.0 DLL is refused
+            // anyway by the code fingerprint, and the interpreter alone ran at ~70%
             char sub[64];
             snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)Jogos::gAtual->tidLow);
             const std::string upd = FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
                                     "Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" + sub;
             if (FileUtil::Exists(upd))
             {
-                nativeDll = false;
-                fprintf(stderr, "motor: atualização instalada: JIT\n");
+                std::wstring v12 = Jogos::gAtual->dll;
+                v12 = v12.substr(0, v12.size() - 4) + L"_v12.dll";
+                nativeDll = GetFileAttributesW((Jogos::PastaMontada(dir) + v12).c_str()) != INVALID_FILE_ATTRIBUTES;
+                fprintf(stderr, "motor: atualização instalada; código nativo da atualização %s\n", nativeDll ? "presente" : "ausente: JIT");
             }
         }
         const bool useJit = !nativeDll || (rec && atoi(rec) == 0) || (motor && strcmp(motor, "jit") == 0);

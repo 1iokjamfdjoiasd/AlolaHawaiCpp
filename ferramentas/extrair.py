@@ -53,9 +53,14 @@ def main():
     hdr = rom.read(0x200)
     if hdr[0x100:0x104] == b'NCCH':   # (10/12, v0.6) the installed game itself (jogo\<cxi>): rebuild without the ROM
         part0 = 0
-    else:
-        assert hdr[0x100:0x104] == b'NCSD', 'não é uma ROM .3ds (NCSD) nem um .cxi (NCCH)'
+    elif hdr[0x100:0x104] == b'NCSD':
         part0 = struct.unpack_from('<I', hdr, 0x120)[0] * MU
+    else:
+        # (v0.7, from the 05/12 study) a CIA (the Ultra Moon 1.2 update): its first content (the NCCH) comes after the
+        # header, the certificates, the ticket and the TMD, each aligned to 64 bytes
+        hsize, _typ, _ver, cert, tik, tmd = struct.unpack_from('<IHHIII', hdr, 0)
+        al = lambda x: (x + 63) & ~63
+        part0 = al(hsize) + al(cert) + al(tik) + al(tmd)
     rom.seek(part0)
     ncch = rom.read(0x200)
     assert ncch[0x100:0x104] == b'NCCH'

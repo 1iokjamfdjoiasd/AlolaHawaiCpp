@@ -835,6 +835,104 @@ def atualizar(dest, log, progresso):
           f'Update finished in {(time.time() - t0) / 60:.1f} min. Your saves stay.'))
 
 
+# ---- (v0.7) game updates: the Ultra Moon 1.2 update (.cia, the player's own). The update goes into the game's data
+# folder (NAND/SD, by the game's own exe: --instalar-cia) and gets native code of its own (<dll>_v12.dll, translated from
+# the update's code); the exe picks the DLL whose code fingerprint matches the code running. Order (Astra, 07/12): the
+# new DLL is made FIRST, in a temporary; only then the update is installed and the DLL put in place - cut in the
+# middle, the game still runs (the JIT, with the update installed and no 1.2 DLL) and the installer can simply run again
+ATUALIZACOES = {
+    0x0004000E001B5100: {'nome': 'Pokémon Ultra Moon', 'base': 0x00040000001B5100, 'cxi': 'momiji.cxi',
+                         'dll': 'momiji_nativo_v12.dll', 'suf': '_ultramoon_v12', 'extras': 'extras_ultramoon_12.txt',
+                         'versao': 2080, 'versao_txt': '1.2'},
+}
+
+
+def ler_cia(path):
+    """(program id, title version) of a CIA, or Erro when it is not an update this port supports"""
+    with open(path, 'rb') as f:
+        h = f.read(0x40)
+        if len(h) < 0x20:
+            raise Erro(T('Esse arquivo não é um .cia de 3DS.', 'That file is not a 3DS .cia.'))
+        hsize, _t, _v, cert, tik, tmd = struct.unpack_from('<IHHIII', h, 0)
+        al = lambda x: (x + 63) & ~63
+        f.seek(al(hsize) + al(cert) + al(tik))
+        t = f.read(0x400)
+        sig = struct.unpack('>I', t[:4])[0] if len(t) >= 4 else 0
+        corpo = {0x10003: 0x240, 0x10004: 0x140, 0x10005: 0x80}.get(sig)
+        versao = struct.unpack('>H', t[corpo + 0x9C:corpo + 0x9E])[0] if corpo and len(t) >= corpo + 0x9E else None
+        f.seek(al(hsize) + al(cert) + al(tik) + al(tmd))
+        n = f.read(0x200)
+    if len(n) < 0x200 or n[0x100:0x104] != b'NCCH':
+        raise Erro(T('Esse arquivo não é um .cia de 3DS (ou está criptografado).', 'That file is not a 3DS .cia (or it is encrypted).'))
+    pid = struct.unpack_from('<Q', n, 0x118)[0]
+    if pid not in ATUALIZACOES:
+        raise Erro(T(f'Esse .cia não é uma atualização suportada (programa {pid:016X}). Por enquanto: a 1.2 do Ultra Moon.',
+                     f'That .cia is not a supported update (program {pid:016X}). For now: the Ultra Moon 1.2.'))
+    if not n[0x18F] & 4:
+        raise Erro(T('Essa atualização está criptografada. Use a sua cópia descriptografada.', 'That update is encrypted. Use your decrypted copy.'))
+    info = ATUALIZACOES[pid]
+    if versao is not None and versao != info['versao']:
+        raise Erro(T(f'Essa é outra versão da atualização (v{versao}); o porte suporta a {info["versao_txt"]} (v{info["versao"]}).',
+                     f'That is another version of the update (v{versao}); the port supports {info["versao_txt"]} (v{info["versao"]}).'))
+    return pid, versao
+
+
+def _exe_aceita_cia(exe):
+    """the game's exe of that folder knows --instalar-cia (0.7+): an older one would OPEN the game instead"""
+    try:
+        with open(exe, 'rb') as f:
+            return '--instalar-cia'.encode('utf-16-le') in f.read()
+    except OSError:
+        return False
+
+
+def instalar_atualizacao(cia, dest, log, progresso, dados_build=None, env_extra=None):
+    """the update in `cia` for the game installed in `dest` (its jogo\\<cxi>, its exe). dados_build (RecompLauncher): the
+    folder with the built game and where the 1.2 DLL goes (else dest); env_extra: RECOMPLAUNCHER_DATA for the exe"""
+    t0 = time.time()
+    pid, versao = ler_cia(cia)
+    upd = dict(ATUALIZACOES[pid], program_id=pid, tamanho=os.path.getsize(cia))
+    log(T(f'Atualização: {upd["nome"]} {upd["versao_txt"]}', f'Update: {upd["nome"]} {upd["versao_txt"]}'))
+    pasta = dados_build or dest
+    if not os.path.isfile(os.path.join(pasta, 'jogo', upd['cxi'])):
+        raise Erro(T(f'Instale primeiro o {upd["nome"]} (a ROM do jogo); depois, a atualização.',
+                     f'Install {upd["nome"]} first (the game ROM); then the update.'))
+    exe = os.path.join(dest, EXE)
+    if not _exe_aceita_cia(exe):
+        raise Erro(T('O programa desta pasta é antigo demais para instalar a atualização: atualize o Alola PC primeiro.',
+                     'The program in this folder is too old to install the update: update Alola PC first.'))
+    _limpa_sobras(pasta)
+    livre = shutil.disk_usage(pasta).free / 2**30
+    if livre < 3:
+        raise Erro(T(f'Espaço livre insuficiente: {livre:.1f} GB (precisa de 3 GB).', f'Not enough free space: {livre:.1f} GB (needs 3 GB).'))
+    if not dados_build:
+        _confere_livre(dest)
+    # 1. the update's native code, in a temporary next to the final one (nothing of the install is touched yet)
+    dll_nova = _gerar_nativo(cia, upd, pasta, progresso, 0.0, 0.88)
+    ver_cancelado()
+    # 2. the update into the game's data folder, by the game's own exe (from here on nothing is cut short)
+    progresso(0.90, T('Instalando a atualização no jogo...', 'Installing the update into the game...'))
+    env = dict(os.environ, **(env_extra or {}))
+    r = subprocess.run([exe, '--instalar-cia', cia], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                       text=True, errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=900)
+    if r.returncode:
+        try:
+            os.remove(dll_nova)
+        except OSError:
+            pass
+        raise Erro(T(f'A instalação da atualização falhou (código {r.returncode}).', f'Installing the update failed (code {r.returncode}).') +
+                   '\n' + (r.stdout + r.stderr)[-800:])
+    # 3. the 1.2 DLL in place, and the mark of what built it
+    progresso(0.97, T('Colocando o código nativo da atualização no lugar...', "Putting the update's native code in place..."))
+    _publicar(((dll_nova, os.path.join(pasta, upd['dll'])),))
+    with open(_marca(pasta, upd), 'w', encoding='utf-8') as f:
+        f.write(_assinatura(upd) + '\n')
+    progresso(1.0, T('Pronto!', 'Done!'))
+    log(T(f'{upd["nome"]} {upd["versao_txt"]} instalada em {(time.time() - t0) / 60:.1f} min. Os saves continuam.',
+          f'{upd["nome"]} {upd["versao_txt"]} installed in {(time.time() - t0) / 60:.1f} min. Your saves stay.'))
+    return upd
+
+
 def atalho_area_de_trabalho(dest, log):
     """'Pokemon Alola PC' on the desktop, pointing at the launcher"""
     launcher = os.path.join(dest, 'Pokemon Alola PC.exe')
@@ -1185,7 +1283,52 @@ def _assinatura(info):
 
 
 def preparar(argv):
+    """the games (--rom-*), then (v0.7) the Ultra Moon 1.2 update (--upd-um=<cia>) on top of the built Ultra Moon"""
     _saida_utf8()
+    r = _preparar_jogos(argv)
+    if r != 0:
+        return r
+    cia = next((a.split('=', 1)[1] for a in argv if a.startswith('--upd-um=') and a.split('=', 1)[1].strip()), '')
+    if not cia:
+        return 0
+    data = next((a[7:] for a in argv if a.startswith('--data=')), '') or os.environ.get('RECOMPLAUNCHER_DATA', '')
+    dest = os.path.join(data, 'build')
+    pid = 0x0004000E001B5100
+    upd = dict(ATUALIZACOES[pid], program_id=pid)
+    # already built by this translator (the mark), its DLL there: nothing to do - the .cia is not even read (it may be gone)
+    try:
+        with open(_marca(dest, upd), encoding='utf-8', errors='replace') as f:
+            campos = f.read().strip().split('|')
+        feito = len(campos) >= 2 and campos[0] == GERADOR_VERSAO and campos[1] == f'{pid:016X}'
+    except OSError:
+        feito = False
+    dll = os.path.join(dest, upd['dll'])
+    if feito and os.path.isfile(dll) and os.path.getsize(dll) >= (1 << 20) and not os.environ.get('INSTALADOR_FORCAR_NATIVO'):
+        print('progress 1 Already built', flush=True)
+        return 0
+    if not os.path.isfile(cia):
+        print('wrong-input upd-um ' + T('Esse arquivo não existe mais. Escolha a atualização de novo.', 'That file is no longer there. Choose the update again.'), flush=True)
+        return 1
+    try:
+        ler_cia(cia)
+    except (Erro, OSError) as e:
+        print(f'wrong-input upd-um {e}', flush=True)
+        return 1
+
+    def prog(p, t):
+        print(f'progress {p:.3f} {t}', flush=True)
+    try:
+        instalar_seguro(None, dest, lambda t: print(t, flush=True), prog,
+                        funcao=lambda d, l, p: instalar_atualizacao(cia, prog_dir(), l, p, dados_build=d,
+                                                                    env_extra={'RECOMPLAUNCHER_DATA': data}))
+    except Erro as e:
+        print(T('A preparação da atualização não terminou:', 'The setup of the update did not finish:'), flush=True)
+        print(str(e), flush=True)
+        return 1
+    return 0
+
+
+def _preparar_jogos(argv):
     data = next((a[7:] for a in argv if a.startswith('--data=')), '') or os.environ.get('RECOMPLAUNCHER_DATA', '')
     # (v0.6.1, Astra R09) a game's input left empty is not a ROM: only the ones with a file
     roms = [(a[2:a.index('=')], a[a.index('=') + 1:]) for a in argv
@@ -1341,6 +1484,10 @@ def motor(argv):
         if len(argv) >= 2 and argv[0] == 'atualizar':
             instalar_seguro(None, argv[1], log, prog, funcao=atualizar)
             dest = argv[1]
+        elif len(argv) >= 3 and argv[0] == 'atualizacao':   # (v0.7) a game update (.cia): --motor atualizacao <cia> <pasta>
+            cia_ = argv[1]
+            instalar_seguro(None, argv[2], log, prog, funcao=lambda d, l, p: instalar_atualizacao(cia_, d, l, p))
+            dest = argv[2]
         elif len(argv) >= 3 and argv[0] == 'instalar':
             instalar_seguro(argv[1], argv[2], log, prog)
             dest = argv[2]

@@ -43,6 +43,8 @@ struct Card
     COLORREF cor = 0;
     bool instalado = false;
     bool incompleto = false;   // the game copied but its native code (DLL) missing: the install stopped in the middle
+    bool v12 = false;          // (v0.7) its 1.2 update is installed (in the game's data folder)
+    bool v12Nativo = false;    // (v0.7) and the update's native code (<dll>_v12.dll) is there
     double gb = 0;
     std::wstring rom;   // the ROM remembered for it (when not installed)
     RECT r {};
@@ -216,6 +218,13 @@ void Atualizar()
         c.instalado = GetFileAttributesExW(cxi.c_str(), GetFileExInfoStandard, &a) != 0;
         c.gb = c.instalado ? (((unsigned long long)a.nFileSizeHigh << 32) | a.nFileSizeLow) / 1073741824.0 : 0;
         c.incompleto = c.instalado && !DllBoa(gDir + c.jogo->dll);
+        // (v0.7) the update: installed by the game's exe in its data folder (title\0004000e\<id>); its own native code
+        wchar_t ad[MAX_PATH * 2] = L"", sub[160];
+        GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2);
+        swprintf(sub, 160, L"\\Pokemon Ultra Moon\\sdmc\\Nintendo 3DS\\00000000000000000000000000000000\\00000000000000000000000000000000\\title\\0004000e\\%08x", c.jogo->tidLow);
+        c.v12 = c.instalado && Existe(std::wstring(ad) + sub);
+        const std::wstring dll = c.jogo->dll;
+        c.v12Nativo = c.v12 && DllBoa(gDir + dll.substr(0, dll.size() - 4) + L"_v12.dll");
     }
 }
 
@@ -712,6 +721,9 @@ std::vector<std::pair<bool, std::wstring>> VerificarItens()
         {
             algum = true;
             if (c.incompleto) mal(std::wstring(c.nome) + T(L": falta o código nativo (a instalação parou no meio). Instale esse jogo de novo.", L": its native code is missing (the install stopped midway). Install this game again."));
+            else if (c.v12 && !c.v12Nativo)   // (v0.7)
+                mal(std::wstring(c.nome) + T(L": a atualização 1.2 está instalada, mas falta o código nativo dela (o jogo roda mais devagar). Abra o instalador e escolha o .cia da atualização de novo.",
+                                             L": the 1.2 update is installed but its native code is missing (the game runs slower). Open the installer and choose the update's .cia again."));
             else if (c.gb < 0.5) mal(std::wstring(c.nome) + T(L": o arquivo do jogo está pequeno demais. Instale esse jogo de novo.", L": the game file is too small. Install this game again."));
             else bom(std::wstring(c.nome) + T(L": instalado", L": installed"));
         }
@@ -953,6 +965,12 @@ std::wstring EstadoJogo(const Card& c, Cor& cor, wchar_t& ic)
         if (!gEN) std::replace(s.begin(), s.end(), L'.', L',');   // 3,45 GB
         ic = 0xE73E;
         cor = Fluent::Ok();
+        if (c.v12)   // (v0.7) the version: "1.2", and a warning when its native code is missing (it runs, slower)
+        {
+            s = (c.v12Nativo ? std::wstring(T(L"Instalado · 1.2 · ", L"Installed · 1.2 · ")) : std::wstring(T(L"Instalado · 1.2 sem código nativo · ", L"Installed · 1.2 without native code · ")))
+                + s.substr(s.find(L"· ") + 2);
+            if (!c.v12Nativo) { ic = 0xE7BA; cor = Fluent::AvisoIc(); }
+        }
         return s;
     }
     if (!c.rom.empty() && Existe(c.rom)) { ic = 0xE8E5; return std::wstring(T(L"Pela ROM: ", L"From ROM: ")) + c.rom.substr(c.rom.find_last_of(L"\\/") + 1); }
