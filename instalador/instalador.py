@@ -568,6 +568,17 @@ def _backup_saves(log):
         log(T(f'Backup do save do {g["nome"]}: {nome}', f'Backup of the {g["nome"]} save: {nome}'))
 
 
+def _pacote_mais_velho(dest):
+    """(v0.7, Astra J05) the program in dest is newer than this package's (by version, or by date when one has no
+    version): the ONE rule for copiar_programa and atualizar"""
+    pd = prog_dir()
+    if not os.path.exists(os.path.join(dest, EXE)):
+        return False
+    v_pac, v_dest = versao_exe(os.path.join(pd, EXE)), versao_exe(os.path.join(dest, EXE))
+    return bool((v_pac and v_dest and v_dest > v_pac) or
+                ((not v_pac or not v_dest) and not _recentes_sao_os_daqui(os.path.join(pd, EXE), os.path.join(dest, EXE))))
+
+
 def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
     """the program of this package into the install folder; False when nothing was copied (same folder, or the folder
     has a newer version)"""
@@ -583,8 +594,7 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
     try:
         recupera_troca(dest)
         v_pac, v_dest = versao_exe(os.path.join(pd, EXE)), versao_exe(os.path.join(dest, EXE))
-        if (v_pac and v_dest and v_dest > v_pac) or \
-                ((not v_pac or not v_dest) and not _recentes_sao_os_daqui(os.path.join(pd, EXE), os.path.join(dest, EXE))):
+        if _pacote_mais_velho(dest):
             log(T(f'O programa desta pasta ({versao_txt(v_dest)}) é mais novo que o deste pacote ({versao_txt(v_pac)}): mantido.',
                   f"The program in this folder ({versao_txt(v_dest)}) is newer than this package's ({versao_txt(v_pac)}): kept."))
             return False
@@ -955,9 +965,27 @@ def atualizar(dest, log, progresso):
     v_pac = versao_exe(os.path.join(prog_dir(), EXE))
     log(T(f'Instalação encontrada: versão {versao_txt(inst["versao"])}, com ', f'Install found: version {versao_txt(inst["versao"])}, with ') +
         ', '.join(j['nome'] for j in inst['jogos']) + '.')
+    mesma = _mesma_pasta(prog_dir(), dest)
+    # (v0.7, Astra J05) an older package never rebuilds the DLLs of a newer install, nor writes "Updated to": refused
+    # before anything (the window greys the button; Enter, the timer and the command line arrive here)
+    if not mesma and _pacote_mais_velho(dest):
+        raise Erro(T(f'Esta pasta já tem uma versão mais nova ({versao_txt(inst["versao"])}) que este pacote ({versao_txt(v_pac)}). Nada foi mudado.',
+                     f'This folder already has a newer version ({versao_txt(inst["versao"])}) than this package ({versao_txt(v_pac)}). Nothing was changed.'))
     _limpa_sobras(dest)
     _confere_livre(dest)
     refazer = [j for j in inst['jogos'] if _nativo_desatualizado(dest, j)]
+    faltam = None
+    if mesma:
+        # (v0.7, Astra J06) run from the install's own folder: the program cannot repair itself from itself. What is
+        # missing is said (by name); the saves are backed up before a DLL is rebuilt
+        try:
+            _confere_pacote()
+        except Erro as e:
+            faltam = str(e)
+            log(T('Não dá para repor o programa a partir da própria pasta: ', "The program can't be repaired from its own folder: ") + faltam)
+            log(T('Baixe o pacote desta versão e rode o Instalador.exe dele para repor.', "Download this version's package and run its Instalador.exe to repair it."))
+        if refazer:
+            _backup_saves(log)
     # (v0.7, Astra I06) every new DLL is made BEFORE anything of the install changes, with the space for all of them
     # checked up front (2 GB for the compilation + each new DLL kept until the end); then the program and all the DLLs
     # go in together. Before: the program went in first and each DLL after it, so a failure on the second game left a
@@ -976,7 +1004,7 @@ def atualizar(dest, log, progresso):
         b = 0.7 * (n + 1) / len(refazer)
         novas.append((info, _gerar_nativo(os.path.join(dest, 'jogo', info['cxi']), info, dest, progresso, a, b - 0.01)))
         ver_cancelado()
-    copiar_programa(dest, log, progresso, 0.7 if refazer else 0.0, 0.95)
+    copiou = copiar_programa(dest, log, progresso, 0.7 if refazer else 0.0, 0.95)
     if novas:
         _sem_volta(log)   # (Astra I05) the program is in: its DLLs go in too
         # (the old marks stay until the new DLLs are in: a publish cut short leaves old pairs marked as old, so the next
@@ -990,7 +1018,15 @@ def atualizar(dest, log, progresso):
             _grava_marca_jogo(dest, info, os.path.join(dest, info['dll']))
     _depois_de_instalar(dest, log)
     with open(os.path.join(dest, 'instalacao.txt'), 'a', encoding='utf-8') as f:
-        f.write(f'Updated to {versao_txt(v_pac)} on {time.strftime("%d/%m/%Y %H:%M")} (from {versao_txt(inst["versao"])})\n')
+        # (Astra J05/J06) the version really there: "Updated to" only when this package's program went in
+        if copiou:
+            f.write(f'Updated to {versao_txt(v_pac)} on {time.strftime("%d/%m/%Y %H:%M")} (from {versao_txt(inst["versao"])})\n')
+        else:
+            f.write(f'Checked on {time.strftime("%d/%m/%Y %H:%M")} (version {versao_txt(inst["versao"])} kept' +
+                    (f', native code rebuilt: {", ".join(i["nome"] for i, _ in novas)}' if novas else '') + ')\n')
+    if faltam:
+        raise Erro(T('O código nativo foi conferido, mas faltam arquivos do programa que só o pacote repõe:\n',
+                     'The native code was checked, but program files are missing that only the package can restore:\n') + faltam)
     progresso(1.0, T('Pronto!', 'Done!'))
     log(T(f'Atualização concluída em {(time.time() - t0) / 60:.1f} min. Os saves continuam.',
           f'Update finished in {(time.time() - t0) / 60:.1f} min. Your saves stay.'))
@@ -1701,6 +1737,8 @@ def motor(argv):
         parar_tudo()   # "cancelar", or the window closed the pipe
     if ent is not None:
         threading.Thread(target=vigia, daemon=True).start()
+    else:   # (v0.7, Astra J10) said, so the window knows Cancel cannot reach this engine
+        print('L ' + T('(sem canal de controle: o cancelamento não chega a este processo)', '(no control channel: cancelling cannot reach this process)'), flush=True)
     ult = [-1.0, '']
 
     def prog(p, t):
@@ -1728,14 +1766,20 @@ def motor(argv):
         print('OK ' + dest, flush=True)
         return 0
     except Cancelado as e:
-        print('CANCELADO ' + str(e), flush=True)
+        print('CANCELADO ' + _esc_linha(str(e)), flush=True)
         return 3
     except Erro as e:
-        print('ERRO ' + str(e).replace('\r', '').replace('\n', '\\n'), flush=True)
+        print('ERRO ' + _esc_linha(str(e)), flush=True)
         return 1
     except Exception:
-        print('ERRO ' + (T('Erro inesperado:\n', 'Unexpected error:\n') + traceback.format_exc()[-1500:]).replace('\n', '\\n'), flush=True)
+        print('ERRO ' + _esc_linha(T('Erro inesperado:\n', 'Unexpected error:\n') + traceback.format_exc()[-1500:]), flush=True)
         return 1
+
+
+def _esc_linha(t):
+    """(v0.7, Astra J11) one line for the window: a backslash doubled FIRST, then a line break as backslash + n (the
+    window undoes it the same way, so a path like D:\novo\nativo.dll stays whole)"""
+    return t.replace('\r', '').replace('\\', '\\\\').replace('\n', '\\n')
 
 
 def rodar_ferramenta():

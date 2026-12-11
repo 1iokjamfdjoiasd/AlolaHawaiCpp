@@ -312,6 +312,7 @@ static std::vector<NumSetting> AzaharSettings()
 
 static std::string ConfigPath() { return gDataDir + "config.ini"; }
 
+static int gIdiomaDisco = -1;   // (v0.7, Astra L05) the language as last read from / written to config.ini
 static void LoadConfig()
 {
     // defaults that differ from Azahar's
@@ -332,6 +333,7 @@ static void LoadConfig()
     }
     auto num = [&](const char* k, int def) { auto it = kv.find(k); return it == kv.end() ? def : atoi(it->second.c_str()); };
     gCfg.lang = num("idioma", gCfg.lang);
+    gIdiomaDisco = gCfg.lang;
     gCfg.theme = num("tema", gCfg.theme);
     gCfg.temaMenu = std::clamp(num("tema_menu", gCfg.temaMenu), 0, 1);
     gCfg.destaque = std::clamp(num("destaque_menu", gCfg.destaque), 0, 6);
@@ -410,6 +412,19 @@ static void LoadConfig()
 static void SaveConfig()
 {
     if (getenv("PORTE_HIDDEN")) return;   // background tests never write the settings (they mute the sound)
+    // (v0.7, Astra L05) the launcher (kept open) may have changed the language in the file since it was read: when the
+    // game itself did not change it, the file's choice is kept (before: any save of the game put the old one back)
+    {
+        std::ifstream g(P(ConfigPath()));
+        for (std::string line; std::getline(g, line);)
+            if (line.rfind("idioma=", 0) == 0)
+            {
+                const int d = atoi(line.c_str() + 7);
+                if (d != gIdiomaDisco && gCfg.lang == gIdiomaDisco && (d == 0 || d == 1)) gCfg.lang = d;
+                break;
+            }
+    }
+    gIdiomaDisco = gCfg.lang;
     std::ofstream f(P(ConfigPath()));
     f << "# " << kVersion << "\n"
       << "idioma=" << gCfg.lang << "\n" << "tema=" << gCfg.theme << "\n" << "tema_menu=" << gCfg.temaMenu << "\n" << "destaque_menu=" << gCfg.destaque << "\n" << "transparencia_menu=" << gCfg.glass << "\n"
@@ -5626,6 +5641,11 @@ static void LeMarcaRestauracao()
     DeleteFileW(markPath.c_str());
     gSaveRestaurado = true;
 }
+#ifdef PORTE_GAME_UM
+static bool gJogoConfirmado = false;   // (v0.7, Astra L12) the four games share this exe: the name is known only after the ROM is read
+#else
+static const bool gJogoConfirmado = true;
+#endif
 static void Sessao(const char* estado, unsigned long codigo = 0)
 {
     if (FILE* f = _wfopen(Widen(gDataDir + "sessao.txt").c_str(), L"w"))
@@ -5633,7 +5653,7 @@ static void Sessao(const char* estado, unsigned long codigo = 0)
         char quando[32];
         const time_t t = time(nullptr);
         strftime(quando, sizeof(quando), "%Y-%m-%d %H:%M:%S", localtime(&t));
-        fprintf(f, "estado=%s\ncodigo=%08lX\nquando=%s\njogo=%s\nversao=%s\n", estado, codigo, quando, kGameName, kVersion);
+        fprintf(f, "estado=%s\ncodigo=%08lX\nquando=%s\njogo=%s\nversao=%s\n", estado, codigo, quando, gJogoConfirmado ? kGameName : "?", kVersion);
         fclose(f);
     }
 }
@@ -6005,6 +6025,8 @@ int main(int argc, char** argv)
         Jogos::gAtual = j;
         static const std::string name = std::string("Pokémon ") + j->nome;
         kGameName = name.c_str();
+        gJogoConfirmado = true;
+        if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");   // (Astra L12) now with the real title
         SDL_SetWindowTitle(gWindow.win, kGameName);
         if (gCfg.saveBackup && (!getenv("PORTE_HIDDEN") || getenv("PORTE_AUTOLOAD_TESTE"))) BackupGameSave();   // Saves > Backup automático
         fprintf(stderr, "jogo: %s\n", kGameName);

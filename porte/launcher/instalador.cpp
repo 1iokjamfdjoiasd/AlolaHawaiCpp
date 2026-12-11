@@ -244,12 +244,17 @@ void Saida(const std::wstring& s)   // (test aid) INSTALADOR_SAIDA=<file>
 }
 
 // ---- the engine
-DWORD WINAPI Leitor(void* h)
+// (v0.7, Astra J03/J04) each attempt has its number and its own handles: a message of an older attempt never touches
+// the current one, and the reader exists (suspended) BEFORE the engine starts - no engine without someone reading it
+unsigned gGer = 0;
+struct CtxMotor { HANDLE out; HANDLE proc; unsigned ger; };
+DWORD WINAPI Leitor(void* a)
 {
+    CtxMotor* c = (CtxMotor*)a;
     std::string buf;
     char b[4096];
     DWORD n = 0;
-    while (ReadFile((HANDLE)h, b, sizeof(b), &n, nullptr) && n)
+    while (ReadFile(c->out, b, sizeof(b), &n, nullptr) && n)
     {
         buf.append(b, n);
         size_t p;
@@ -258,14 +263,16 @@ DWORD WINAPI Leitor(void* h)
             std::string l = buf.substr(0, p);
             buf.erase(0, p + 1);
             if (!l.empty() && l.back() == '\r') l.pop_back();
-            PostMessageW(gJan, WM_LINHA, 0, (LPARAM)new std::wstring(Wide(l)));
+            PostMessageW(gJan, WM_LINHA, c->ger, (LPARAM)new std::wstring(Wide(l)));
         }
     }
-    CloseHandle((HANDLE)h);
-    WaitForSingleObject(gProc, INFINITE);
+    CloseHandle(c->out);
+    if (!c->proc) { delete c; return 0; }   // (the engine never started: nothing to report)
+    WaitForSingleObject(c->proc, INFINITE);
     DWORD code = 1;
-    GetExitCodeProcess(gProc, &code);
-    PostMessageW(gJan, WM_FIM, code, 0);
+    GetExitCodeProcess(c->proc, &code);
+    PostMessageW(gJan, WM_FIM, code, c->ger);
+    delete c;
     return 0;
 }
 bool IniciaMotor()
@@ -283,7 +290,18 @@ bool IniciaMotor()
                     : L"instalar \"" + gRom + L"\" \"" + SemBarra(gDest) + L"\"";
     SECURITY_ATTRIBUTES sa { sizeof(sa), nullptr, TRUE };
     HANDLE outR = nullptr, outW = nullptr, inR = nullptr, inW = nullptr;
-    if (!CreatePipe(&outR, &outW, &sa, 0) || !CreatePipe(&inR, &inW, &sa, 0)) return false;
+    if (!CreatePipe(&outR, &outW, &sa, 0))
+    {
+        gErro = T(L"Não consegui preparar a comunicação com o instalador_motor.exe.", L"Could not set up the link with instalador_motor.exe.");
+        return false;
+    }
+    if (!CreatePipe(&inR, &inW, &sa, 0))   // (Astra J03) the first pair is closed too
+    {
+        CloseHandle(outR);
+        CloseHandle(outW);
+        gErro = T(L"Não consegui preparar a comunicação com o instalador_motor.exe.", L"Could not set up the link with instalador_motor.exe.");
+        return false;
+    }
     SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOW si { sizeof(si) };
@@ -291,21 +309,35 @@ bool IniciaMotor()
     si.hStdOutput = outW;
     si.hStdError = outW;
     si.hStdInput = inR;
+    CtxMotor* ctx = new CtxMotor { outR, nullptr, gGer + 1 };
+    HANDLE leitor = CreateThread(nullptr, 0, Leitor, ctx, CREATE_SUSPENDED, nullptr);
+    if (!leitor)
+    {
+        delete ctx;
+        CloseHandle(outR); CloseHandle(outW); CloseHandle(inR); CloseHandle(inW);
+        gErro = T(L"Não consegui iniciar a leitura do instalador_motor.exe. Feche outros programas e tente de novo.",
+                  L"Could not start reading instalador_motor.exe. Close other programs and try again.");
+        return false;
+    }
     PROCESS_INFORMATION pi {};
     const BOOL ok = CreateProcessW(motor.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, gDirExe.c_str(), &si, &pi);
     CloseHandle(outW);
     CloseHandle(inR);
     if (!ok)
     {
-        CloseHandle(outR);
         CloseHandle(inW);
+        ResumeThread(leitor);   // (it finds the pipe closed at once, closes its end and goes, reporting nothing)
+        CloseHandle(leitor);
         gErro = T(L"Não consegui iniciar o instalador_motor.exe (o antivírus bloqueou?).", L"Could not start instalador_motor.exe (blocked by an antivirus?).");
         return false;
     }
     CloseHandle(pi.hThread);
+    ctx->proc = pi.hProcess;
+    gGer = ctx->ger;
     gProc = pi.hProcess;
     gEntrada = inW;
-    if (HANDLE t = CreateThread(nullptr, 0, Leitor, outR, 0, nullptr)) CloseHandle(t);
+    ResumeThread(leitor);
+    CloseHandle(leitor);
     return true;
 }
 struct Baixa { std::wstring url; };
@@ -358,7 +390,7 @@ DWORD WINAPI BaixaPacote(void* arg)
                                 if (total) { const int pc = (int)(got * 1000 / total); if (pc != last) { last = pc; PostMessageW(gJan, WM_PACOTE_PROG, pc, 0); } }
                             }
                             if (total && got != total) ok = false;
-                            fclose(f);
+                            if (fclose(f) != 0) ok = false;   // (v0.7, Astra J07) a zip not written whole is not opened
                         }
                         else if (st != 200) erro = std::wstring(T(L"O GitHub respondeu ", L"GitHub answered ")) + std::to_wstring(st) + L".";
                     }
@@ -387,6 +419,22 @@ DWORD WINAPI BaixaPacote(void* arg)
         }
         ok = code == 0 && Existe(pasta + L"Instalador.exe") && Existe(pasta + kMotor) && Existe(pasta + kExe) && Existe(pasta + kLauncher);
         if (!ok) erro = T(L"O pacote baixado veio incompleto. Tente de novo.", L"The downloaded package is incomplete. Try again.");
+        // (v0.7, Astra J07) the version inside must be the one offered (the tag "v0.7.0-alpha" vs the exe's 0.7.0.x)
+        if (ok && !gVersaoNova.empty())
+        {
+            std::vector<int> tag;
+            for (size_t i = 0; i < gVersaoNova.size() && tag.size() < 3;)
+                if (iswdigit(gVersaoNova[i])) { int v = 0; while (i < gVersaoNova.size() && iswdigit(gVersaoNova[i])) v = v * 10 + (gVersaoNova[i++] - L'0'); tag.push_back(v); }
+                else if (tag.empty() || gVersaoNova[i] == L'.') i++;
+                else break;
+            const std::vector<int> dentro = VersaoExe(pasta + kExe);
+            if (tag.size() == 3 && (dentro.size() < 3 || !std::equal(tag.begin(), tag.end(), dentro.begin())))
+            {
+                ok = false;
+                erro = std::wstring(T(L"O pacote baixado não é a versão ", L"The downloaded package is not version ")) + gVersaoNova +
+                       T(L" (veio ", L" (it is ") + VersaoTxt(dentro) + T(L"). Nada foi instalado.", L"). Nothing was installed.");
+            }
+        }
         if (gParaDown) { ok = false; erro = T(L"Atualização cancelada.", L"Update cancelled."); }   // (asked during the unpacking)
     }
     else if (gParaDown) erro = T(L"Atualização cancelada.", L"Update cancelled.");
@@ -406,6 +454,7 @@ DWORD WINAPI BaixaPacote(void* arg)
 }
 void ComecaPacote()
 {
+    if (gEstado != FORM) return;   // (v0.7, Astra J08) something already started (a manual action before the timer)
     if (!Atualiza::LinkNosso(Utf8(gUrlNova)) && !getenv("INSTALADOR_TESTE_URL"))   // (only this project's releases)
     {
         gErro = T(L"Link de atualização desconhecido: nada foi baixado.", L"Unknown update link: nothing was downloaded.");
@@ -426,6 +475,13 @@ void Comecar()
     // (a .cia in the ROM field - the tests' INSTALADOR_ROM, or "All files" in the picker: it is the update)
     if (!gRom.empty() && EhCia(gRom)) { gCia = gRom; gCiaNome = gRomNome; gRom.clear(); gRomNome.clear(); }
     gAtualizando = ModoAtualizar();
+    // (v0.7, Astra J05) the same rule as the greyed-out button: Enter / the timer reach here without the button
+    if (gAtualizando && gInst.versao.size() == 4 && gVerPac.size() == 4 && gInst.versao > gVerPac)
+    {
+        gErro = std::wstring(T(L"Esta pasta já tem uma versão mais nova (", L"This folder already has a newer version (")) + VersaoTxt(gInst.versao) +
+                T(L") que este pacote. Nada foi mudado.", L") than this package. Nothing was changed.");
+        return;
+    }
     gModoCia = !gAtualizando && gRom.empty() && !gCia.empty();   // (v0.7) the update alone
     gCiaDepois = !gAtualizando && !gRom.empty() && !gCia.empty();   // the game, then its update
     gFase1Ok = false;
@@ -485,10 +541,16 @@ void Cancelar()
 {
     if (gBaixandoPacote) { gParaDown = true; gCancelando = true; gEtapa = T(L"Cancelando…", L"Cancelling…"); return; }
     if (gEstado != TRABALHO || gCancelando) return;
+    // (v0.7, Astra J10) "Cancelling" only when the request reached the engine; otherwise it is said, and Cancel stays
+    DWORD n = 0;
+    if (!gEntrada || !WriteFile(gEntrada, "cancelar\n", 9, &n, nullptr) || n != 9)
+    {
+        gErro = T(L"Não consegui pedir ao instalador para parar: ele continua até terminar (nada fica pela metade).",
+                  L"Could not ask the installer to stop: it carries on until it ends (nothing is left half-done).");
+        return;
+    }
     gCancelando = true;
     gEtapa = T(L"Cancelando… (o que esta instalação copiou é apagado)", L"Cancelling… (what this installation copied is deleted)");
-    DWORD n = 0;
-    WriteFile(gEntrada, "cancelar\n", 9, &n, nullptr);
 }
 
 // ---- pickers
@@ -853,8 +915,14 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         {
             const std::wstring d = SemBarra(gDest) + L"\\";
             const std::wstring l = Existe(d + kLauncher) ? d + kLauncher : d + kExe;
-            ShellExecuteW(w, L"open", l.c_str(), nullptr, d.c_str(), SW_SHOWNORMAL);
-            DestroyWindow(w);
+            // (v0.7, Astra J09) closed only when it opened; otherwise the reason and the file, and the window stays
+            if ((INT_PTR)ShellExecuteW(w, L"open", l.c_str(), nullptr, d.c_str(), SW_SHOWNORMAL) > 32) DestroyWindow(w);
+            else
+            {
+                gErro = std::wstring(T(L"Não consegui abrir ", L"Could not open ")) + l +
+                        T(L" (sumiu, ou o antivírus bloqueou). Abra a pasta e tente de novo.", L" (missing, or blocked by an antivirus). Open the folder and try again.");
+                MessageBoxW(w, gErro.c_str(), T(L"Instalador", L"Installer"), MB_ICONERROR);
+            }
         }
         return 0;
     }
@@ -867,6 +935,7 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         std::wstring* l = (std::wstring*)lp;
         const std::wstring s = *l;
         delete l;
+        if ((unsigned)wp != gGer) return 0;   // (Astra J04) an older attempt
         Saida(s);
         if (s.rfind(L"P ", 0) == 0)
         {
@@ -883,21 +952,30 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         else if (s.rfind(L"OK ", 0) == 0) { gEstado = PRONTO; gProg = 1; gEtapa = gAtualizando ? T(L"Pronto. Os saves continuam.", L"Done. Your saves stay.") : T(L"Pronto. A ROM original já pode ser guardada.", L"Done. The original ROM can now be stored away."); }
         else if (s.rfind(L"ERRO ", 0) == 0 || s.rfind(L"CANCELADO ", 0) == 0)
         {
-            std::wstring msg = s.substr(s.find(L' ') + 1);
-            for (size_t p; (p = msg.find(L"\\n")) != std::wstring::npos;) msg.replace(p, 2, L" ");
+            // (v0.7, Astra J11) the engine escapes "\" as "\\" and a line break as "\n": undone symmetrically, so a path
+            // like D:\novo\nativo.dll stays whole
+            const std::wstring cru = s.substr(s.find(L' ') + 1);
+            std::wstring msg;
+            for (size_t p = 0; p < cru.size(); p++)
+            {
+                if (cru[p] == L'\\' && p + 1 < cru.size() && cru[p + 1] == L'\\') { msg += L'\\'; p++; }
+                else if (cru[p] == L'\\' && p + 1 < cru.size() && cru[p + 1] == L'n') { msg += L' '; p++; }
+                else msg += cru[p];
+            }
             gErro = msg;
-            gEstado = FORM;
             gLog.push_back(msg);
+            // (Astra J04) the form comes back on WM_FIM, once the engine has really ended: no new attempt before that
         }
         else if (!s.empty()) gLog.push_back(s);   // (anything else the engine printed)
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
     case WM_FIM:   // the engine ended
+        if ((unsigned)lp != gGer) return 0;   // (Astra J04) an older attempt
         if (gEntrada) { CloseHandle(gEntrada); gEntrada = nullptr; }
         if (gProc) { CloseHandle(gProc); gProc = nullptr; }
         // (11/12) ROM + update: the game ended well - now the update, on the same folder
-        if (gCiaDepois && gFase1Ok && gEstado == TRABALHO && !gCancelando)
+        if (gCiaDepois && gFase1Ok && gEstado == TRABALHO && !gCancelando && gErro.empty())
         {
             gCiaDepois = false;
             gModoCia = true;
@@ -908,7 +986,8 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             gEstado = FORM;   // (could not start the engine: gErro says why)
         }
         gCiaDepois = false;
-        if (gEstado == TRABALHO)   // it ended without saying how
+        if (gEstado == TRABALHO && !gErro.empty()) gEstado = FORM;   // (it said ERRO / CANCELADO)
+        else if (gEstado == TRABALHO)   // it ended without saying how
         {
             gEstado = FORM;
             gErro = std::wstring(T(L"O instalador_motor.exe parou sem terminar (código ", L"instalador_motor.exe stopped before finishing (code ")) + std::to_wstring(wp) + L").";
@@ -970,7 +1049,7 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         KillTimer(w, wp);
         if (wp == 1) { Comecar(); if (gEstado == FORM) { Saida(L"erro " + gErro); DestroyWindow(w); } }
-        else if (wp == 3) { if (gUrlNova.empty()) Comecar(); else ComecaPacote(); if (gEstado == FORM && gAuto) { Saida(L"erro " + gErro); DestroyWindow(w); } }
+        else if (wp == 3 && gEstado == FORM) { if (gUrlNova.empty()) Comecar(); else ComecaPacote(); if (gEstado == FORM && gAuto) { Saida(L"erro " + gErro); DestroyWindow(w); } }
         else if (wp == 2) Fechar(w);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
