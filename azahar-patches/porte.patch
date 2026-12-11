@@ -278,10 +278,10 @@ index 96877a9..4d54567 100644
      std::unique_ptr<Sink> sink;
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
-index 0000000..d31e0d1
+index 0000000..266a89b
 --- /dev/null
 +++ b/src/common/porte_counters.h
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,18 @@
 +#pragma once
 +// PORTE (22/11): counters read by the frontend's advanced log (Sistema > Log avançado)
 +#include <atomic>
@@ -296,6 +296,9 @@ index 0000000..d31e0d1
 +inline std::atomic<unsigned long long> g_porte_touch_calls{0}, g_porte_touch_visits{0};
 +inline std::atomic<unsigned long long> g_porte_rep_calls{0}, g_porte_rep_req{0}, g_porte_rep_used{0}, g_porte_rep_refused{0},
 +    g_porte_rep_tables{0};
++// (11/12, v0.7) the game's update (1.2) installed in the shared data folder is NOT loaded: this install has no native
++// code for it, so it runs the base game (1.0) - fast, and its 1.0 states load. Set by the frontend before the game loads
++inline bool g_porte_sem_atualizacao = false;
 +} // namespace Common
 diff --git a/src/common/slot_vector.h b/src/common/slot_vector.h
 index 204630a..dbd0cb8 100644
@@ -664,6 +667,28 @@ index dd1cefe..04fac2f 100644
  /// Orientation of the 3DS displays
  enum class DisplayOrientation {
      Landscape,        // Default orientation of the 3DS
+diff --git a/src/core/loader/ncch.cpp b/src/core/loader/ncch.cpp
+index 842453f..dffc3ac 100644
+--- a/src/core/loader/ncch.cpp
++++ b/src/core/loader/ncch.cpp
+@@ -11,6 +11,7 @@
+ #include "common/file_util.h"
+ #include "common/literals.h"
+ #include "common/logging/log.h"
++#include "common/porte_counters.h"
+ #include "common/settings.h"
+ #include "common/string_util.h"
+ #include "common/swap.h"
+@@ -301,7 +302,8 @@ ResultStatus AppLoader_NCCH::Load(std::shared_ptr<Kernel::Process>& process) {
+ 
+     bool is_dlp_child = (ncch_program_id & 0xFFFFFFFF00000000) == DLP_CHILD_TID_HIGH;
+ 
+-    if (!is_dlp_child) {
++    // PORTE (11/12, v0.7): this install runs the base game even with an update installed (no native code for it)
++    if (!is_dlp_child && !Common::g_porte_sem_atualizacao) {
+         u64 update_tid = (ncch_program_id & 0xFFFFFFFFULL) | UPDATE_TID_HIGH;
+         update_ncch.OpenFile(
+             Service::AM::GetTitleContentPath(Service::FS::MediaType::SDMC, update_tid));
 diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
 index 9cfca48..71e5bbf 100644
 --- a/src/core/perf_stats.cpp

@@ -844,6 +844,14 @@ ATUALIZACOES = {
     0x0004000E001B5100: {'nome': 'Pokémon Ultra Moon', 'base': 0x00040000001B5100, 'cxi': 'momiji.cxi',
                          'dll': 'momiji_nativo_v12.dll', 'suf': '_ultramoon_v12', 'extras': 'extras_ultramoon_12.txt',
                          'versao': 2080, 'versao_txt': '1.2'},
+    # (11/12) Ultra Sun 1.2: entries straight from the Solstice map (CC0), which is of this very version
+    0x0004000E001B5000: {'nome': 'Pokémon Ultra Sun', 'base': 0x00040000001B5000, 'cxi': 'ultrasun.cxi',
+                         'dll': 'nativo_ultrasun_v12.dll', 'suf': '_ultrasun_v12', 'extras': 'extras_ultrasun_12.txt',
+                         'versao': 2080, 'versao_txt': '1.2'},
+    # (11/12) Moon 1.2: the 1.0 entries (extras_sunmoon.txt) found again in the 1.2 code by their bytes (B/BL masked)
+    0x0004000E00175E00: {'nome': 'Pokémon Moon', 'base': 0x0004000000175E00, 'cxi': 'moon.cxi',
+                         'dll': 'nativo_moon_v12.dll', 'suf': '_moon_v12', 'extras': 'extras_moon_12.txt',
+                         'versao': 2112, 'versao_txt': '1.2'},
 }
 
 
@@ -866,8 +874,8 @@ def ler_cia(path):
         raise Erro(T('Esse arquivo não é um .cia de 3DS (ou está criptografado).', 'That file is not a 3DS .cia (or it is encrypted).'))
     pid = struct.unpack_from('<Q', n, 0x118)[0]
     if pid not in ATUALIZACOES:
-        raise Erro(T(f'Esse .cia não é uma atualização suportada (programa {pid:016X}). Por enquanto: a 1.2 do Ultra Moon.',
-                     f'That .cia is not a supported update (program {pid:016X}). For now: the Ultra Moon 1.2.'))
+        raise Erro(T(f'Esse .cia não é uma atualização suportada (programa {pid:016X}). Por enquanto: a 1.2 do Ultra Moon, do Ultra Sun e do Moon.',
+                     f'That .cia is not a supported update (program {pid:016X}). For now: the Ultra Moon, Ultra Sun and Moon 1.2.'))
     if not n[0x18F] & 4:
         raise Erro(T('Essa atualização está criptografada. Use a sua cópia descriptografada.', 'That update is encrypted. Use your decrypted copy.'))
     info = ATUALIZACOES[pid]
@@ -1283,48 +1291,50 @@ def _assinatura(info):
 
 
 def preparar(argv):
-    """the games (--rom-*), then (v0.7) the Ultra Moon 1.2 update (--upd-um=<cia>) on top of the built Ultra Moon"""
+    """the games (--rom-*), then (v0.7) the 1.2 updates (--upd-um=<cia>, --upd-us=<cia>) on top of the built games"""
     _saida_utf8()
     r = _preparar_jogos(argv)
     if r != 0:
         return r
-    cia = next((a.split('=', 1)[1] for a in argv if a.startswith('--upd-um=') and a.split('=', 1)[1].strip()), '')
-    if not cia:
-        return 0
     data = next((a[7:] for a in argv if a.startswith('--data=')), '') or os.environ.get('RECOMPLAUNCHER_DATA', '')
     dest = os.path.join(data, 'build')
-    pid = 0x0004000E001B5100
-    upd = dict(ATUALIZACOES[pid], program_id=pid)
-    # already built by this translator (the mark), its DLL there: nothing to do - the .cia is not even read (it may be gone)
-    try:
-        with open(_marca(dest, upd), encoding='utf-8', errors='replace') as f:
-            campos = f.read().strip().split('|')
-        feito = len(campos) >= 2 and campos[0] == GERADOR_VERSAO and campos[1] == f'{pid:016X}'
-    except OSError:
-        feito = False
-    dll = os.path.join(dest, upd['dll'])
-    if feito and os.path.isfile(dll) and os.path.getsize(dll) >= (1 << 20) and not os.environ.get('INSTALADOR_FORCAR_NATIVO'):
-        print('progress 1 Already built', flush=True)
-        return 0
-    if not os.path.isfile(cia):
-        print('wrong-input upd-um ' + T('Esse arquivo não existe mais. Escolha a atualização de novo.', 'That file is no longer there. Choose the update again.'), flush=True)
-        return 1
-    try:
-        ler_cia(cia)
-    except (Erro, OSError) as e:
-        print(f'wrong-input upd-um {e}', flush=True)
-        return 1
+    # (11/12) one input per update this port supports (the RecompLauncher's ids)
+    for entrada, pid in (('upd-um', 0x0004000E001B5100), ('upd-us', 0x0004000E001B5000), ('upd-moon', 0x0004000E00175E00)):
+        cia = next((a.split('=', 1)[1] for a in argv if a.startswith(f'--{entrada}=') and a.split('=', 1)[1].strip()), '')
+        if not cia:
+            continue
+        upd = dict(ATUALIZACOES[pid], program_id=pid)
+        # already built by this translator (the mark), its DLL there: nothing to do - the .cia is not even read (it may be gone)
+        try:
+            with open(_marca(dest, upd), encoding='utf-8', errors='replace') as f:
+                campos = f.read().strip().split('|')
+            feito = len(campos) >= 2 and campos[0] == GERADOR_VERSAO and campos[1] == f'{pid:016X}'
+        except OSError:
+            feito = False
+        dll = os.path.join(dest, upd['dll'])
+        if feito and os.path.isfile(dll) and os.path.getsize(dll) >= (1 << 20) and not os.environ.get('INSTALADOR_FORCAR_NATIVO'):
+            print('progress 1 Already built', flush=True)
+            continue
+        if not os.path.isfile(cia):
+            print(f'wrong-input {entrada} ' + T('Esse arquivo não existe mais. Escolha a atualização de novo.', 'That file is no longer there. Choose the update again.'), flush=True)
+            return 1
+        try:
+            if ler_cia(cia)[0] != pid:
+                raise Erro(T(f'Essa não é a atualização do {upd["nome"]}.', f'That is not the {upd["nome"]} update.'))
+        except (Erro, OSError) as e:
+            print(f'wrong-input {entrada} {e}', flush=True)
+            return 1
 
-    def prog(p, t):
-        print(f'progress {p:.3f} {t}', flush=True)
-    try:
-        instalar_seguro(None, dest, lambda t: print(t, flush=True), prog,
-                        funcao=lambda d, l, p: instalar_atualizacao(cia, prog_dir(), l, p, dados_build=d,
-                                                                    env_extra={'RECOMPLAUNCHER_DATA': data}))
-    except Erro as e:
-        print(T('A preparação da atualização não terminou:', 'The setup of the update did not finish:'), flush=True)
-        print(str(e), flush=True)
-        return 1
+        def prog(p, t):
+            print(f'progress {p:.3f} {t}', flush=True)
+        try:
+            instalar_seguro(None, dest, lambda t: print(t, flush=True), prog,
+                            funcao=lambda d, l, p, cia=cia: instalar_atualizacao(cia, prog_dir(), l, p, dados_build=d,
+                                                                                 env_extra={'RECOMPLAUNCHER_DATA': data}))
+        except Erro as e:
+            print(T('A preparação da atualização não terminou:', 'The setup of the update did not finish:'), flush=True)
+            print(str(e), flush=True)
+            return 1
     return 0
 
 

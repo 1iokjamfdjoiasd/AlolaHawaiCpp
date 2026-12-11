@@ -721,9 +721,9 @@ std::vector<std::pair<bool, std::wstring>> VerificarItens()
         {
             algum = true;
             if (c.incompleto) mal(std::wstring(c.nome) + T(L": falta o código nativo (a instalação parou no meio). Instale esse jogo de novo.", L": its native code is missing (the install stopped midway). Install this game again."));
-            else if (c.v12 && !c.v12Nativo)   // (v0.7)
-                mal(std::wstring(c.nome) + T(L": a atualização 1.2 está instalada, mas falta o código nativo dela (o jogo roda mais devagar). Abra o instalador e escolha o .cia da atualização de novo.",
-                                             L": the 1.2 update is installed but its native code is missing (the game runs slower). Open the installer and choose the update's .cia again."));
+            else if (c.v12 && !c.v12Nativo)   // (v0.7; 11/12: this install then runs the base game, 1.0 - not an error)
+                bom(std::wstring(c.nome) + T(L": instalado (roda a 1.0: esta instalação não tem o código nativo da 1.2; para usá-la aqui, escolha o .cia no instalador)",
+                                             L": installed (runs 1.0: this install has no native code for the 1.2; to use it here, choose the .cia in the installer)"));
             else if (c.gb < 0.5) mal(std::wstring(c.nome) + T(L": o arquivo do jogo está pequeno demais. Instale esse jogo de novo.", L": the game file is too small. Install this game again."));
             else bom(std::wstring(c.nome) + T(L": instalado", L": installed"));
         }
@@ -965,11 +965,10 @@ std::wstring EstadoJogo(const Card& c, Cor& cor, wchar_t& ic)
         if (!gEN) std::replace(s.begin(), s.end(), L'.', L',');   // 3,45 GB
         ic = 0xE73E;
         cor = Fluent::Ok();
-        if (c.v12)   // (v0.7) the version: "1.2", and a warning when its native code is missing (it runs, slower)
+        if (c.v12)   // (v0.7) the version: "1.2" with its native code; without it this install runs the base game (11/12)
         {
-            s = (c.v12Nativo ? std::wstring(T(L"Instalado · 1.2 · ", L"Installed · 1.2 · ")) : std::wstring(T(L"Instalado · 1.2 sem código nativo · ", L"Installed · 1.2 without native code · ")))
+            s = (c.v12Nativo ? std::wstring(T(L"Instalado · 1.2 · ", L"Installed · 1.2 · ")) : std::wstring(T(L"Instalado · 1.0 · ", L"Installed · 1.0 · ")))
                 + s.substr(s.find(L"· ") + 2);
-            if (!c.v12Nativo) { ic = 0xE7BA; cor = Fluent::AvisoIc(); }
         }
         return s;
     }

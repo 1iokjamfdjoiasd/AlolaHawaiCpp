@@ -1,4 +1,5 @@
 // Ultra Moon recompiled: loading momiji_nativo.dll, patching the game code, running the C code.
+#include "common/porte_counters.h"
 #include "recomp_host.h"
 #include "jogos.h"
 #include "core/loader/loader.h"
@@ -892,7 +893,9 @@ bool Start(Core::System& system, const std::wstring& exeDir)
             snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)jogo.tidLow);
             const std::string sd = FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
                                    "Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" + sub;
-            if (FileUtil::Exists(sd))
+            // (11/12, v0.7) unless this install runs the base game (the frontend did not load the update: then the code
+            // in memory IS the 1.0 this DLL was made from)
+            if (FileUtil::Exists(sd) && !Common::g_porte_sem_atualizacao)
             {
                 fprintf(stderr, "recomp: há uma ATUALIZAÇÃO instalada deste jogo (%s) e esta DLL não diz de que versão é: código "
                                 "nativo desligado, só o emulador\n", sd.c_str());

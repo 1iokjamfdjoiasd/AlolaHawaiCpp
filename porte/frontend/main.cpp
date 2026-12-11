@@ -2213,6 +2213,7 @@ static std::string EstadoVersaoPath(int slot)
 }
 static bool AtualizacaoInstalada()
 {
+    if (Common::g_porte_sem_atualizacao) return false;   // (11/12, v0.7) this install runs the base game: its 1.0 states load
     char sub[64];
     snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)(gProgramId & 0xFFFFFFFF));
     return FileUtil::Exists(FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
@@ -5950,8 +5951,21 @@ int main(int argc, char** argv)
             {
                 std::wstring v12 = Jogos::gAtual->dll;
                 v12 = v12.substr(0, v12.size() - 4) + L"_v12.dll";
-                nativeDll = GetFileAttributesW((Jogos::PastaMontada(dir) + v12).c_str()) != INVALID_FILE_ATTRIBUTES;
-                fprintf(stderr, "motor: atualização instalada; código nativo da atualização %s\n", nativeDll ? "presente" : "ausente: JIT");
+                const bool temV12 = GetFileAttributesW((Jogos::PastaMontada(dir) + v12).c_str()) != INVALID_FILE_ATTRIBUTES;
+                // (11/12, v0.7) the update lives in the data folder all installs share: an install WITHOUT its native code
+                // (another folder, an older version) runs the base game instead - fast and with its 1.0 states - rather
+                // than the update through the slow JIT. PORTE_USAR_ATUALIZACAO=1: the update anyway (test)
+                const char* forca = getenv("PORTE_USAR_ATUALIZACAO");
+                if (temV12 || (forca && atoi(forca) == 1))
+                {
+                    nativeDll = temV12;
+                    fprintf(stderr, "motor: atualização instalada; código nativo da atualização %s\n", nativeDll ? "presente" : "ausente: JIT");
+                }
+                else
+                {
+                    Common::g_porte_sem_atualizacao = true;
+                    fprintf(stderr, "motor: atualização instalada, mas esta instalação não tem o código nativo dela: roda a versão base (1.0)\n");
+                }
             }
         }
         const bool useJit = !nativeDll || (rec && atoi(rec) == 0) || (motor && strcmp(motor, "jit") == 0);
@@ -6436,17 +6450,16 @@ int main(int argc, char** argv)
                 fprintf(stderr, "teste: memoria gravada (%zu MB de FCRAM)\n", fc >> 20);
             }
             static std::vector<std::pair<int, Uint64>> path;   // button (-1 = wait), end time (ms after start)
+            static std::vector<int> path2;                       // (11/12) a second key held with it ("r+B2000" = run right)
             static bool pathRead = false;
-            static int pathHeld = -1;
+            static int pathHeld = -1, pathHeld2 = -1;
             if (!pathRead)
             {
                 pathRead = true;
                 if (const char* ps = GETENV_ONCE("PORTE_PATH"))
                 {
                     Uint64 end = (Uint64)(GETENV_ONCE("PORTE_PATHAT") ? atof(GETENV_ONCE("PORTE_PATHAT")) * 1000 : 3000);
-                    for (const char* c = ps; *c;)
-                    {
-                        const char k = *c++;
+                    auto tecla = [](char k) {
                         int b = -1;
                         switch (k)
                         {
@@ -6456,24 +6469,39 @@ int main(int argc, char** argv)
                         case 'S': b = B_Start; break; case 'E': b = B_Select; break;
                         default: b = -1; break;
                         }
+                        return b;
+                    };
+                    for (const char* c = ps; *c;)
+                    {
+                        const int b = tecla(*c++);
+                        int b2 = -1;
+                        if (*c == '+' && c[1]) { b2 = tecla(c[1]); c += 2; }
                         end += strtoul(c, (char**)&c, 10);
                         path.push_back({ b, end });
+                        path2.push_back(b2);
                         if (*c == ',') c++;
                     }
                     fprintf(stderr, "teste: roteiro de %zu passos, termina em %.1f s\n", path.size(), path.empty() ? 0.0 : path.back().second / 1000.0);
                 }
             }
-            int want = -1;
+            int want = -1, want2 = -1;
             Uint64 begin = (Uint64)(GETENV_ONCE("PORTE_PATHAT") ? atof(GETENV_ONCE("PORTE_PATHAT")) * 1000 : 3000);
-            for (auto& [b, end] : path)
+            for (size_t pi = 0; pi < path.size(); pi++)
             {
+                const auto& [b, end] = path[pi];
                 if (el < end)
                 {
                     // a press is released for the last 60 ms so the same key twice counts twice
-                    if (el >= begin && el + 60 < end) want = b;
+                    if (el >= begin && el + 60 < end) { want = b; want2 = path2[pi]; }
                     break;
                 }
                 begin = end;
+            }
+            if (want2 != pathHeld2)
+            {
+                if (pathHeld2 >= 0) InputCommon::GetKeyboard()->ReleaseKey(gCfg.keys[pathHeld2]);
+                if (want2 >= 0) InputCommon::GetKeyboard()->PressKey(gCfg.keys[want2]);
+                pathHeld2 = want2;
             }
             // test (PORTE_LATENCIA=<s>): the presenter logs each picture from s-0,3 to s+0,8; the key pressed at s is logged
             static const double latAt = getenv("PORTE_LATENCIA") ? atof(getenv("PORTE_LATENCIA")) : -1;
