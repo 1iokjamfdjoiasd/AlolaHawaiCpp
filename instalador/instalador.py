@@ -752,9 +752,8 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
     r = rodar([gcc, '-shared', '-s', '-o', dll_nova] + objs, cwd=out_c, env=env, creationflags=sem_janela)
     if r.returncode:
         raise Erro(T('A ligação falhou:', 'Linking failed:') + f'\n{r.stderr[-2000:]}')
-    with open(dll_nova, 'rb') as f:   # a real Windows DLL, not an empty / cut file
-        if f.read(2) != b'MZ' or os.path.getsize(dll_nova) < (1 << 20):
-            raise Erro(T('A biblioteca nativa saiu incompleta. Instale de novo.', 'The native library came out incomplete. Install again.'))
+    if not _dll_valida(dll_nova):   # a real Windows DLL, not an empty / cut file (v0.7, Astra R01: the PE header checked)
+        raise Erro(T('A biblioteca nativa saiu incompleta. Instale de novo.', 'The native library came out incomplete. Install again.'))
     shutil.rmtree(comp, ignore_errors=True)
     prog(1.0, T('Biblioteca nativa compilada.', 'Native library compiled.'))
     return dll_nova
@@ -863,8 +862,7 @@ def instalar(rom, dest, log, progresso, so_jogo=False):
         log(T(f'{info["nome"]} pronto em {(time.time() - t0) / 60:.1f} min.', f'{info["nome"]} ready in {(time.time() - t0) / 60:.1f} min.'))
         return info
 
-    with open(_marca(dest, info), 'w', encoding='utf-8') as f:   # (v0.6) what built this native code
-        f.write(_assinatura(info) + '\n')
+    _grava_marca_jogo(dest, info, os.path.join(dest, info['dll']))   # (v0.6) what built this native code
     # 5. the program (shared by the four games): the launcher, the exe, the lists, the icons, the compiler
     copiar_programa(dest, log, progresso, 0.88, 0.98)
     # (20/11) the games are opened by the launcher only: a .bat left by an older install goes away
@@ -936,21 +934,15 @@ def _nativo_desatualizado(dest, info):
     """this game's DLL is missing / broken, or was built by another translator (montado_<jogo>.txt). No mark = an
     install older than 0.6, built by the translator that is still current (GERADOR_VERSAO 1)"""
     dll = os.path.join(dest, info['dll'])
-    try:
-        with open(dll, 'rb') as f:
-            if f.read(2) != b'MZ' or os.path.getsize(dll) < (1 << 20):
-                return True
-    except OSError:
+    if not _dll_valida(dll):   # (v0.7, Astra R01) a real x64 DLL, not just "MZ"
         return True
     if os.environ.get('INSTALADOR_FORCAR_NATIVO'):   # (test aid)
         return True
-    try:
-        with open(_marca(dest, info), encoding='utf-8', errors='replace') as f:   # (v0.6.1, Astra R07: unreadable = old)
-            return f.read().strip() != _assinatura(info)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
+    if not os.path.exists(_marca(dest, info)):
+        # (v0.7, Astra R06) no mark = built before 0.6, by generator 1 - current ONLY while the generator is still 1;
+        # once it changes, such a DLL is rebuilt (before: a missing mark always meant "current")
+        return GERADOR_VERSAO != '1'
+    return not _marca_confere(dest, info, dll)
 
 
 def atualizar(dest, log, progresso):
@@ -991,13 +983,11 @@ def atualizar(dest, log, progresso):
         # update builds them again - a missing mark would mean "current")
         _publicar(tuple((dll, os.path.join(dest, info['dll'])) for info, dll in novas))
         for info, _ in novas:
-            with open(_marca(dest, info), 'w', encoding='utf-8') as f:
-                f.write(_assinatura(info) + '\n')
+            _grava_marca_jogo(dest, info, os.path.join(dest, info['dll']))
             log(T(f'{info["nome"]}: código nativo novo.', f'{info["nome"]}: new native code.'))
-    for info in inst['jogos']:   # installs older than 0.6: the mark of what built them
-        if not os.path.exists(_marca(dest, info)):
-            with open(_marca(dest, info), 'w', encoding='utf-8') as f:
-                f.write(_assinatura(info) + '\n')
+    for info in inst['jogos']:   # installs older than 0.6: the mark of what built them (only for a valid DLL - R01)
+        if not os.path.exists(_marca(dest, info)) and _dll_valida(os.path.join(dest, info['dll'])):
+            _grava_marca_jogo(dest, info, os.path.join(dest, info['dll']))
     _depois_de_instalar(dest, log)
     with open(os.path.join(dest, 'instalacao.txt'), 'a', encoding='utf-8') as f:
         f.write(f'Updated to {versao_txt(v_pac)} on {time.strftime("%d/%m/%Y %H:%M")} (from {versao_txt(inst["versao"])})\n')
@@ -1105,8 +1095,7 @@ def instalar_atualizacao(cia, dest, log, progresso, dados_build=None, env_extra=
     # 3. the 1.2 DLL in place, and the mark of what built it
     progresso(0.97, T('Colocando o código nativo da atualização no lugar...', "Putting the update's native code in place..."))
     _publicar(((dll_nova, os.path.join(pasta, upd['dll'])),))
-    with open(_marca(pasta, upd), 'w', encoding='utf-8') as f:
-        f.write(_assinatura(upd) + '\n')
+    _grava_marca_jogo(pasta, upd, os.path.join(pasta, upd['dll']))
     progresso(1.0, T('Pronto!', 'Done!'))
     log(T(f'{upd["nome"]} {upd["versao_txt"]} instalada em {(time.time() - t0) / 60:.1f} min. Os saves continuam.',
           f'{upd["nome"]} {upd["versao_txt"]} installed in {(time.time() - t0) / 60:.1f} min. Your saves stay.'))
@@ -1473,6 +1462,53 @@ def _assinatura(info):
     return f'{GERADOR_VERSAO}|{info["program_id"]:016X}|{info["tamanho"]}'
 
 
+def _dll_valida(p):
+    """(v0.7, Astra R01) a real 64-bit Windows DLL (PE32+, x64, the DLL flag, 1 MB or more) - not just a file that
+    starts with "MZ" (a file of "MZ" and zeros passed before)"""
+    try:
+        if os.path.getsize(p) < (1 << 20):
+            return False
+        with open(p, 'rb') as f:
+            h = f.read(4096)
+        if h[:2] != b'MZ':
+            return False
+        e = struct.unpack_from('<I', h, 0x3C)[0]
+        if e + 0x1A > len(h) or h[e:e + 4] != b'PE\0\0':
+            return False
+        maquina, carac = struct.unpack_from('<H', h, e + 4)[0], struct.unpack_from('<H', h, e + 0x16)[0]
+        return maquina == 0x8664 and struct.unpack_from('<H', h, e + 0x18)[0] == 0x20B and bool(carac & 0x2000)
+    except (OSError, struct.error):
+        return False
+
+
+def _grava_marca_jogo(dest, info, dll):
+    """what built this native code, (v0.7, Astra R01) tied to THAT DLL by its size; written whole (temporary + rename)"""
+    marca = _marca(dest, info)
+    with open(marca + '.tmp', 'w', encoding='utf-8') as f:
+        f.write(f'{_assinatura(info)}|{os.path.getsize(dll)}\n')
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(marca + '.tmp', marca)
+
+
+def _marca_confere(dest, info, dll):
+    """True = the mark says this translator built THIS game's code AND the DLL there is a valid one (of the size the
+    mark recorded, when it has one - marks of 0.6 do not). False = missing, unreadable, other, or the DLL is not it"""
+    try:
+        with open(_marca(dest, info), encoding='utf-8', errors='replace') as f:   # (v0.6.1, Astra R07: unreadable = old)
+            campos = f.read().strip().split('|')
+    except OSError:
+        return False
+    if '|'.join(campos[:3]) != _assinatura(info) or not _dll_valida(dll):
+        return False
+    if len(campos) >= 4:
+        try:
+            return int(campos[3]) == os.path.getsize(dll)
+        except (ValueError, OSError):
+            return False
+    return True
+
+
 def preparar(argv):
     """the games (--rom-*), then (v0.7) the 1.2 updates (--upd-um=<cia>, --upd-us=<cia>) on top of the built games"""
     _saida_utf8()
@@ -1495,7 +1531,7 @@ def preparar(argv):
         except OSError:
             feito = False
         dll = os.path.join(dest, upd['dll'])
-        if feito and os.path.isfile(dll) and os.path.getsize(dll) >= (1 << 20) and not os.environ.get('INSTALADOR_FORCAR_NATIVO'):
+        if feito and _dll_valida(dll) and not os.environ.get('INSTALADOR_FORCAR_NATIVO'):   # (v0.7, Astra R01)
             print('progress 1 Already built', flush=True)
             continue
         if not os.path.isfile(cia):
@@ -1531,102 +1567,104 @@ def _preparar_jogos(argv):
         return 2
     dest = os.path.join(data, 'build')
     os.makedirs(dest, exist_ok=True)
+    # (v0.7, Astra R04) ONE progress for the whole setup: the rebuilds of games already here and the new games share the
+    # 0..1 range in the order they run, and it never goes back (before: each phase started again from 0)
+    ult = [0.0, '']
+
+    def progresso_global(i, n_tarefas):
+        def prog(p, t):
+            v = max(ult[0], (i + max(0.0, min(1.0, p))) / max(1, n_tarefas))
+            if v - ult[0] >= 0.005 or t.split(':')[0] != ult[1] or p >= 1:
+                ult[0], ult[1] = v, t.split(':')[0]
+                print(f'progress {min(v, 0.999):.3f} {t}', flush=True)
+        return prog
+
     # (10/12, v0.6) every game already built here is checked FIRST, from its own copy (build\jogo\<cxi>): up to date =
     # nothing to do and the ROM is not even looked at (a player who moved / deleted the ROM after the setup was asked to
     # pick it again at every release); built by another translator = rebuilt from that copy, no ROM, no 3.5 GB copy
-    prontos = set()
-    refeitos = 0
     montados = [(pid, g) for pid, g in GAMES.items() if os.path.isfile(os.path.join(dest, 'jogo', g['cxi']))]
-    for n, (pid, g) in enumerate(montados):
+    refazer, prontos = [], set()
+    for pid, g in montados:
         info = dict(g, program_id=pid, tamanho=os.path.getsize(os.path.join(dest, 'jogo', g['cxi'])))
-        try:
-            with open(_marca(dest, info), encoding='utf-8', errors='replace') as f:   # (v0.6.1, Astra R07: unreadable = old)
-                atual = f.read().strip() == _assinatura(info)
-        except OSError:
-            atual = False   # here a missing mark = a build cut short (the mark is always written last)
         dll = os.path.join(dest, info['dll'])
+        # (v0.7, Astra R01) the mark AND a real x64 DLL of the size the mark recorded (here a missing mark = a build cut
+        # short: the mark is always written last)
+        if _marca_confere(dest, info, dll) and not os.environ.get('INSTALADOR_FORCAR_NATIVO'):
+            prontos.add(pid)
+        else:
+            refazer.append((info, dll))
+    pedidas = {ENTRADAS[e] for e, _ in roms}
+    novas = [(e, r) for e, r in roms if ENTRADAS[e] not in prontos and ENTRADAS[e] not in {i['program_id'] for i, _ in refazer}]
+    # (v0.7, Astra R03) a ROM chosen for a game that is already set up is not used (the setup reuses the game it has, so a
+    # player may delete the ROM): said, instead of silently ignored
+    for e, _ in roms:
+        if ENTRADAS[e] in prontos:
+            print(T(f'{GAMES[ENTRADAS[e]]["nome"]} já está preparado: a ROM escolhida não foi usada (o jogo já copiado continua).',
+                    f'{GAMES[ENTRADAS[e]]["nome"]} is already set up: the ROM chosen was not used (the game already copied stays).'), flush=True)
+    n_tarefas = len(refazer) + len(novas)
+    tarefa = 0
+    falhas = []   # (v0.7, Astra R02) a game that fails does not stop the others: they are summed up at the end
+    for info, dll in refazer:
+        print(T(f'Recompilando o código nativo do {info["nome"]} (a partir do jogo já preparado)...',
+                f'Rebuilding the native code of {info["nome"]} (from the game already set up)...'), flush=True)
+
+        def refazer_um(d, log, progresso, info=info, dll=dll):
+            dll_nova = _gerar_nativo(os.path.join(d, 'jogo', info['cxi']), info, d, progresso, 0.0, 0.98)
+            _publicar(((dll_nova, dll),))
+            _grava_marca_jogo(d, info, dll)
         try:
-            with open(dll, 'rb') as f:
-                atual = atual and f.read(2) == b'MZ' and os.path.getsize(dll) >= (1 << 20)
-        except OSError:
-            atual = False
-        if not atual or os.environ.get('INSTALADOR_FORCAR_NATIVO'):
-            base, parte = n / len(montados), 1 / len(montados)
-            ult = [-1.0, '']
-
-            def prog(p, t, base=base, parte=parte):
-                v = base + parte * p
-                if v - ult[0] >= 0.005 or t.split(':')[0] != ult[1] or p >= 1:
-                    ult[0], ult[1] = v, t.split(':')[0]
-                    print(f'progress {v:.3f} {t}', flush=True)
-
-            def refazer(d, log, progresso, info=info, dll=dll):
-                dll_nova = _gerar_nativo(os.path.join(d, 'jogo', info['cxi']), info, d, progresso, 0.0, 0.98)
-                _publicar(((dll_nova, dll),))
-                with open(_marca(d, info), 'w', encoding='utf-8') as f:
-                    f.write(_assinatura(info) + '\n')
-            print(T(f'Recompilando o código nativo do {info["nome"]} (a partir do jogo já preparado)...',
-                    f'Rebuilding the native code of {info["nome"]} (from the game already set up)...'), flush=True)
-            try:
-                instalar_seguro(None, dest, lambda t: print(t, flush=True), prog, funcao=refazer)
-            except Erro as e:
-                print(T('A preparação não terminou:', 'The setup did not finish:'), flush=True)
-                print(str(e), flush=True)
-                return 1
-            refeitos += 1
-        prontos.add(pid)
-    roms = [(e, r) for e, r in roms if ENTRADAS[e] not in prontos]
-    if not roms:   # nothing new to build: every game is ready (or no ROM was given at all)
+            instalar_seguro(None, dest, lambda t: print(t, flush=True), progresso_global(tarefa, n_tarefas), funcao=refazer_um)
+            prontos.add(info['program_id'])
+        except Erro as e:
+            falhas.append((info, str(e)))
+            # (R02) its own copy could not be rebuilt: a ROM given for it now installs it from scratch
+            if info['program_id'] in pedidas:
+                novas += [(e2, r2) for e2, r2 in roms if ENTRADAS[e2] == info['program_id']]
+                n_tarefas += 1
+        tarefa += 1
+    if not novas and not falhas:   # nothing new to build: every game is ready (or no ROM was given at all)
         if prontos:
-            print('progress 1 ' + ('Already built' if not refeitos else 'Done'), flush=True)
+            print('progress 1 ' + ('Already built' if not refazer else 'Done'), flush=True)
             return 0
         print(T('Escolha a ROM do jogo no RecompLauncher.', "Choose the game's ROM in RecompLauncher."))
         return 2
-    feitos = 0
-    for n, (entrada, rom) in enumerate(roms):
+    erro_entrada = None
+    for entrada, rom in novas:
         try:
             info = conferir_rom(rom)
         except FileNotFoundError:
-            print(f'wrong-input {entrada} ' + T('Esse arquivo não existe mais. Escolha a ROM de novo.', 'That file is no longer there. Choose the ROM again.'), flush=True)
-            return 1
+            erro_entrada = erro_entrada or f'wrong-input {entrada} ' + T('Esse arquivo não existe mais. Escolha a ROM de novo.', 'That file is no longer there. Choose the ROM again.')
+            tarefa += 1
+            continue
         except (Erro, OSError) as e:
-            print(f'wrong-input {entrada} {e}', flush=True)
-            return 1
+            erro_entrada = erro_entrada or f'wrong-input {entrada} {e}'
+            tarefa += 1
+            continue
         if info['program_id'] != ENTRADAS[entrada]:
-            print(f'wrong-input {entrada} ' + T(f'Essa ROM é de {info["nome"]}, não deste jogo.', f'That ROM is {info["nome"]}, not this game.'), flush=True)
-            return 1
-        marca = _marca(dest, info)
-        try:
-            with open(marca, encoding='utf-8') as f:
-                pronto = f.read().strip() == _assinatura(info)
-        except OSError:
-            pronto = False
-        if pronto and os.path.exists(os.path.join(dest, info['dll'])) and \
-                os.path.exists(os.path.join(dest, 'jogo', info['cxi'])):
-            feitos += 1
+            erro_entrada = erro_entrada or f'wrong-input {entrada} ' + T(f'Essa ROM é de {info["nome"]}, não deste jogo.', f'That ROM is {info["nome"]}, not this game.')
+            tarefa += 1
             continue
         try:   # a build cut short never looks finished
-            os.remove(marca)
+            os.remove(_marca(dest, info))
         except OSError:
             pass
-        base, parte = n / len(roms), 1 / len(roms)
-        ult = [-1.0, '']
-
-        def prog(p, t, base=base, parte=parte):
-            v = base + parte * p
-            if v - ult[0] >= 0.005 or t.split(':')[0] != ult[1] or p >= 1:
-                ult[0], ult[1] = v, t.split(':')[0]
-                print(f'progress {v:.3f} {t}', flush=True)
         try:
-            instalar_seguro(rom, dest, lambda t: print(t, flush=True), prog, so_jogo=True)
+            instalar_seguro(rom, dest, lambda t: print(t, flush=True), progresso_global(tarefa, n_tarefas), so_jogo=True)
+            _grava_marca_jogo(dest, info, os.path.join(dest, info['dll']))
+            prontos.add(info['program_id'])
+            falhas = [(i, m) for i, m in falhas if i['program_id'] != info['program_id']]   # (R02) repaired from the ROM
         except Erro as e:
-            print(T('A preparação não terminou:', 'The setup did not finish:'), flush=True)
-            print(str(e), flush=True)
-            return 1
-        with open(marca, 'w', encoding='utf-8') as f:
-            f.write(_assinatura(info) + '\n')
-    if feitos == len(roms):
-        print('progress 1 Already built', flush=True)
+            falhas.append((info, str(e)))
+        tarefa += 1
+    if falhas:
+        print(T('A preparação não terminou para:', 'The setup did not finish for:'), flush=True)
+        for info, msg in falhas:
+            print(f'{info["nome"]}: {msg}', flush=True)
+    if erro_entrada:
+        print(erro_entrada, flush=True)
+    if falhas or erro_entrada:
+        return 1
+    print('progress 1 Done', flush=True)
     return 0
 
 

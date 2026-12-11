@@ -5849,6 +5849,9 @@ int main(int argc, char** argv)
             std::wstring base = d && *d ? std::wstring(d) : dir + L"recompdata";
             while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) base.pop_back();
             rom.replace(p, 6, Narrow(base));
+            // (v0.7, Astra R08) one data folder for everything: with the fallback, the native code (PastaMontada, the
+            // recomp host) is looked for in that same folder's build\, not next to the exe while the game came from it
+            if (!d || !*d) _wputenv_s(L"RECOMPLAUNCHER_DATA", base.c_str());
         }
     }
     // installed by the installer: the game next to the exe (jogo\<cxi>), no ROM needed.
