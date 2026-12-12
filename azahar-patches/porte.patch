@@ -337,12 +337,46 @@ index f7a5827..c10a5ee 100644
  private:
      std::unique_ptr<soundtouch::SoundTouch> sound_touch;
      double stretch_ratio = 1.0;
+diff --git a/src/common/logging/backend.cpp b/src/common/logging/backend.cpp
+index 92095fe..08f6d53 100644
+--- a/src/common/logging/backend.cpp
++++ b/src/common/logging/backend.cpp
+@@ -171,7 +171,28 @@ public:
+             return;
+         }
+ 
+-        bytes_written += file->WriteString(FormatLogMessage(entry).append(1, '\n'));
++        // PORTE (12/12): o log vai nos relatórios do RecompLauncher - a pasta do usuário (C:\Users\<nome>) sai como
++        // %USERPROFILE%, em qualquer caixa e com / ou \ (o nome do jogador não vai junto)
++        std::string line = FormatLogMessage(entry);
++#ifdef _WIN32
++        {
++            static const std::string prof = [] {
++                const wchar_t* p = _wgetenv(L"USERPROFILE");   // (UTF-16 -> UTF-8: nomes com acento)
++                std::string s = p ? Common::UTF16ToUTF8(p) : "";
++                for (char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); if (c == '/') c = '\\'; }
++                return s;
++            }();
++            if (prof.size() >= 4) {
++                std::string low = line;
++                for (char& c : low) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); if (c == '/') c = '\\'; }
++                for (size_t p = low.find(prof); p != std::string::npos; p = low.find(prof, p + 13)) {
++                    line.replace(p, prof.size(), "%USERPROFILE%");
++                    low.replace(p, prof.size(), "%userprofile%");
++                }
++            }
++        }
++#endif
++        bytes_written += file->WriteString(line.append(1, '\n'));
+ 
+         using namespace Common::Literals;
+         // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
-index 0000000..1382a2b
+index 0000000..f204b39
 --- /dev/null
 +++ b/src/common/porte_counters.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,27 @@
 +#pragma once
 +// PORTE (22/11): counters read by the frontend's advanced log (Sistema > Log avançado)
 +#include <atomic>
@@ -352,6 +386,13 @@ index 0000000..1382a2b
 +// (22/11) draws skipped because their shader was still compiling (async): a redraw of the interpolation that skipped one
 +// is not shown (the Charizard flight: sky / fade missing in the in-between pictures)
 +inline std::atomic<unsigned long long> g_porte_async_skips{0};
++// (12/12) cenas da história (módulo SequencePlayer carregado): os modelos 3D novos compilam em segundo plano mesmo com
++// "Compilar shaders em paralelo" desligado. Cada animação é vista uma vez = sempre primeira vez: esperar o shader parava o
++// jogo até 1,6 s por segundo (abertura do US, 52 pipelines). Custo: um modelo novo aparece 1-2 quadros depois.
++// Ligado pelo ldr_ro_recomp.cpp (LoadCRO / UnloadCRO); PORTE_ASYNC_CENA=0 desliga
++inline std::atomic<bool> g_porte_async_cena{false};
++// (12/12) trocas de tela seguradas porque o quadro tinha desenho pulado (renderer_vulkan.cpp SwapBuffers)
++inline std::atomic<unsigned long long> g_porte_frames_held{0};
 +// (06/12, Astra 10ª) PorteTouch: calls / watches visited; PorteRepeat: calls, bytes requested from / written to the
 +// uniform ring, refusals by size, offset tables allocated (PORTE_CONTADORES=1 prints them every second)
 +inline std::atomic<unsigned long long> g_porte_touch_calls{0}, g_porte_touch_visits{0};
@@ -755,6 +796,71 @@ index dd1cefe..7fef113 100644
  /// Orientation of the 3DS displays
  enum class DisplayOrientation {
      Landscape,        // Default orientation of the 3DS
+diff --git a/src/core/hle/service/ldr_ro/ldr_ro.h b/src/core/hle/service/ldr_ro/ldr_ro.h
+index af486b5..9c76bc1 100644
+--- a/src/core/hle/service/ldr_ro/ldr_ro.h
++++ b/src/core/hle/service/ldr_ro/ldr_ro.h
+@@ -29,6 +29,16 @@ class RO final : public ServiceFramework<RO, ClientSlot> {
+ public:
+     explicit RO(Core::System& system);
+ 
++    /// PORTE (12/12): o static.crs guardado na sessão do jogo (vem junto num estado salvo). Um estado carregado logo ao abrir
++    /// o jogo (antes de ele chamar Initialize nesta execução) deixava o porte sem a lista de módulos: o código dos módulos
++    /// rodava sem a ligação com o nativo e seguia um ponteiro nulo (272 mil leituras inválidas, ~5 s a 25%). 0 = nenhum
++    VAddr PorteLoadedCrs() const {
++        for (const auto& s : connected_sessions)
++            if (const auto* c = dynamic_cast<const ClientSlot*>(s.data.get()); c && c->loaded_crs)
++                return c->loaded_crs;
++        return 0;
++    }
++
+ private:
+     /**
+      * RO::Initialize service function
+diff --git a/src/core/hle/service/nwm/nwm_uds.cpp b/src/core/hle/service/nwm/nwm_uds.cpp
+index e602bd3..30bae5e 100644
+--- a/src/core/hle/service/nwm/nwm_uds.cpp
++++ b/src/core/hle/service/nwm/nwm_uds.cpp
+@@ -1344,6 +1344,15 @@ Common::Expected<int, ResultStatus> NWM_UDS::PullPacketHLE(u32 bind_node_id, u32
+     return int(data_size);
+ }
+ 
++void NWM_UDS::SetProbeResponseParam(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    const u32 a = rp.Pop<u32>();
++    const u32 b = rp.Pop<u32>();
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++    LOG_DEBUG(Service_NWM, "(STUBBED) called {:08X} {:08X}", a, b);
++}
++
+ void NWM_UDS::GetChannel(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+     IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
+@@ -1709,7 +1718,7 @@ NWM_UDS::NWM_UDS(Core::System& system) : ServiceFramework("nwm::UDS"), system(sy
+         {0x001E, &NWM_UDS::ConnectToNetwork, "ConnectToNetwork"},
+         {0x001F, &NWM_UDS::DecryptBeaconData, "DecryptBeaconData"},
+         {0x0020, nullptr, "Flush"},
+-        {0x0021, nullptr, "SetProbeResponseParam"},
++        {0x0021, &NWM_UDS::SetProbeResponseParam, "SetProbeResponseParam"},
+         {0x0022, nullptr, "ScanOnConnection"},
+         // clang-format on
+     };
+diff --git a/src/core/hle/service/nwm/nwm_uds.h b/src/core/hle/service/nwm/nwm_uds.h
+index 694919c..4b26532 100644
+--- a/src/core/hle/service/nwm/nwm_uds.h
++++ b/src/core/hle/service/nwm/nwm_uds.h
+@@ -350,6 +350,10 @@ private:
+      */
+     void GetChannel(Kernel::HLERequestContext& ctx);
+ 
++    // PORTE (12/12): SetProbeResponseParam (0x0021, 2 palavras, sem retorno além do resultado). O jogo chama a cada ~1 s
++    // na Festival Plaza / sem rede; sem função o log ganhava um erro "unimplemented" por chamada (até 458 por sessão)
++    void SetProbeResponseParam(Kernel::HLERequestContext& ctx);
++
+     /**
+      * NWM_UDS::Initialize service function
+      *  Inputs:
 diff --git a/src/core/loader/ncch.cpp b/src/core/loader/ncch.cpp
 index 842453f..dffc3ac 100644
 --- a/src/core/loader/ncch.cpp
@@ -777,6 +883,37 @@ index 842453f..dffc3ac 100644
          u64 update_tid = (ncch_program_id & 0xFFFFFFFFULL) | UPDATE_TID_HIGH;
          update_ncch.OpenFile(
              Service::AM::GetTitleContentPath(Service::FS::MediaType::SDMC, update_tid));
+diff --git a/src/core/memory.cpp b/src/core/memory.cpp
+index b5eb9b8..612d220 100644
+--- a/src/core/memory.cpp
++++ b/src/core/memory.cpp
+@@ -3,6 +3,7 @@
+ // Refer to the license.txt file included.
+ 
+ #include <array>
++#include <atomic>
+ #include <csignal>
+ #include <cstring>
+ #include <boost/serialization/array.hpp>
+@@ -567,6 +568,18 @@ void MemorySystem::UnregisterPageTable(std::shared_ptr<PageTable> page_table) {
+ 
+ template <typename T>
+ void MemorySystem::UnmappedAccess(const VAddr vaddr, const T value, bool read) {
++    // PORTE (12/12): numa partida do dono, 272.215 acessos de uma vez (ponteiro nulo seguido pelo código nativo, ~5 s):
++    // cada um formatava e gravava uma linha de erro (o log grava no disco a cada erro) - a lentidão vinha em boa parte
++    // daqui. Agora: os 50 primeiros da sessão inteiros, depois uma linha a cada 10.000 com a contagem
++    static std::atomic<u64> porte_count{0};
++    const u64 porte_n = ++porte_count;
++    if (porte_n > 50) {
++        if (porte_n % 10000 == 0) {
++            LOG_ERROR(HW_Memory, "unmapped: {} acessos inválidos até agora (último {} @ 0x{:08X})", porte_n,
++                      read ? "Read" : "Write", vaddr);
++        }
++        return;   // (o resto da função só registra / avisa o gdbstub e o tratador de exceção)
++    }
+     const std::string mode = (read ? "Read" : "Write");
+     const std::string value_str = read ? std::string("") : fmt::format(" 0x{:08X}", value);
+     const std::string message = fmt::format("unmapped {}{}{} @ 0x{:08X} at PC 0x{:08X}", mode,
 diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
 index 9cfca48..71e5bbf 100644
 --- a/src/core/perf_stats.cpp
@@ -911,7 +1048,7 @@ index 16c3db6..6d81967 100644
      return true;
  }
 diff --git a/src/video_core/custom_textures/custom_tex_manager.cpp b/src/video_core/custom_textures/custom_tex_manager.cpp
-index 93a4ecf..475a6e7 100644
+index 93a4ecf..728ace3 100644
 --- a/src/video_core/custom_textures/custom_tex_manager.cpp
 +++ b/src/video_core/custom_textures/custom_tex_manager.cpp
 @@ -61,8 +61,35 @@ CustomTexManager::CustomTexManager(Core::System& system_)
@@ -961,7 +1098,7 @@ index 93a4ecf..475a6e7 100644
          switch (it->material->state) {
          case DecodeState::Decoded:
              it->func();
-@@ -287,6 +317,18 @@ void CustomTexManager::DumpTexture(const SurfaceParams& params, u32 level, std::
+@@ -287,10 +317,24 @@ void CustomTexManager::DumpTexture(const SurfaceParams& params, u32 level, std::
      dumped_textures.insert(data_hash);
  }
  
@@ -980,8 +1117,15 @@ index 93a4ecf..475a6e7 100644
  Material* CustomTexManager::GetMaterial(u64 data_hash) {
      const auto it = material_map.find(data_hash);
      if (it == material_map.end()) {
+-        LOG_WARNING(Render, "Unable to find replacement for surface with hash {:016X}", data_hash);
++        // PORTE (12/12): era LOG_WARNING - com "Texturas personalizadas" ligado e sem pacote (ou pacote parcial) cada textura
++        // nova gravava uma linha no log na hora em que carrega (log de jogador: 4.952 em 22 min, ~8/s nos picos)
++        LOG_DEBUG(Render, "Unable to find replacement for surface with hash {:016X}", data_hash);
+         return nullptr;
+     }
+     return it->second.get();
 diff --git a/src/video_core/custom_textures/custom_tex_manager.h b/src/video_core/custom_textures/custom_tex_manager.h
-index ba8a6b5..5740115 100644
+index ba8a6b5..1b01990 100644
 --- a/src/video_core/custom_textures/custom_tex_manager.h
 +++ b/src/video_core/custom_textures/custom_tex_manager.h
 @@ -4,6 +4,7 @@
@@ -992,7 +1136,7 @@ index ba8a6b5..5740115 100644
  #include <list>
  #include <span>
  #include <unordered_map>
-@@ -69,6 +70,20 @@ public:
+@@ -69,6 +70,25 @@ public:
          return use_new_hash;
      }
  
@@ -1001,6 +1145,11 @@ index ba8a6b5..5740115 100644
 +    void PorteSetIcons(std::vector<std::pair<u64, std::string>> icons);
 +    bool PorteActive() const noexcept {
 +        return !porte_map.empty();
++    }
++    /// PORTE (12/12): a pack with at least one texture for this game. "Custom textures" on with no pack hashed every
++    /// texture upload (big ones too) to look it up in an empty map - CPU spent in the story scenes, which stream many
++    bool PorteHasPack() const noexcept {
++        return textures_loaded && !material_map.empty();
 +    }
 +    Material* PorteGetMaterial(u64 data_hash);
 +    /// true once after the style changed (the cache drops its surfaces so the icons are uploaded again)
@@ -1013,7 +1162,7 @@ index ba8a6b5..5740115 100644
  private:
      /// Parses the custom texture filename (hash, material type, etc).
      bool ParseFilename(const FileUtil::FSTEntry& file, CustomTexture* texture);
-@@ -93,6 +108,14 @@ private:
+@@ -93,6 +113,14 @@ private:
      bool skip_mipmap{false};
      bool flip_png_files{true};
      bool use_new_hash{true};
@@ -1185,7 +1334,7 @@ index 3cead5b..4e058b7 100644
 +    color.rgb = min(color.rgb * porte_brightness, vec3(1.0));
  }
 diff --git a/src/video_core/rasterizer_cache/rasterizer_cache.h b/src/video_core/rasterizer_cache/rasterizer_cache.h
-index d90c638..f8d8c05 100644
+index d90c638..52794e1 100644
 --- a/src/video_core/rasterizer_cache/rasterizer_cache.h
 +++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
 @@ -3,6 +3,8 @@
@@ -1339,7 +1488,7 @@ index d90c638..f8d8c05 100644
 +        }
 +    }
 +    if (!material) {
-+        if (!use_custom_textures) {
++        if (!use_custom_textures || !custom_tex_manager.PorteHasPack()) {   // (PORTE 12/12: no pack = nothing to look up)
 +            return surface.IsCustom();
 +        }
 +        material = custom_tex_manager.GetMaterial(ComputeHash(load_info, upload_data));
@@ -1501,10 +1650,19 @@ index 0000000..4c5d4ed
 +
 +} // namespace Vulkan
 diff --git a/src/video_core/renderer_vulkan/renderer_vulkan.cpp b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
-index 5221fdf..5b1f070 100644
+index 5221fdf..161cfb1 100644
 --- a/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 +++ b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
-@@ -34,6 +34,14 @@
+@@ -3,6 +3,8 @@
+ // Refer to the license.txt file included.
+ 
+ #include "common/assert.h"
++#include "common/porte_counters.h"
++#include <cstdlib>
+ #include "common/logging/log.h"
+ #include "common/memory_detect.h"
+ #include "common/microprofile.h"
+@@ -34,6 +36,14 @@
  
  MICROPROFILE_DEFINE(Vulkan_RenderFrame, "Vulkan", "Render Frame", MP_RGB(128, 128, 64));
  
@@ -1519,7 +1677,7 @@ index 5221fdf..5b1f070 100644
  namespace Vulkan {
  
  struct ScreenRectVertex {
-@@ -139,7 +147,11 @@ RendererVulkan::~RendererVulkan() {
+@@ -139,7 +149,11 @@ RendererVulkan::~RendererVulkan() {
      vk::Device device = instance.GetDevice();
      scheduler.Finish();
      main_present_window.WaitPresent();
@@ -1532,7 +1690,7 @@ index 5221fdf..5b1f070 100644
  
      device.destroyShaderModule(present_vertex_shader);
      for (u32 i = 0; i < PRESENT_PIPELINES; i++) {
-@@ -747,7 +759,57 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
+@@ -747,7 +761,57 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
  void RendererVulkan::DrawSingleScreen(u32 screen_id, float x, float y, float w, float h,
                                        Layout::DisplayOrientation orientation) {
      const ScreenInfo& screen_info = screen_infos[screen_id];
@@ -1591,7 +1749,7 @@ index 5221fdf..5b1f070 100644
  
      std::array<ScreenRectVertex, 4> vertices;
      switch (orientation) {
-@@ -1027,6 +1089,10 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout&
+@@ -1027,6 +1091,10 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout&
      const auto& top_screen = layout.top_screen;
      const auto& bottom_screen = layout.bottom_screen;
      draw_info.modelview = MakeOrthographicMatrix(layout.width, layout.height);
@@ -1602,7 +1760,45 @@ index 5221fdf..5b1f070 100644
  
      draw_info.layer = 0;
  
-@@ -1183,6 +1249,22 @@ void RendererVulkan::SwapBuffers() {
+@@ -1147,7 +1215,36 @@ void RendererVulkan::SwapBuffers() {
+     PrepareRendertarget();
+     RenderScreenshot();
+     isSecondaryWindow = false;
+-    RenderToWindow(main_present_window, layout, false);
++    // PORTE (12/12): com os shaders em segundo plano, um quadro com desenho pulado (shader ainda compilando) saía errado:
++    // na abertura do golpe Z, as mãos do treinador por cima do cenário da batalha (2 quadros) e um quadro com a imagem
++    // encolhida numa moldura (passo de efeito de tela inteira pulado). Agora a tela SEGURA a imagem anterior nas duas
++    // trocas seguintes a um desenho pulado (o jogo de 30 mostra cada imagem em 2 VBlanks), no máximo 4 seguidas (~67 ms):
++    // compilação mais longa que isso volta a mostrar (melhor que congelar a tela). PORTE_SEGURA_QUADRO=0 desliga
++    static const bool porte_hold_on = !(std::getenv("PORTE_SEGURA_QUADRO") && std::atoi(std::getenv("PORTE_SEGURA_QUADRO")) == 0);
++    static unsigned long long porte_last_skips = 0;
++    static int porte_hold = 0, porte_held = 0;
++    const unsigned long long porte_skips = Common::g_porte_async_skips.load(std::memory_order_relaxed);
++    // (medido no golpe Z, pior caso: com 2 trocas a imagem errada ainda passava; 6 depois do último desenho pulado, no
++    // máximo 8 seguidas (~133 ms) limpou a transição da batalha)
++    static const int porte_hold_n = std::getenv("PORTE_SEGURA_N") ? std::atoi(std::getenv("PORTE_SEGURA_N")) : 6;
++    // (12/12, 1ª vez real medida com PORTE_SAL_SHADER: os mesmos desenhos ficam pendentes ~2 s; com teto de 8 a tela
++    // mostrava 1 quadro errado a cada 9 = picotado e com modelos faltando. 30 (~0,5 s) segura mais antes de soltar)
++    static const int porte_hold_max = std::getenv("PORTE_SEGURA_MAX") ? std::atoi(std::getenv("PORTE_SEGURA_MAX")) : 30;
++    if (porte_skips != porte_last_skips) {
++        if (std::getenv("PORTE_SEGURA_DIAG"))
++            std::fprintf(stderr, "segura: +%llu desenhos pulados (troca segurada %d)\n", porte_skips - porte_last_skips, porte_held);
++        porte_last_skips = porte_skips;
++        porte_hold = porte_hold_n;
++    }
++    if (porte_hold_on && porte_hold > 0 && porte_held < porte_hold_max) {
++        porte_hold--;
++        porte_held++;
++        ++Common::g_porte_frames_held;
++    } else {
++        if (porte_hold > 0) porte_hold--;
++        porte_held = 0;
++        RenderToWindow(main_present_window, layout, false);
++    }
+ #ifndef ANDROID
+     if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
+         ASSERT(secondary_window);
+@@ -1183,6 +1280,22 @@ void RendererVulkan::SwapBuffers() {
      EndFrame();
  }
  
@@ -1656,7 +1852,7 @@ index 2f1c261..f6ce218 100644
      void ReloadPipeline(Settings::StereoRenderOption render_3d);
      void CompileShaders();
 diff --git a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
-index 290b187..c914d88 100644
+index 290b187..afa4a06 100644
 --- a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
 +++ b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
 @@ -2,6 +2,8 @@
@@ -1668,7 +1864,57 @@ index 290b187..c914d88 100644
  #include <boost/container/static_vector.hpp>
  
  #include "common/alignment.h"
-@@ -108,6 +110,15 @@ bool GraphicsPipeline::TryBuild(bool wait_built) {
+@@ -81,18 +83,41 @@ GraphicsPipeline::GraphicsPipeline(const Instance& instance_, RenderManager& ren
+ 
+ GraphicsPipeline::~GraphicsPipeline() = default;
+ 
++// PORTE (12/12): "sem travadinha" com o mínimo de desenhos pulados. Em segundo plano (wait_built = false) o Azahar pulava
++// TODO pipeline novo, mesmo quando o driver o entregaria em ~1 ms (o cache da NVIDIA já tem; e a pergunta "sai rápido?"
++// do VK_EXT_pipeline_creation_cache_control está desligada na NVIDIA). Agora espera um pouco antes de pular: no máximo 4 ms
++// somados a cada janela de 16 ms (nunca vira travadinha); PORTE_ESPERA_PIPELINE_US=<us por janela> (0 = pula direto)
++static bool PorteWaitFor(Common::AsyncHandle& h) {
++    static const long long per = [] {
++        const char* e = std::getenv("PORTE_ESPERA_PIPELINE_US");
++        return e ? std::max(0LL, std::atoll(e)) : 4000LL;
++    }();
++    static auto win = std::chrono::steady_clock::now();
++    static long long left = per;
++    const auto t0 = std::chrono::steady_clock::now();
++    if (t0 - win > std::chrono::milliseconds(16)) {   // (janela nova: teto cheio de novo)
++        win = t0;
++        left = per;
++    }
++    if (left <= 0) return h.IsDone();
++    const bool ok = h.WaitDoneFor(left);
++    left -= std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
++    return ok;
++}
++
+ bool GraphicsPipeline::TryBuild(bool wait_built) {
+     // The pipeline is currently being compiled. We can either wait for it
+     // or skip the draw.
+     if (is_pending) {
+-        return wait_built;
++        return wait_built || PorteWaitFor(*this);
+     }
+ 
+     // If the shaders haven't been compiled yet, we cannot proceed.
+     const bool shaders_pending = std::any_of(
+         stages.begin(), stages.end(), [](Shader* shader) { return shader && !shader->IsDone(); });
+     if (!wait_built && shaders_pending) {
+-        return false;
++        for (Shader* shader : stages)
++            if (shader && !shader->IsDone() && !PorteWaitFor(*shader)) return false;
+     }
+ 
+     // Ask the driver if it can give us the pipeline quickly.
+@@ -103,11 +128,20 @@ bool GraphicsPipeline::TryBuild(bool wait_built) {
+     // Fallback to (a)synchronous compilation
+     worker->QueueWork([this] { Build(); });
+     is_pending = true;
+-    return wait_built;
++    return wait_built || PorteWaitFor(*this);   // (PORTE 12/12: um pouco de espera antes de pular)
+ }
  
  bool GraphicsPipeline::Build(bool fail_on_compile_required) {
      MICROPROFILE_SCOPE(Vulkan_Pipeline);
@@ -1684,11 +1930,43 @@ index 290b187..c914d88 100644
  
      const u32 stride_alignment = instance.GetMinVertexStrideAlignment();
      std::array<vk::VertexInputBindingDescription, MAX_VERTEX_BINDINGS> bindings;
+diff --git a/src/video_core/renderer_vulkan/vk_graphics_pipeline.h b/src/video_core/renderer_vulkan/vk_graphics_pipeline.h
+index 20e3e66..9b118d4 100644
+--- a/src/video_core/renderer_vulkan/vk_graphics_pipeline.h
++++ b/src/video_core/renderer_vulkan/vk_graphics_pipeline.h
+@@ -29,6 +29,14 @@ public:
+         condvar.wait(lock, [this] { return is_done.load(std::memory_order::relaxed); });
+     }
+ 
++    /// PORTE (12/12): espera no máximo 'us' microssegundos; true = ficou pronto
++    bool WaitDoneFor(long long us) noexcept {
++        if (us <= 0) return IsDone();
++        std::unique_lock lock{mutex};
++        return condvar.wait_for(lock, std::chrono::microseconds(us),
++                                [this] { return is_done.load(std::memory_order::relaxed); });
++    }
++
+     void MarkDone(bool done = true) noexcept {
+         std::scoped_lock lock{mutex};
+         is_done = done;
 diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-index 53ffcc4..555dd94 100644
+index 53ffcc4..699b87a 100644
 --- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-@@ -377,7 +377,15 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+@@ -84,7 +84,11 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
+                              RenderManager& renderpass_cache_, DescriptorUpdateQueue& update_queue_)
+     : instance{instance_}, scheduler{scheduler_}, renderpass_cache{renderpass_cache_},
+       update_queue{update_queue_},
+-      num_worker_threads{std::max(std::thread::hardware_concurrency(), 2U) / 2},
++      // PORTE (12/12): 3/4 dos núcleos (era a metade). Na 1ª vez de uma cena cada pipeline leva ~80 ms no driver da
++      // NVIDIA (medido com PORTE_SAL_SHADER): mais threads = a cena nova fica pronta antes. PORTE_THREADS_SHADER=<n>
++      num_worker_threads{std::getenv("PORTE_THREADS_SHADER")
++                             ? static_cast<size_t>(std::max(1, std::atoi(std::getenv("PORTE_THREADS_SHADER"))))
++                             : std::max<size_t>(std::max(std::thread::hardware_concurrency(), 2U) * 3 / 4, 1)},
+       pipeline_workers{num_worker_threads, "Pipeline workers"},
+       shader_workers{num_worker_threads, "Shader workers"},
+       descriptor_heaps{
+@@ -377,7 +381,15 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
  
      const bool is_dirty = scheduler.IsStateDirty(StateFlags::Pipeline);
      const bool pipeline_dirty = (current_pipeline != pipeline) || is_dirty;
@@ -1705,7 +1983,7 @@ index 53ffcc4..555dd94 100644
                        current_dynamic = current_info.dynamic_info, dynamic = info.dynamic_info,
                        descriptor_sets = bound_descriptor_sets, offsets = offsets,
                        current_rasterization = current_info.state.rasterization,
-@@ -485,8 +493,12 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+@@ -485,8 +497,12 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
              cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline->Handle());
          }
  
@@ -1733,7 +2011,7 @@ index 3773d37..3e6af7f 100644
                             Scheduler& scheduler, bool low_refresh_rate);
      ~PresentWindow();
 diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
-index 96fe552..147da80 100644
+index 96fe552..3693020 100644
 --- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 +++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 @@ -1,3 +1,8 @@
@@ -1797,7 +2075,7 @@ index 96fe552..147da80 100644
  
      return Draw(true, is_indexed);
  }
-@@ -467,8 +490,15 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
+@@ -467,8 +490,17 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
          SetupIndexArray();
      }
  
@@ -1807,14 +2085,16 @@ index 96fe552..147da80 100644
 +    // models keep compiling in the background (no stutter the first time an effect shows up)
 +    const auto& pf = pica.vs_setup.uniforms.f;
 +    const bool porte3d = pf[89].z.ToFloat32() == -1.0f && pf[89].w.ToFloat32() == 0.0f;
-+    const bool wait_built = !async_shaders || regs.pipeline.num_vertices <= 6 || !porte3d;
++    // (porte 12/12) também nas cenas da história (Common::g_porte_async_cena), mesmo com a opção desligada
++    const bool async_now = async_shaders || Common::g_porte_async_cena.load(std::memory_order_relaxed);
++    const bool wait_built = !async_now || regs.pipeline.num_vertices <= 6 || !porte3d;
 +    g_porte_draw_top = pica.regs.internal.framebuffer.framebuffer.height >= 384;   // (porte 16:9: for the repeats)
      if (!pipeline_cache.BindPipeline(pipeline_info, wait_built)) {
 +        ++Common::g_porte_async_skips; // (porte) the interpolation drops a redraw that skipped a draw
          return true;
      }
  
-@@ -540,7 +570,9 @@ void RasterizerVulkan::DrawTriangles() {
+@@ -540,7 +572,9 @@ void RasterizerVulkan::DrawTriangles() {
  
  bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      MICROPROFILE_SCOPE(Vulkan_Drawing);
@@ -1824,7 +2104,7 @@ index 96fe552..147da80 100644
  
      const bool shadow_rendering = regs.framebuffer.IsShadowRendering();
      const bool has_stencil = regs.framebuffer.HasStencil();
-@@ -555,6 +587,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -555,6 +589,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
           (has_stencil && pipeline_info.state.depth_stencil.stencil_test_enable));
  
      const auto fb_helper = res_cache.GetFramebufferSurfaces(using_color_fb, using_depth_fb);
@@ -1832,7 +2112,7 @@ index 96fe552..147da80 100644
      const Framebuffer* framebuffer = fb_helper.Framebuffer();
      if (!framebuffer->Handle()) {
          return true;
-@@ -578,18 +611,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -578,18 +613,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      // Sync and bind the texture surfaces
      SyncTextureUnits(framebuffer);
      SyncUtilityTextures(framebuffer);
@@ -1855,7 +2135,7 @@ index 96fe552..147da80 100644
  
      // Configure viewport and scissor
      const auto viewport = fb_helper.Viewport();
-@@ -606,6 +643,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -606,6 +645,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      if (accelerate) {
          succeeded = AccelerateDrawBatchInternal(is_indexed);
      } else {
@@ -1863,7 +2143,7 @@ index 96fe552..147da80 100644
          pipeline_cache.BindPipeline(pipeline_info, true);
  
          const u32 vertex_count = static_cast<u32>(vertex_batch.size());
-@@ -621,10 +659,35 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -621,10 +661,35 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
          });
      }
  
@@ -1899,7 +2179,7 @@ index 96fe552..147da80 100644
  void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
      using TextureType = Pica::TexturingRegs::TextureConfig::TextureType;
  
-@@ -634,6 +697,63 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -634,6 +699,63 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
      const auto texture_set = pipeline_cache.Acquire(use_cube_heap ? DescriptorHeapType::Texture
                                                                    : DescriptorHeapType::Texture);
  
@@ -1963,7 +2243,7 @@ index 96fe552..147da80 100644
      for (u32 texture_index = 0; texture_index < pica_textures.size(); ++texture_index) {
          const auto& texture = pica_textures[texture_index];
  
-@@ -646,6 +766,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -646,6 +768,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  const Sampler& null_sampler = res_cache.GetSampler(VideoCore::NULL_SURFACE_CUBE_ID);
                  update_queue.AddImageSampler(texture_set, texture_index, 0,
                                               null_surface.ImageView(), null_sampler.Handle());
@@ -1971,7 +2251,7 @@ index 96fe552..147da80 100644
                  break;
              }
              default: {
-@@ -653,6 +774,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -653,6 +776,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  const Sampler& null_sampler = res_cache.GetSampler(VideoCore::NULL_SURFACE_ID);
                  update_queue.AddImageSampler(texture_set, texture_index, 0,
                                               null_surface.ImageView(), null_sampler.Handle());
@@ -1979,7 +2259,7 @@ index 96fe552..147da80 100644
                  break;
              }
              }
-@@ -668,14 +790,19 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -668,14 +792,19 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  surface.flags |= VideoCore::SurfaceFlagBits::ShadowSource;
                  update_queue.AddImageSampler(texture_set, texture_index, 0, surface.StorageView(),
                                               sampler.Handle());
@@ -1999,7 +2279,7 @@ index 96fe552..147da80 100644
                  continue;
              }
              default:
-@@ -685,6 +812,11 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -685,6 +814,11 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
  
          // Bind the texture provided by the rasterizer cache
          Surface& surface = res_cache.GetTextureSurface(texture);
@@ -2011,7 +2291,7 @@ index 96fe552..147da80 100644
          Sampler& sampler = res_cache.GetSampler(texture.config);
          const vk::ImageView color_view = framebuffer->ImageView(SurfaceType::Color);
          const bool is_feedback_loop = color_view == surface.FramebufferView();
-@@ -692,6 +824,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -692,6 +826,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
              is_feedback_loop ? surface.CopyImageView() : surface.ImageView();
          update_queue.AddImageSampler(texture_set, texture_index, 0, texture_view, sampler.Handle());
      }
@@ -2026,7 +2306,7 @@ index 96fe552..147da80 100644
  }
  
  void RasterizerVulkan::SyncUtilityTextures(const Framebuffer* framebuffer) {
-@@ -984,6 +1124,29 @@ void RasterizerVulkan::SyncAndUploadLUTs() {
+@@ -984,6 +1126,29 @@ void RasterizerVulkan::SyncAndUploadLUTs() {
  }
  
  void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
@@ -2056,7 +2336,7 @@ index 96fe552..147da80 100644
      const bool sync_vs_pica = accelerate_draw && pica.vs_setup.uniforms_dirty;
      if (!sync_vs_pica && !vs_data_dirty && !fs_data_dirty) {
          return;
-@@ -1013,6 +1176,27 @@ void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
+@@ -1013,6 +1178,27 @@ void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
      if (sync_vs_pica || invalidate) {
          VSPicaUniformData vs_uniforms;
          vs_uniforms.SetFromRegs(pica.vs_setup);
@@ -2084,7 +2364,7 @@ index 96fe552..147da80 100644
          std::memcpy(uniforms + used_bytes, &vs_uniforms, sizeof(vs_uniforms));
          pipeline_cache.UpdateRange(0, offset + used_bytes);
          pica.vs_setup.uniforms_dirty = false;
-@@ -1037,4 +1221,173 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
+@@ -1037,4 +1223,173 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
      }
  }
  
@@ -2488,3 +2768,37 @@ index de747c2..8893eba 100644
      StreamBuffer& buffer = upload ? upload_buffer : download_buffer;
      const auto [data, offset, invalidate] = buffer.Map(size, 16);
      return VideoCore::StagingData{
+diff --git a/src/video_core/shader/generator/glsl_shader_gen.cpp b/src/video_core/shader/generator/glsl_shader_gen.cpp
+index 6de5f96..8d43e14 100644
+--- a/src/video_core/shader/generator/glsl_shader_gen.cpp
++++ b/src/video_core/shader/generator/glsl_shader_gen.cpp
+@@ -280,6 +280,11 @@ std::string GenerateVertexShader(const ShaderSetup& setup, const PicaVSConfig& c
+     out += "bool exec_shader();\n\n";
+ 
+     out += "\nvoid main() {\n";
++    // PORTE (12/12, só teste) PORTE_SAL_SHADER=<n>: um nome inútil no vertex shader (o driver vê um shader novo e
++    // compila do zero: simula o PC de quem acabou de instalar sem apagar o cache de shaders do driver)
++    if (const char* porte_sal = std::getenv("PORTE_SAL_SHADER"); porte_sal && std::atoll(porte_sal) != 0) {
++        out += fmt::format("    float porte_sal_{} = 0.0;\n", static_cast<unsigned long long>(std::atoll(porte_sal)));
++    }
+     for (std::size_t i = 0; i < used_regs.size(); ++i) {
+         if (used_regs[i]) {
+             out += fmt::format("vs_in_reg{0} = vec4(vs_in_typed_reg{0});\n", i);
+diff --git a/src/video_core/shader/generator/spv_fs_shader_gen.cpp b/src/video_core/shader/generator/spv_fs_shader_gen.cpp
+index fed16ad..31dfc28 100644
+--- a/src/video_core/shader/generator/spv_fs_shader_gen.cpp
++++ b/src/video_core/shader/generator/spv_fs_shader_gen.cpp
+@@ -36,6 +36,13 @@ FragmentModule::~FragmentModule() = default;
+ void FragmentModule::Generate() {
+     AddLabel(OpLabel());
+ 
++    // PORTE (12/12, só teste) PORTE_SAL_SHADER=<n>: um número inútil em cada fragment shader -> o driver vê shaders que
++    // nunca viu e compila do zero (simula o PC de quem acabou de instalar sem apagar o cache de shaders do driver)
++    if (static const u32 porte_sal = std::getenv("PORTE_SAL_SHADER") ? static_cast<u32>(std::atoll(std::getenv("PORTE_SAL_SHADER"))) : 0u;
++        porte_sal) {
++        Name(ConstU32(porte_sal), "porte_sal");
++    }
++
+     rounded_primary_color = Byteround(OpLoad(vec_ids.Get(4), primary_color_id), 4);
+     primary_fragment_color = ConstF32(0.f, 0.f, 0.f, 0.f);
+     secondary_fragment_color = ConstF32(0.f, 0.f, 0.f, 0.f);

@@ -38,6 +38,9 @@
 #include "video_core/rasterizer_cache/pixel_format.h"
 #include <SDL.h>
 #include <algorithm>
+
+// (12/12, main.cpp) a última atualização do monitor e o intervalo entre elas (s, relógio de NowS); falso = grade livre
+bool PorteVblank(double& base, double& period);
 namespace PorteLog { void ReplayHook(float t, double ms, int mixed, int jumped); }   // (main.cpp: advanced log)
 
 std::string PorteDataDir();   // main.cpp
@@ -320,6 +323,48 @@ static void AbcReport();
 // above 60 (PORTE_INTERP_FPS): pictures with a time to be shown (same clock as the presenter)
 static double NowS() { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
 static int sTargetFps = 60;
+static double sEffFps = 0;   // (12/12) a cadência usada de fato na última sequência (Cadence): o menu e o log mostram esta
+
+// (12/12, revisão do Astra 12-12-microtravadas) quantas atualizações do monitor entre dois quadros (n), ou 0 = grade livre.
+// Antes era round(Hz / pedido): a 200 Hz, 130 dava 100 e 135 dava 200 (o dobro de trabalho por 5 FPS), 144 dava 200, e o
+// ajuste automático baixava o orçamento duas vezes sem aliviar nada. Agora um divisor só vale se a cadência dele CABE no
+// pedido: até +20% acima ou -25% abaixo (só n = 1 passa do pedido: mostrar o que o monitor mostra), e com pedido baixo
+// (<= 90: PC fraco, modo 60, modo leve) só +-5% - 60 num de 200 Hz NÃO vira 66,7 (nem 50): fica 60 com horários iguais.
+// Não cabe = grade livre no pedido (a carga segue o pedido sem saltos). Troca de decisão só depois de ~0,5 s firme
+static int CadencePick(double bud, double vbPer)
+{
+    if (!(bud > 0) || !(vbPer > 0)) return 0;
+    const double hz = 1.0 / vbPer;
+    const bool low = bud <= 90.5;
+    const double up = low ? 1.05 : 1.2, dn = low ? 0.95 : 0.745;   // (0,745: 300 Hz com 200 pedido = 150, mesmo a 299,9 Hz)
+    const int n1 = std::max(1, (int)std::floor(hz / bud + 1e-6));   // o maior n com hz/n >= pedido (ou 1)
+    if (hz / n1 <= bud * up && (n1 == 1 || hz / n1 <= bud * 1.05)) return n1;   // (n > 1 acima só com 5%: 60 a 200 Hz = 66,7 não)
+    if (hz / (n1 + 1) >= bud * dn) return n1 + 1;
+    return 0;
+}
+// a cadência (FPS) que um orçamento daria agora (sem a espera de 0,5 s) - para o ajuste automático saber se alivia
+static double CadenceFps(double bud)
+{
+    double b = 0, p = 0;
+    const int n = PorteVblank(b, p) ? CadencePick(bud, p) : 0;
+    return n > 0 ? 1.0 / (n * p) : bud;
+}
+static int Cadence(double bud, double& vbBase, double& vbPer)
+{
+    static int cur = -1, pend = -1, pendN = 0;
+    int want = 0;
+    if (bud > 0 && PorteVblank(vbBase, vbPer)) want = CadencePick(bud, vbPer);
+    if (cur < 0) cur = want;
+    if (want != cur)
+    {
+        if (want != pend) { pend = want; pendN = 0; }
+        if (++pendN >= 15) { cur = want; pendN = 0; fprintf(stderr, "interp: cadência %s\n", cur ? "presa ao monitor" : "livre"); }
+    }
+    else pendN = 0;
+    if (cur > 0 && !(vbPer > 0)) cur = 0;   // (o DWM sumiu entre uma leitura e outra)
+    sEffFps = cur > 0 ? 1.0 / (cur * vbPer) : bud;
+    return cur;
+}
 static std::vector<std::pair<u32, u32>> sFrozen;   // (02/12) effect buffers frozen for this pair (see FreezeOk)
 static u64 sFxFrozen = 0;
 static bool sReplayBad = false;   // (02/12, Astra 5ª nº 1) a fill / copy of the last Replay was refused by the rasterizer
@@ -2048,7 +2093,14 @@ static void SpeedWatch()
             if (++lowBad >= 2) { sLow60 = false; sBudget = 90; sLowBack = 8; lowBad = 0; bad = 0; }
             return;
         }
-        if (sBudget > 90.5) { sBudget = std::max(90.0, sBudget * 0.85); bad = 0; }
+        if (sBudget > 90.5)
+        {
+            // (12/12, Astra) baixar até a cadência de fato cair: com a grade do monitor, 200 -> 170 seguia pedindo 200 imagens
+            const double antes = CadenceFps(sBudget);
+            do sBudget = std::max(90.0, sBudget * 0.85);
+            while (sBudget > 90.5 && CadenceFps(sBudget) > antes * 0.97);
+            bad = 0;
+        }
         else if (bad >= 6)
         {
             sLow60 = true;
@@ -2068,7 +2120,10 @@ static void SpeedWatch()
         }
         else
         {
-            sBudget = std::min((double)sTargetFps, sBudget + 30.0);
+            // (12/12, Astra: histerese) uma subida que aumenta a cadência de fato em mais de 15% (ex.: livre 144 -> monitor
+            // 200) só depois de 10 s sem corte - senão 144 <-> 200 a cada poucos segundos
+            const double nb = std::min((double)sTargetFps, sBudget + 30.0);
+            if (!(CadenceFps(nb) > CadenceFps(sBudget) * 1.15 && now - sHoldUntil < 10.0)) sBudget = nb;
             if (sBudget >= sTargetFps && now - sHoldUntil > 30) sLowBack = 8;   // (steady at the target: forget the failures)
         }
     }
@@ -3085,7 +3140,11 @@ static void BeforeSwapMix()
 
     // above 60: K pictures per game picture, each with its time (the presenter holds them until then):
     // t = 1/K .. (K-1)/K mixed between N-1 and N, then N itself at the end of the period
-    VideoCore::RendererBase* rv = sTargetFps > 60 && !sLow60 ? &Core::System::GetInstance().GPU().Renderer() : nullptr;
+    // (12/12, revisão do Astra) o modo 60 e o modo leve agora também com horário: o atalho antigo mostrava t = 0,5 na hora e
+    // a real no VBlank seguinte - na Rota 2 todos os 32 pares saíram 10 / 23 ms (o predefinido "Desempenho" é 60).
+    // PORTE_INTERP_60_ANTIGO=1 = o atalho antigo (teste)
+    static const bool old60 = getenv("PORTE_INTERP_60_ANTIGO") != nullptr;
+    VideoCore::RendererBase* rv = (sTargetFps > 60 && !sLow60) || !old60 ? &Core::System::GetInstance().GPU().Renderer() : nullptr;
     if (rv)
     {
         // a fixed grid of 1/fps: each picture at a grid instant, with the t of that instant; the periods of
@@ -3192,9 +3251,33 @@ static void BeforeSwapMix()
                     SeqShot(in, real->dt.GetPhysicalOutputAddress(), tt, 0, pass == 0 ? 4 : 5);
                 }
         }
-        const double step = 1.0 / sBudget;
+        // (12/12, Astra) o modo 60 e o modo leve também passam por aqui (antes: atalho sem horário = 10/23 ms alternados)
+        const double bud = sLow60 ? 60.0 : sBudget;
+        double step = 1.0 / bud;
+        double g0 = std::floor(T0 / step + 1.0) * step;
+        // (12/12) avaliações "laggy / stutters" em PCs melhores que o do dono (200 Hz): a grade de 1/200 s, solta do monitor,
+        // num de 60/144/165/240 Hz dava 1 ou 2 passos (ou repetia) por atualização = tranco constante. Com VSync (o padrão)
+        // a grade é a do monitor QUANDO UM DIVISOR CABE no pedido (Cadence): um quadro a cada n atualizações, cada um no
+        // MEIO do intervalo (o atraso do timer nunca o empurra para a seguinte). Senão, a grade livre do pedido, com
+        // horários iguais. PORTE_INTERP_VBLANK=0 = sempre livre
+        double vbBase = 0, vbPer = 0;
+        const int n = Cadence(bud, vbBase, vbPer);
+        if (n > 0)
+        {
+            step = n * vbPer;
+            const double base = vbBase + 0.5 * vbPer;
+            g0 = base + (std::floor((T0 - base) / step) + 1.0) * step;
+        }
+        // (emenda entre dois quadros do jogo: o último instante da sequência anterior podia sair de novo aqui, por
+        // arredondamento - duas imagens no mesmo instante, uma jogada fora)
+        {
+            static double sLastG = 0;
+            if (sLastG > 0 && g0 < sLastG + 0.5 * step && sLastG - g0 < 4 * step) g0 = sLastG + step;
+            sLastG = g0;
+            for (double g = g0; g <= T0 + P + 1e-6; g += step) sLastG = g;
+        }
         int made = 0, drawn = 0;
-        for (double g = std::floor(T0 / step + 1.0) * step; g <= T0 + P + 1e-6 && made < 16; g += step, made++)
+        for (double g = g0; g <= T0 + P + 1e-6 && made < 16; g += step, made++)
         {
             const float t = (float)((g - T0) / P);
             // never make the game wait for a frame: with fewer than 3 free (one stays for the real picture) the
@@ -3343,6 +3426,8 @@ double TakeShowAt()
 
 bool SuppressNormal() { return sTimedUntil > NowS(); }
 unsigned long long VblankCount() { return sVbCount; }
+bool VblankActive() { return VideoCore::g_porte_before_swap == BeforeSwap; }
+double EffectiveFps() { return sEffFps; }
 
 bool TakeExtraFlag()
 {
@@ -3440,7 +3525,7 @@ void OnFrameEnd(bool newImage)
                 (unsigned long long)sUnpaired, (unsigned long long)sJumps, (unsigned long long)sTexSnaps, (unsigned long long)sRefused, (unsigned long long)sSkippedSw,
                 (unsigned long long)sSkippedSeg, (unsigned long long)sAt60, (unsigned long long)sUnsafe, sLastK, sPeriod * 1000, sReplays ? sInnerMs / sReplays : 0.0, sBudget, (unsigned long long)sStill, (unsigned long long)sRotMixed);
         sRotMixed = 0;
-        if (sTargetFps > 60) fprintf(stderr, "interp: velocidade %.1f%%, orçamento %.0f FPS%s\n", sSpeed * 100, sBudget, sLow60 ? " (modo leve 60)" : "");
+        if (sTargetFps > 60) fprintf(stderr, "interp: velocidade %.1f%%, orçamento %.0f FPS, cadência de fato %.0f FPS%s\n", sSpeed * 100, sBudget, sEffFps, sLow60 ? " (modo leve 60)" : "");
         if (sMemChangedPairs) fprintf(stderr, "interp: memória dos vértices mudou antes de redesenhar: %llu pares sem imagens do meio (%llu desenhos, %llu por textura)\n",
                                       (unsigned long long)sMemChangedPairs, (unsigned long long)sMemChangedDraws, (unsigned long long)sTexChangedDraws);
         sMemChangedPairs = sMemChangedDraws = sTexChangedDraws = 0;

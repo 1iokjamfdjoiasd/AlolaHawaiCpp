@@ -25,6 +25,7 @@
 #include <vector>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <dwmapi.h>   // (12/12) DWM_TIMING_INFO, para a grade da interpolação presa ao monitor (PorteVblank)
 #include <timeapi.h>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -230,7 +231,8 @@ struct Config
     int dynScreen = 0;           // Tela dinâmica: 0 off, 1 battles with the top screen large, 2 battles with the top screen only
     bool discord = true;         // Sistema > Discord: shows the game / scene on the Discord profile
     std::string discordId;       // config.ini "discord_id" (Application ID of the Discord developer portal)
-    bool logAdv = false;         // Sistema > Log avançado (vale ao reiniciar)
+    bool logAdv = true;          // Sistema > Log avançado (vale ao reiniciar). (12/12) LIGADO por padrão: os relatórios do
+                                 // RecompLauncher (pasta log) chegavam só com o log do Azahar, sem FPS/engasgos/configuração
     bool rewindOn = false;       // rewind: states kept in memory every rewindEvery seconds (off by default: each point stops the game ~0.2 s)
     int rewindEvery = 5;         // seconds between rewind points (2 / 5 / 10)
     int rewindKeep = 60;         // seconds kept (30 / 60 / 120)
@@ -328,7 +330,7 @@ static void LoadConfig()
     Settings::values.resolution_factor.SetValue(0);   // automatic: only what the window needs
     // (03/12) shaders compiled BEFORE drawing (Astra's choice B): the first time an effect shows up there is a short
     // stutter instead of half a second of wrong textures (the async mode skips the draws whose shader is not ready)
-    Settings::values.async_shader_compilation.SetValue(false);
+    Settings::values.async_shader_compilation.SetValue(true);   // (12/12: padrão ligado, ver shaders_padrao_v3)
     Settings::values.graphics_api.SetValue(Settings::GraphicsAPI::Vulkan);
     gCfg.fgRate = 200;   // the frame generator's default: 200 FPS
     gCfg.frameGen = true;
@@ -426,10 +428,33 @@ static void LoadConfig()
     // (03/12) the new default (no async shaders) once for configs written before it - they all saved shaders_async=1,
     // chosen or not; after this the player's own choice is kept (SaveConfig writes shaders_padrao_v2=1)
     if (num("shaders_padrao_v2", 0) == 0) Settings::values.async_shader_compilation.SetValue(false);
+    // (12/12) decisão do dono: "sem travadinha" - os modelos 3D compilam em segundo plano por padrão (os 2D continuam
+    // esperando: vk_rasterizer.cpp). Uma vez para todo config antigo; depois vale a escolha do jogador
+    if (num("shaders_padrao_v3", 0) == 0) Settings::values.async_shader_compilation.SetValue(true);
+    // (12/12) o log avançado LIGADO uma vez para quem já tinha config (todos salvaram log_avancado=0, escolhido ou não)
+    if (num("log_padrao_v1", 0) == 0) gCfg.logAdv = true;
 }
 
+// (12/12, partida do dono com o log avançado) arrastar/redimensionar a tela no "Personalizar esta cena" chamava
+// ApplyLive -> SaveConfig a CADA movimento do mouse (até ~200 gravações do config.ini por segundo, cada uma relida pelo
+// log avançado), na thread do jogo: velocidade 46-80% enquanto arrastava. Agora: uma mudança isolada grava na hora; uma
+// rajada grava no máximo a cada 0,5 s (SaveConfigFlush no laço e ao sair grava o que ficou pendente)
+static void SaveConfigNow();
+static bool gCfgPendente = false;
+static double gCfgGravadoEm = -10;
+static double CfgNow() { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
 static void SaveConfig()
 {
+    if (CfgNow() - gCfgGravadoEm >= 0.5) { SaveConfigNow(); gCfgPendente = false; }
+    else gCfgPendente = true;
+}
+static void SaveConfigFlush(bool sair = false)
+{
+    if (gCfgPendente && (sair || CfgNow() - gCfgGravadoEm >= 0.5)) { SaveConfigNow(); gCfgPendente = false; }
+}
+static void SaveConfigNow()
+{
+    gCfgGravadoEm = CfgNow();
     if (getenv("PORTE_HIDDEN")) return;   // background tests never write the settings (they mute the sound)
     // (v0.7, Astra L05) the launcher (kept open) may have changed the language in the file since it was read: when the
     // game itself did not change it, the file's choice is kept (before: any save of the game put the old one back)
@@ -461,7 +486,7 @@ static void SaveConfig()
       << "orcamento_auto=" << gCfg.autoBudget << "\n" << "salvar_ao_sair=" << gCfg.autoSaveExit << "\n"
       << "continuar_ao_abrir=" << gCfg.autoLoadStart << "\n" << "backup_save=" << gCfg.saveBackup << "\n"
       << "escala_menu=" << gCfg.uiScale << "\n" << "cor_destaque=" << gCfg.accent << "\n" << "animacoes_menu=" << gCfg.menuAnim << "\n"
-      << "captura_alta=" << gCfg.shotHiRes << "\n" << "shaders_padrao_v2=1\n";
+      << "captura_alta=" << gCfg.shotHiRes << "\n" << "shaders_padrao_v2=1\n" << "shaders_padrao_v3=1\n" << "log_padrao_v1=1\n";
     for (int i = 0; i < H_Count; i++) f << "atalho_" << i << "=" << gCfg.hot[i] << "\n";
     f << "saida_som=" << Settings::values.output_device.GetValue() << "\n";
     f << "log_avancado=" << gCfg.logAdv << "\n";
@@ -1736,6 +1761,7 @@ struct AchState
     int several = 0;
     Uint64 showSince = 0;
     Uint64 nextRead = 0, nextScan = 0;
+    size_t scanPos = 0;   // (12/12) a varredura da FCRAM em pedaços: onde a passada atual parou
 };
 static AchState gAch;   // the lists are read by the presenter thread: gUiMutex
 
@@ -1918,10 +1944,23 @@ static void AchTick(Core::System& system)
     const size_t fcSize = Settings::values.is_new_3ds.GetValue() ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
     if (!fc) return;
 
-    std::vector<u8> file;
+    // (12/12) o arquivo do save era relido inteiro do disco a cada 0,5 s: agora só quando a data ou o tamanho mudam
+    static std::vector<u8> file;
     {
-        std::ifstream f(P(GameSavePath()), std::ios::binary);
-        file.assign(std::istreambuf_iterator<char>(f), {});
+        static std::filesystem::file_time_type lastT{};
+        static uintmax_t lastSize = ~(uintmax_t)0;
+        std::error_code ec;
+        const auto p = P(GameSavePath());
+        const auto t = std::filesystem::last_write_time(p, ec);
+        const uintmax_t sz = ec ? 0 : std::filesystem::file_size(p, ec);
+        if (ec) file.clear();
+        else if (t != lastT || sz != lastSize)
+        {
+            lastT = t;
+            lastSize = sz;
+            std::ifstream f(p, std::ios::binary);
+            file.assign(std::istreambuf_iterator<char>(f), {});
+        }
     }
     if (gAch.my == ~0u || !AchCheckTrainer(fc, fcSize, gAch.my, *M, file))
     {
@@ -1930,19 +1969,25 @@ static void AchTick(Core::System& system)
         for (u32 k : kAchKnownMy)
             if (AchCheckTrainer(fc, fcSize, k, *M, file)) { gAch.my = k; break; }
         const SaveLayout* L = LayoutOfFile(file.size());
-        if (gAch.my == ~0u && L && now >= gAch.nextScan)
+        if (gAch.my == ~0u && L && now >= gAch.nextScan && file.size() >= L->my + 4)
         {
-            // not where it was: look for the save file's trainer (ID + name) in all of FCRAM (~30 ms, at most every 10 s)
-            gAch.nextScan = now + 10000;
+            // not where it was: look for the save file's trainer (ID + name) in FCRAM.
+            // (12/12) era a FCRAM INTEIRA (256 MB) de uma vez a cada 10 s, na thread do jogo: ~170 ms parado, de 10 em 10 s,
+            // na abertura da história / save novo (o treinador ainda não existe na memória e a busca nunca acha). Agora em
+            // pedaços de 4 MB por leitura (a cada 0,5 s, ~1-3 ms cada); uma passada inteira sem achar = espera 10 s
             u32 key;
             memcpy(&key, &file[L->my], 4);
-            for (size_t o = 0; o + 0x100 < fcSize && gAch.my == ~0u; o += 4)
+            constexpr size_t kChunk = 4u << 20;
+            const size_t end = std::min(fcSize > 0x100 ? fcSize - 0x100 : 0, gAch.scanPos + kChunk);
+            for (size_t o = gAch.scanPos; o < end && gAch.my == ~0u; o += 4)
             {
                 u32 v;
                 memcpy(&v, fc + o, 4);
                 if (v == key && AchCheckTrainer(fc, fcSize, (u32)o, *M, file)) gAch.my = (u32)o;
             }
-            if (gAch.my != ~0u) fprintf(stderr, "conquistas: treinador achado na FCRAM +%07X\n", (unsigned)gAch.my);
+            gAch.scanPos = end;
+            if (gAch.my != ~0u) { fprintf(stderr, "conquistas: treinador achado na FCRAM +%07X\n", (unsigned)gAch.my); gAch.scanPos = 0; }
+            else if (end + 0x100 >= fcSize) { gAch.scanPos = 0; gAch.nextScan = now + 10000; }   // (passada inteira: espera)
         }
         if (gAch.my == ~0u) return;
     }
@@ -3429,7 +3474,14 @@ static std::vector<MenuItem> BuildItems(int page)
                      : r < 0 ? T("Monitor (", "Monitor (") + std::to_string(MonitorHz()) + " Hz)"
                              : std::to_string(r) + " FPS"; };
             const int cur = curIdx();
-            const std::string val = cur == NR ? T("Personalizado (", "Custom (") + std::to_string(gCfg.interpFps) + " FPS)" : rateName(gCfg.interpFps);
+            std::string val = cur == NR ? T("Personalizado (", "Custom (") + std::to_string(gCfg.interpFps) + " FPS)" : rateName(gCfg.interpFps);
+            // (12/12, Astra) o que sai de fato (grade do monitor / ajuste automático), quando difere do escolhido
+            {
+                const double ef = InterpRec::EffectiveFps();
+                const int pedido = gCfg.interpFps > 0 ? gCfg.interpFps : gCfg.interpFps < 0 ? std::max(60, MonitorHz()) : 0;
+                if (pedido > 0 && ef > 1 && std::fabs(ef - pedido) > pedido * 0.03)
+                    val += T(" - agora ", " - now ") + std::to_string((int)std::lround(ef)) + " FPS";
+            }
             it.push_back({ T("Fluidez (FPS)", "Smoothness (FPS)"), val,
                            [](int d) {   // (reads the current value each step: a dropdown calls this several times)
                                const int i = curIdx(), n = i == NR ? NR + 1 : NR;
@@ -3563,10 +3615,10 @@ static std::vector<MenuItem> BuildItems(int page)
                        Toggle([&] { return v.use_disk_shader_cache.GetValue(); }, [&](bool b) { v.use_disk_shader_cache.SetValue(b); }), nullptr, true });
         it.push_back({ T("Compilar shaders em paralelo", "Async shader compilation"), OnOff(v.async_shader_compilation.GetValue()),
                        Toggle([&] { return v.async_shader_compilation.GetValue(); }, [&](bool b) { v.async_shader_compilation.SetValue(b); }), nullptr, true,
-                       T("Desligado (padrão): na 1ª vez de um efeito o jogo espera o shader (travadinha curta, imagem certa). "
-                         "Ligado: não trava, mas o efeito sai com textura errada por meio segundo",
-                         "Off (default): the first time an effect shows up the game waits for its shader (a short stutter, "
-                         "right picture). On: no stutter, but the effect shows wrong textures for half a second") });
+                       T("Ligado (padrão): na 1ª vez de um efeito o jogo não trava; o efeito pode aparecer um instante depois. "
+                         "Desligado: o jogo espera o shader (travadinha curta, imagem certa desde o 1º quadro)",
+                         "On (default): the first time an effect shows up the game does not stutter; the effect may appear a moment "
+                         "later. Off: the game waits for its shader (a short stutter, right picture from the first frame)") });
         Lugar(it, T("Resolução interna", "Internal resolution"), true, "");
         Lugar(it, T("Fluidez (FPS)", "Smoothness (FPS)"), true, "");
         Lugar(it, T("VSync", "VSync"), true, "");
@@ -5706,6 +5758,64 @@ static int MonitorHz()
 }
 static int FgRate() { return gCfg.fgRate > 0 ? gCfg.fgRate : MonitorHz(); }
 
+// (12/12) avaliações "very laggy and stutters" em PCs bons: a interpolação fazia 200 FPS numa grade própria, solta do
+// monitor - num de 60/144/165/240 Hz cada atualização mostrava 1 ou 2 passos (ou repetia), um tranco constante; só num
+// monitor de 200 Hz ficava liso. Aqui: quando foi a última atualização do monitor (relógio QPC, o mesmo de NowS) e o
+// intervalo exato entre elas, pelo DWM. Falso sem DWM, com VSync desligado ou se o DWM fala de outro monitor (Hz diferente
+// do monitor da janela). PORTE_INTERP_VBLANK=0 = grade antiga (teste)
+bool PorteVblank(double& base, double& period)
+{
+    static const bool off = getenv("PORTE_INTERP_VBLANK") && atoi(getenv("PORTE_INTERP_VBLANK")) == 0;
+    if (off || !Porte::gVsync.load()) return false;
+    using Fn = HRESULT(WINAPI*)(HWND, DWM_TIMING_INFO*);   // (por LoadLibrary: nada novo no link)
+    static Fn fn = [] { HMODULE m = LoadLibraryA("dwmapi.dll"); return m ? (Fn)(void*)GetProcAddress(m, "DwmGetCompositionTimingInfo") : (Fn) nullptr; }();
+    static double at = -10, sBase = 0, sPer = 0;
+    static bool ok = false;
+    const double now = NowSec();
+    if (now - at > 0.5)   // (o DWM e o Hz relidos a cada 0,5 s; a emulação roda na thread principal: SDL ok aqui)
+    {
+        at = now;
+        ok = false;
+        const int hz = MonitorHz();
+        DWM_TIMING_INFO ti{};
+        ti.cbSize = sizeof(ti);
+        if (fn && SUCCEEDED(fn(nullptr, &ti)) && ti.qpcRefreshPeriod > 0 && ti.qpcVBlank > 0)
+        {
+            const double f = (double)SDL_GetPerformanceFrequency();
+            const double p = (double)ti.qpcRefreshPeriod / f;
+            if (p > 1.0 / 600 && p < 1.0 / 30 && std::fabs(1.0 / p - hz) < 3.0)
+            {
+                // (diagnóstico) a nova leitura fora da grade da anterior = o DWM mudou de fase (VRR, troca de modo...)
+                // Medido no PC do dono (200 Hz): pulos de 0,5-1,7 ms a cada poucos segundos com o período parado. A fase
+                // é suavizada (1/4 do desvio por leitura): um pulo solto mexe pouco na grade, uma deriva real é seguida
+                static int shifts = 0;
+                const double vb = (double)ti.qpcVBlank / f;
+                if (sPer > 0 && std::fabs(p - sPer) < 0.00002)
+                {
+                    double ph = std::fmod(vb - sBase, p);
+                    if (ph < 0) ph += p;
+                    const double off = ph > 0.5 * p ? ph - p : ph;   // (-p/2, p/2]
+                    if (std::fabs(off) > 0.0003 && shifts < 20) { shifts++; fprintf(stderr, "interp: fase do monitor mudou %.2f ms (DWM %.3f Hz)\n", off * 1000, 1.0 / p); }
+                    sBase += 0.25 * off;
+                }
+                else sBase = vb;
+                ok = true;
+                sPer = p;
+            }
+        }
+        static int logged = -1;
+        if (logged != (int)ok)
+        {
+            logged = ok;
+            fprintf(stderr, "interp: grade %s (monitor %d Hz, DWM %.2f Hz)\n", ok ? "presa ao monitor" : "livre", hz, ok ? 1.0 / sPer : 0.0);
+        }
+    }
+    if (!ok) return false;
+    base = sBase;
+    period = sPer;
+    return true;
+}
+
 // --- shared by the emulation (main) thread and the presenter thread ---
 static std::atomic<int> gGenCount{0}, gPresents{0};
 static DWORD gMainThreadId = 0;
@@ -5927,7 +6037,10 @@ static void OnPresented(bool generated, bool fresh)
         if (now - secStart > 1) { secStart = now; perSec = 0; }
         if (ms >= 50 && PorteLog::T() > 8 && !PorteLog::holdFlag && !PorteLog::Turbo() && perSec < 10)
         {
-            if (vbs < vbExpected * 0.6) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova - o jogo parou (%llu VBlanks de ~%.0f)", ms, vbs, vbExpected); }
+            // (12/12, Astra) o contador só anda com a interpolação ligada (gancho BeforeSwap): desligada, todo engasgo virava
+            // "o jogo parou" sem prova. Sem a fonte, a causa fica desconhecida
+            if (!InterpRec::VblankActive()) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova (causa desconhecida: contador de VBlanks desligado com a interpolação)", ms); }
+            else if (vbs < vbExpected * 0.6) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova - o jogo parou (%llu VBlanks de ~%.0f)", ms, vbs, vbExpected); }
             else if (pics >= 2) { perSec++; PorteLog::Line("ENGASGO na tela: %.0f ms sem imagem nova - o jogo fez %d imagens que não chegaram à tela", ms, pics); }
         }
     }
@@ -6491,6 +6604,7 @@ int main(int argc, char** argv)
             gEmuParou = -1;   // (the session ends as "erro": the launcher offers the report)
             gRunning = false;
         }
+        SaveConfigFlush();   // (12/12) a gravação do config.ini adiada por uma rajada (no máximo a cada 0,5 s)
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
@@ -7617,7 +7731,8 @@ int main(int argc, char** argv)
             fprintf(stderr, "estado automático NÃO salvo (o anterior continua)\n");
     }
     RememberWindow2();
-    SaveConfig();
+    SaveConfigNow();   // (12/12) ao sair: sempre, com o que estiver pendente
+    gCfgPendente = false;
     DiscordRpc::Stop();
     RewindStop(system);
     system.frame_limiter.SetWaitCallback(nullptr);

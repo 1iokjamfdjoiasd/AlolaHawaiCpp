@@ -16,4 +16,6 @@ bool TakeExtraFlag();              // 60 FPS: o swap que acabou de acontecer mos
 double TakeShowAt();               // acima de 60: > 0 = o quadro que acabou de ser apresentado é do meio, mostrar nessa hora
 bool SuppressNormal();             // acima de 60: a interpolação está ativa, o quadro normal do VBlank não aparece
 unsigned long long VblankCount();  // (diagnóstico) VBlanks vistos pela interpolação
+bool VblankActive();               // (12/12) o contador acima anda (gancho BeforeSwap instalado)
+double EffectiveFps();             // (12/12) a cadência que a interpolação está usando de fato (0 = desligada / ainda nada)
 }
