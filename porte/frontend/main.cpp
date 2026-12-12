@@ -2744,6 +2744,27 @@ static bool LayoutEditEvent(const SDL_Event& e)
     {
         if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) { StopLayoutEdit(true); return true; }
         if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) { StopLayoutEdit(false); return true; }
+        if (e.key.keysym.scancode == SDL_SCANCODE_F)   // (v0.8) the screen under the mouse fills the whole window
+        {
+            int mx, my;
+            SDL_GetMouseState(&mx, &my);
+            float x = 0, y = 0;
+            gWindow.ToDrawable(mx, my, x, y);
+            u16 r[8];
+            EditGet(r);
+            auto dentro = [&](int k) { return x >= r[k * 4] && x < r[k * 4] + r[k * 4 + 2] && y >= r[k * 4 + 1] && y < r[k * 4 + 1] + r[k * 4 + 3]; };
+            const int k = dentro(1) ? 1 : 0;   // (outside both: the top screen)
+            const auto& L = gWindow.GetFramebufferLayout();
+            const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+            const float asp = k == 0 ? 400.f * Layout::g_porte_top_wide / 240.f : 320.f / 240.f;
+            float w = W, h = W / asp;
+            if (h > H) { h = H; w = H * asp; }
+            r[k * 4] = (u16)((W - w) / 2); r[k * 4 + 1] = (u16)((H - h) / 2); r[k * 4 + 2] = (u16)w; r[k * 4 + 3] = (u16)h;
+            EditSet(r);
+            ApplyLive();
+            Toast(k == 0 ? T("Tela de cima na janela inteira", "Top screen fills the window") : T("Tela de baixo na janela inteira", "Bottom screen fills the window"));
+            return true;
+        }
         if (!gEdit.cena.empty() && e.key.keysym.scancode == SDL_SCANCODE_C)   // (v0.8) which screen goes over the other
         {
             gEdit.camada ^= 1;
@@ -3572,6 +3593,37 @@ static std::vector<MenuItem> BuildItems(int page)
                            }, false,
                            T("Arrume as duas telas do seu jeito para a cena de agora; a Tela única passa a usar isso sempre que ela aparecer",
                              "Arrange both screens your way for the scene now; Single screen uses it whenever that scene shows") });
+            // (v0.8) the layer and the hidden screen straight from the menu; a scene not customized yet starts from
+            // what is on the screen now
+            static auto cenaAtualOuNova = []() -> std::array<int, 11>& {
+                auto it2 = gCenas.find(gCenaAtual);
+                if (it2 != gCenas.end()) return it2->second;
+                const auto& L = gWindow.GetFramebufferLayout();
+                const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+                std::array<int, 11> a {};
+                const Common::Rectangle<u32> rr[2] = { L.top_screen, L.bottom_screen };
+                for (int k = 0; k < 2; k++)
+                {
+                    a[4 * k] = (int)(rr[k].left * 1000.f / W); a[4 * k + 1] = (int)(rr[k].top * 1000.f / H);
+                    a[4 * k + 2] = (int)((rr[k].right - rr[k].left) * 1000.f / W); a[4 * k + 3] = (int)((rr[k].bottom - rr[k].top) * 1000.f / H);
+                }
+                if (a[6] < 40 || a[7] < 30) { a[6] = 250; a[7] = 333; a[4] = 735; a[5] = 650; }   // (no bottom screen shown: a corner)
+                a[8] = 92;
+                return gCenas[gCenaAtual] = a;
+            };
+            if (!gCenaAtual.empty())
+            {
+                const auto ex = gCenas.find(gCenaAtual);
+                const int cam = ex != gCenas.end() ? ex->second[9] : 0, oc = ex != gCenas.end() ? ex->second[10] : 0;
+                it.push_back({ T("Camada desta cena", "This scene's layer"), cam ? T("tela de cima por cima", "top screen over") : T("tela de baixo por cima", "bottom screen over"),
+                               [](int) { auto& a = cenaAtualOuNova(); a[9] ^= 1; SaveConfig(); TelaUnicaAplica(true); }, nullptr, false,
+                               T("Qual das duas telas fica na frente quando uma passa por cima da outra", "Which screen is in front when one covers the other") });
+                static const char* opp[] = { "nenhuma", "tela de baixo", "tela de cima" };
+                static const char* ope[] = { "none", "bottom screen", "top screen" };
+                it.push_back({ T("Esconder nesta cena", "Hide in this scene"), (EN() ? ope : opp)[std::clamp(oc, 0, 2)],
+                               [](int d) { auto& a = cenaAtualOuNova(); a[10] = (a[10] + (d < 0 ? 2 : 1)) % 3; SaveConfig(); TelaUnicaAplica(true); }, nullptr, false,
+                               T("Some com uma das telas só nesta cena", "Hides one of the screens in this scene only") });
+            }
             if (gCenas.count(gCenaAtual))
                 it.push_back({ T("Restaurar esta cena", "Restore this scene"), cena, nullptr,
                                [] { gCenas.erase(gCenaAtual); SaveConfig(); TelaUnicaAplica(true); Toast(T("Cena de volta ao padrão", "Scene back to the default")); }, false,
@@ -4862,7 +4914,21 @@ static void DrawOverlay(int w, int h)
         };
         outline(v.custom_top_x.GetValue(), v.custom_top_y.GetValue(), v.custom_top_width.GetValue(), v.custom_top_height.GetValue(), th.accent);
         outline(v.custom_bottom_x.GetValue(), v.custom_bottom_y.GetValue(), v.custom_bottom_width.GetValue(), v.custom_bottom_height.GetValue(), Color { 1.f, 0.8f, 0.3f, 1 });
-        const std::string hint = T("Arraste as telas com o mouse · roda = tamanho · Enter salva · Esc cancela", "Drag the screens with the mouse · wheel = size · Enter saves · Esc cancels");
+        std::string hint = T("Arraste as telas com o mouse · roda = tamanho · F = tela inteira · Enter salva · Esc cancela",
+                             "Drag the screens with the mouse · wheel = size · F = whole window · Enter saves · Esc cancels");
+        if (!gEdit.cena.empty())
+            hint = T("Cena: ", "Scene: ") + gEdit.cena + "   ·   " + hint + "\n" +
+                   T("C = camada (", "C = layer (") + (gEdit.camada ? T("cima por cima", "top over") : T("baixo por cima", "bottom over")) + ")   ·   " +
+                   T("O = esconder (", "O = hide (") + (gEdit.ocultar == 1 ? T("tela de baixo", "bottom screen") : gEdit.ocultar == 2 ? T("tela de cima", "top screen") : T("nenhuma", "none")) + ")";
+        if (const size_t q = hint.find('\n'); q != std::string::npos)   // (two lines)
+        {
+            const std::string l1 = hint.substr(0, q), l2 = hint.substr(q + 1);
+            const float hs = Fit(l1, 15 * s, w - 60 * s), w1 = TextWidth(l1, hs, F_Bold), w2 = TextWidth(l2, hs, F_Bold), ww = std::max(w1, w2);
+            RoundRect({ (w - ww) / 2 - 18 * s, 14 * s, ww + 36 * s, hs * 2 + 30 * s }, 20 * s, pal.card);
+            Text(l1, (w - w1) / 2, 24 * s, hs, pal.text, 0, F_Bold);
+            Text(l2, (w - w2) / 2, 30 * s + hs, hs, pal.text, 0, F_Bold);
+            return;
+        }
         float hs = Fit(hint, 15 * s, w - 60 * s), hw = TextWidth(hint, hs, F_Bold);
         RoundRect({ (w - hw) / 2 - 18 * s, 14 * s, hw + 36 * s, hs + 20 * s }, 999, pal.card);
         Text(hint, (w - hw) / 2, 24 * s, hs, pal.text, 0, F_Bold);
