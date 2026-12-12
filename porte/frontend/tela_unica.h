@@ -32,12 +32,15 @@ enum class Momento
     Plaza,          // Festival Plaza (bottom screen menus)
     Surf,           // Mantine Surf (top screen)
     BaixoAtivo,     // some other bottom-screen view waits for the player
+    CampoEvento,    // in the field with the Rotom map not taking input: a talk, an event, a cutscene
+    RotomFala,      // walking, and the Rotom speaks / asks something on the bottom screen
+    Titulo,         // the title / continue screen (one screen is enough)
 };
 
 inline const char* Nome(Momento m)
 {
     static const char* n[] = { "desconhecido", "campo", "menu X", "batalha: escolha", "batalha: golpes", "batalha: turno",
-                               "mochila", "equipe", "pokédex", "pelago", "plaza", "surf", "tela de baixo ativa" };
+                               "mochila", "equipe", "pokédex", "pelago", "plaza", "surf", "tela de baixo ativa", "campo: evento", "rotom falando", "título" };
     return n[(int)m];
 }
 
@@ -46,6 +49,8 @@ struct View
     std::string classe;
     bool visivel = false, entrada = false;
     int nivel = 0;
+    uint32_t endereco = 0;   // (the view object in guest memory)
+    uint32_t extra = 0;      // App::FieldMenu::MenuBase: +0xD0 = the Rotom message shown (8 = none)
 };
 
 // the memory access the detector needs (bound to the core's Memory in main.cpp)
@@ -108,6 +113,8 @@ public:
             x.visivel = m.r8(view + 0x6C) != 0;
             x.entrada = m.r8(view + 0x2D) != 0;
             x.nivel = nivel;
+            x.endereco = view;
+            if (x.classe == "App::FieldMenu::MenuBase") x.extra = m.r32(view + 0xD0);
             v.push_back(x);
             if (nivel > 6 || v.size() > 200) return;
             const uint32_t cab = view + 0x48;
@@ -148,7 +155,22 @@ public:
         if (tem("JoinFestaSubScreen", true)) return Momento::Plaza;
         if (tem("MantainSurf::", false)) return Momento::Surf;
         if (tem("FieldMenu::MenuDraw", true)) return Momento::MenuX;
-        if (tem("FieldMenu::NaviDraw", true)) return Momento::Campo;
+        if (tem("App::TitleMenu::", false)) return Momento::Titulo;
+        if (tem("FieldMenu::NaviDraw", true))
+        {
+            // (11/12) the field menu's +0xD0 is the Rotom message on screen: 8 = none (measured: 8 -> 3 while it talks)
+            for (const View& v : vs)
+                if (v.classe == "App::FieldMenu::MenuBase" && v.extra < 8) return Momento::RotomFala;
+            return Momento::Campo;
+        }
+        // the field menu is there but nothing of it takes input (a talk, an event; maybe the Rotom speaking)
+        if (tem("FieldMenu::MenuBase", false))
+        {
+            for (const View& v : vs)
+                if (v.visivel && v.entrada && v.classe.find("Lower") != std::string::npos && v.classe.find("FieldMenu") == std::string::npos)
+                    return Momento::BaixoAtivo;
+            return Momento::CampoEvento;
+        }
         for (const View& v : vs)
             if (v.visivel && v.entrada && v.classe.find("Lower") != std::string::npos) return Momento::BaixoAtivo;
         return Momento::Desconhecido;

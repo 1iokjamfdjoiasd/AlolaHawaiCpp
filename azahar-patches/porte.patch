@@ -558,10 +558,10 @@ index 5920595..6e8054d 100644
  
      /// Applies any changes to settings to this core instance.
 diff --git a/src/core/frontend/framebuffer_layout.cpp b/src/core/frontend/framebuffer_layout.cpp
-index 3a31142..da69bad 100644
+index 3a31142..a9cf66f 100644
 --- a/src/core/frontend/framebuffer_layout.cpp
 +++ b/src/core/frontend/framebuffer_layout.cpp
-@@ -11,6 +11,15 @@
+@@ -11,6 +11,17 @@
  
  namespace Layout {
  
@@ -570,6 +570,8 @@ index 3a31142..da69bad 100644
 +float g_porte_top_wide = 1.0f;
 +bool g_porte_recorte_baixo = false;
 +float g_porte_recorte[4] = {0.0f, 0.0f, 1.0f, 1.0f};
++bool g_porte_circulo_baixo = false;
++int g_porte_ocultar = 0;
 +static u32 PorteTopW() {
 +    return static_cast<u32>(Core::kScreenTopWidth * g_porte_top_wide + 0.5f);
 +}
@@ -577,7 +579,7 @@ index 3a31142..da69bad 100644
  static constexpr float TOP_SCREEN_ASPECT_RATIO =
      static_cast<float>(Core::kScreenTopHeight) / Core::kScreenTopWidth;
  static constexpr float BOT_SCREEN_ASPECT_RATIO =
-@@ -18,7 +27,7 @@ static constexpr float BOT_SCREEN_ASPECT_RATIO =
+@@ -18,7 +29,7 @@ static constexpr float BOT_SCREEN_ASPECT_RATIO =
  
  u32 FramebufferLayout::GetScalingRatio() const {
      if (is_rotated) {
@@ -586,7 +588,7 @@ index 3a31142..da69bad 100644
      } else {
          return static_cast<u32>(((top_screen.GetWidth() - 1) / Core::kScreenTopHeight) + 1);
      }
-@@ -94,7 +103,7 @@ FramebufferLayout SingleFrameLayout(u32 width, u32 height, bool swapped, bool up
+@@ -94,7 +105,7 @@ FramebufferLayout SingleFrameLayout(u32 width, u32 height, bool swapped, bool up
      FramebufferLayout res{width, height, !swapped, swapped, {}, {}, !upright};
  
      Common::Rectangle<u32> screen_window_area{0, 0, width, height};
@@ -595,7 +597,7 @@ index 3a31142..da69bad 100644
      Common::Rectangle<u32> bot_screen{0, 0, Core::kScreenBottomWidth, Core::kScreenBottomHeight};
  
      const float window_aspect_ratio = static_cast<float>(height) / static_cast<float>(width);
-@@ -164,8 +173,8 @@ FramebufferLayout LargeFrameLayout(u32 width, u32 height, bool swapped, bool upr
+@@ -164,8 +175,8 @@ FramebufferLayout LargeFrameLayout(u32 width, u32 height, bool swapped, bool upr
      u32 large_height = swapped ? Core::kScreenBottomHeight : Core::kScreenTopHeight;
      u32 small_height = static_cast<u32>(swapped ? Core::kScreenTopHeight / scale_factor
                                                  : Core::kScreenBottomHeight / scale_factor);
@@ -606,7 +608,20 @@ index 3a31142..da69bad 100644
                                                 : Core::kScreenBottomWidth / scale_factor);
  
      u32 emulation_width;
-@@ -409,7 +418,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -379,6 +390,12 @@ FramebufferLayout CustomFrameLayout(u32 width, u32 height, bool is_swapped, bool
+         res.top_screen = top_screen;
+         res.bottom_screen = bot_screen;
+     }
++    // (porte v0.8) a scene with one screen hidden
++    if (g_porte_ocultar == 1) {
++        res.bottom_screen_enabled = false;
++    } else if (g_porte_ocultar == 2) {
++        res.top_screen_enabled = false;
++    }
+     if (upright) {
+         return reverseLayout(res);
+     } else {
+@@ -409,7 +426,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
  
              break;
          case Settings::PortraitLayoutOption::PortraitTopFullWidth:
@@ -615,7 +630,7 @@ index 3a31142..da69bad 100644
              // clang-format off
              height = (static_cast<int>(Core::kScreenTopHeight + Core::kScreenBottomHeight * 1.25) *
                       res_scale) + gap;
-@@ -419,7 +428,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -419,7 +436,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
                                             Settings::values.upright_screen.GetValue());
              break;
          case Settings::PortraitLayoutOption::PortraitOriginal:
@@ -624,7 +639,7 @@ index 3a31142..da69bad 100644
              height = (Core::kScreenTopHeight + Core::kScreenBottomHeight) * res_scale;
              layout = PortraitOriginalLayout(width, height, Settings::values.swap_screen.GetValue());
              break;
-@@ -445,7 +454,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -445,7 +462,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
                  width = Core::kScreenBottomWidth * res_scale;
                  height = Core::kScreenBottomHeight * res_scale;
              } else {
@@ -633,7 +648,7 @@ index 3a31142..da69bad 100644
                  height = Core::kScreenTopHeight * res_scale;
              }
              if (Settings::values.upright_screen.GetValue()) {
-@@ -459,10 +468,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -459,10 +476,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
  
          case Settings::LayoutOption::LargeScreen: {
              const bool swapped = Settings::values.swap_screen.GetValue();
@@ -646,7 +661,7 @@ index 3a31142..da69bad 100644
                                   Settings::values.large_screen_proportion.GetValue());
              const int smallHeight =
                  static_cast<int>((swapped ? Core::kScreenTopHeight : Core::kScreenBottomHeight) /
-@@ -490,7 +499,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -490,7 +507,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
              break;
          }
          case Settings::LayoutOption::SideScreen:
@@ -655,7 +670,7 @@ index 3a31142..da69bad 100644
              height = Core::kScreenTopHeight * res_scale;
  
              if (Settings::values.upright_screen.GetValue()) {
-@@ -506,10 +515,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -506,10 +523,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
              if (Settings::values.swap_screen.GetValue()) {
                  width = Core::kScreenBottomWidth;
              } else {
@@ -668,7 +683,7 @@ index 3a31142..da69bad 100644
  
              if (Settings::values.upright_screen.GetValue()) {
                  std::swap(width, height);
-@@ -520,7 +529,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -520,7 +537,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
              break;
          case Settings::LayoutOption::Default:
          default:
@@ -677,7 +692,7 @@ index 3a31142..da69bad 100644
              height = (Core::kScreenTopHeight + Core::kScreenBottomHeight) * res_scale + gap;
  
              if (Settings::values.upright_screen.GetValue()) {
-@@ -657,7 +666,7 @@ FramebufferLayout reverseLayout(FramebufferLayout layout) {
+@@ -657,7 +674,7 @@ FramebufferLayout reverseLayout(FramebufferLayout layout) {
  }
  
  std::pair<unsigned, unsigned> GetMinimumSizeFromPortraitLayout() {
@@ -686,7 +701,7 @@ index 3a31142..da69bad 100644
      const u32 min_height = Core::kScreenTopHeight + Core::kScreenBottomHeight;
      return std::make_pair(min_width, min_height);
  }
-@@ -671,14 +680,14 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
+@@ -671,14 +688,14 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
  #ifndef ANDROID
      case Settings::LayoutOption::SeparateWindows:
  #endif
@@ -704,7 +719,7 @@ index 3a31142..da69bad 100644
          int smallHeight = swapped ? Core::kScreenTopHeight : Core::kScreenBottomHeight;
          smallWidth =
              static_cast<int>(smallWidth / Settings::values.large_screen_proportion.GetValue());
-@@ -699,12 +708,12 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
+@@ -699,12 +716,12 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
          break;
      }
      case Settings::LayoutOption::SideScreen:
@@ -720,10 +735,10 @@ index 3a31142..da69bad 100644
          break;
      }
 diff --git a/src/core/frontend/framebuffer_layout.h b/src/core/frontend/framebuffer_layout.h
-index dd1cefe..31c87ae 100644
+index dd1cefe..7fef113 100644
 --- a/src/core/frontend/framebuffer_layout.h
 +++ b/src/core/frontend/framebuffer_layout.h
-@@ -9,6 +9,12 @@
+@@ -9,6 +9,16 @@
  
  namespace Layout {
  
@@ -731,7 +746,11 @@ index dd1cefe..31c87ae 100644
 +// (porte v0.8, Rotom minimap) the bottom screen drawn as only a part of itself: g_porte_recorte = left, top, right,
 +// bottom of that part in 0..1 of the screen (as seen: x to the right, y down); off = the whole screen
 +extern bool g_porte_recorte_baixo;
-+extern float g_porte_recorte[4];   // (porte) 16:9: 427/400, else 1
++extern float g_porte_recorte[4];
++// (porte v0.8) that part drawn as a circle (the largest one inside the bottom screen's rectangle)
++extern bool g_porte_circulo_baixo;
++// (porte v0.8, Personalizar esta cena) the custom layout without one screen: 1 = the bottom one hidden, 2 = the top one
++extern int g_porte_ocultar;   // (porte) 16:9: 427/400, else 1
 +
  /// Orientation of the 3DS displays
  enum class DisplayOrientation {
@@ -1482,7 +1501,7 @@ index 0000000..4c5d4ed
 +
 +} // namespace Vulkan
 diff --git a/src/video_core/renderer_vulkan/renderer_vulkan.cpp b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
-index 5221fdf..7e33215 100644
+index 5221fdf..5b1f070 100644
 --- a/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 +++ b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 @@ -34,6 +34,14 @@
@@ -1513,7 +1532,7 @@ index 5221fdf..7e33215 100644
  
      device.destroyShaderModule(present_vertex_shader);
      for (u32 i = 0; i < PRESENT_PIPELINES; i++) {
-@@ -747,7 +759,16 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
+@@ -747,7 +759,57 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
  void RendererVulkan::DrawSingleScreen(u32 screen_id, float x, float y, float w, float h,
                                        Layout::DisplayOrientation orientation) {
      const ScreenInfo& screen_info = screen_infos[screen_id];
@@ -1528,10 +1547,51 @@ index 5221fdf..7e33215 100644
 +        texcoords.bottom = t.bottom + (t.top - t.bottom) * Layout::g_porte_recorte[1];
 +        texcoords.top = t.bottom + (t.top - t.bottom) * Layout::g_porte_recorte[3];
 +    }
++    // (porte v0.8, Rotom minimap) the part as a circle: a 64-sided polygon (a triangle strip zig-zagging across it, fine
++    // for a convex shape), each point with its own texture coordinate - no shader change
++    if (screen_id == 2 && Layout::g_porte_recorte_baixo && Layout::g_porte_circulo_baixo &&
++        orientation == Layout::DisplayOrientation::Landscape) {
++        constexpr int N = 64;
++        const float r = std::min(w, h) / 2.0f, cx = x + w / 2.0f, cy = y + h / 2.0f;
++        std::array<ScreenRectVertex, N> ponto;
++        for (int i = 0; i < N; i++) {
++            const float a = 6.2831853f * static_cast<float>(i) / N;
++            const float px = cx + r * std::cos(a), py = cy + r * std::sin(a);
++            const float fx = (px - x) / w, fy = (py - y) / h;
++            ponto[i] = ScreenRectVertex(px, py, texcoords.bottom + (texcoords.top - texcoords.bottom) * fy,
++                                        texcoords.left + (texcoords.right - texcoords.left) * fx);
++        }
++        std::array<ScreenRectVertex, N> faixa;
++        faixa[0] = ponto[0];
++        for (int k = 1, a = 1, b = N - 1; k < N; k++) {
++            faixa[k] = (k % 2) ? ponto[a++] : ponto[b--];
++        }
++        const u64 size = sizeof(ScreenRectVertex) * faixa.size();
++        auto [data, offset, invalidate] = vertex_buffer.Map(size, 16);
++        std::memcpy(data, faixa.data(), size);
++        vertex_buffer.Commit(size);
++        const u32 scale_factor = GetResolutionScaleFactor();
++        draw_info.i_resolution =
++            Common::MakeVec(static_cast<f32>(screen_info.texture.width * scale_factor),
++                            static_cast<f32>(screen_info.texture.height * scale_factor),
++                            1.0f / static_cast<f32>(screen_info.texture.width * scale_factor),
++                            1.0f / static_cast<f32>(screen_info.texture.height * scale_factor));
++        draw_info.o_resolution = Common::MakeVec(h, w, 1.0f / h, 1.0f / w);
++        draw_info.screen_id_l = screen_id;
++        scheduler.Record([this, offset = offset, info = draw_info](vk::CommandBuffer cmdbuf) {
++            const u32 first_vertex = static_cast<u32>(offset) / sizeof(ScreenRectVertex);
++            cmdbuf.pushConstants(*present_pipeline_layout,
++                                 vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eVertex,
++                                 0, sizeof(info), &info);
++            cmdbuf.bindVertexBuffers(0, vertex_buffer.Handle(), {0});
++            cmdbuf.draw(N, 1, first_vertex, 0);
++        });
++        return;
++    }
  
      std::array<ScreenRectVertex, 4> vertices;
      switch (orientation) {
-@@ -1027,6 +1048,10 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout&
+@@ -1027,6 +1089,10 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout&
      const auto& top_screen = layout.top_screen;
      const auto& bottom_screen = layout.bottom_screen;
      draw_info.modelview = MakeOrthographicMatrix(layout.width, layout.height);
@@ -1542,7 +1602,7 @@ index 5221fdf..7e33215 100644
  
      draw_info.layer = 0;
  
-@@ -1183,6 +1208,22 @@ void RendererVulkan::SwapBuffers() {
+@@ -1183,6 +1249,22 @@ void RendererVulkan::SwapBuffers() {
      EndFrame();
  }
  
