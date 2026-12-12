@@ -1227,6 +1227,18 @@ bool ModuleLoaded(const char* name)
     return false;
 }
 
+std::string ModuloEm(uint32_t addr)
+{
+    for (const auto& L : gLoaded)
+        if (addr >= L.base && addr - L.base < L.size && gModName && L.k >= 0 && L.k < gModCount && gModName[L.k])
+        {
+            char b[96];
+            snprintf(b, sizeof(b), "%s+%X", gModName[L.k], addr - L.base);
+            return b;
+        }
+    return "";
+}
+
 void OnCroUnload(uint32_t base)
 {
     LimpaRetomar();   // (04/12) a module's stop points go with it (another module may come to the same base)

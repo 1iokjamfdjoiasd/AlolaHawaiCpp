@@ -53,6 +53,8 @@ void OnCroUnload(uint32_t base);
 void OnCrsLoaded(uint32_t address);
 // is the module 'name' (e.g. "Battle") loaded now? (from the registered modules; false when the recompiler is off)
 bool ModuleLoaded(const char* name);
+// (11/12, estudo da tela única) "Modulo+offset" of a guest address inside a loaded module ("" = none)
+std::string ModuloEm(uint32_t addr);
 std::string StatusText();
 bool Active();
 // (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon): on = the blur pass is skipped (see recomp_host.cpp)

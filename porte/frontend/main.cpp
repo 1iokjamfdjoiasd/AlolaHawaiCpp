@@ -2017,6 +2017,8 @@ static bool IsFull(SDL_Window* w) { return w && (SDL_GetWindowFlags(w) & SDL_WIN
 
 // another program has the focus: pause and / or silence the game (Sistema / Som options); fast-forward can mute too
 static bool gUnfocusedPause = false;
+static bool TurboEfetivo();
+static bool gTurboTeste = false;   // (v0.7, test aid) the control mode's "turbo <ms>" holds the fast-forward
 static void UpdateFocusEffects()
 {
     bool focused = gHiddenRun || SDL_GetKeyboardFocus() != nullptr;   // (either of our windows)
@@ -2027,7 +2029,7 @@ static void UpdateFocusEffects()
     if (gHiddenRun && (lastPause != gUnfocusedPause || lastFocus != focused))
         fprintf(stderr, "foco: %s, pausado=%d\n", focused ? "sim" : "nao", (int)gUnfocusedPause);
     lastPause = gUnfocusedPause; lastFocus = focused;
-    const bool mute = gUnfocusedPause || (gCfg.muteUnfocused && !focused) || (gCfg.muteTurbo && gTurbo);
+    const bool mute = gUnfocusedPause || (gCfg.muteUnfocused && !focused) || (gCfg.muteTurbo && TurboEfetivo());   // (v0.7, Astra áudio #2: the real fast-forward)
     auto& vol = Settings::values.volume;
     if (mute && gMuteSaved < 0) { gMuteSaved = vol.GetValue(); vol.SetValue(0.f); }
     else if (!mute && gMuteSaved >= 0) { vol.SetValue(gMuteSaved); gMuteSaved = -1; }
@@ -2115,9 +2117,13 @@ static void ToggleFullscreenFocused()
 }
 
 static bool gInBattle = false;   // the Battle module is loaded (scene detector, every pass)
+// (v0.7, Astra áudio #2) ONE answer to "is it fast-forwarding now": the speed, the mute and the log all use it (the
+// mute used gTurbo alone: on with the key pressed outside a battle when only battles may speed up, off during the
+// automatic battle fast-forward)
+static bool TurboEfetivo() { return (gTurbo && (!gCfg.turboOnlyBattle || gInBattle)) || (gCfg.turboBattle && gInBattle); }
 static void ApplyTurbo()
 {
-    const bool on = (gTurbo && (!gCfg.turboOnlyBattle || gInBattle)) || (gCfg.turboBattle && gInBattle);
+    const bool on = TurboEfetivo();
     PorteLog::turboUntil = on ? 1e300 : PorteLog::Now() + 1.5;   // (02/12) no hitch warnings while fast-forwarding
     Settings::is_temporary_frame_limit = on;
     Settings::temporary_frame_limit = Settings::values.turbo_limit.GetValue();
@@ -5997,6 +6003,7 @@ int main(int argc, char** argv)
     }
 #endif
     ApplyInterp();   // the menu's interpolation (Gráficos > Fluidez), before the first renderer
+    Common::g_porte_som_antigo = getenv("PORTE_SOM_ANTIGO") != nullptr;   // (v0.7, test aid)
     if (getenv("PORTE_16X9")) gCfg.widescreen = atoi(getenv("PORTE_16X9")) != 0;   // (testing aid)
     ApplyWide();
     const auto result = system.Load(gWindow, rom, &gWindow2);
@@ -6256,6 +6263,60 @@ int main(int argc, char** argv)
         PollPadSticks();
         AchTick(system);
         RewindTick(system, !gPhoto.on && !(gMenu.open && gCfg.pauseInMenu) && !gUnfocusedPause);
+        // (11/12, estudo da tela única) PORTE_DIAG_UI=1: every 15 frames, the game's UI views (app::ui::UIViewManager,
+        // singleton pointer at 0x006A599C in Ultra Moon 1.2/Ultra Sun 1.2): the 32 registered views with their vtable
+        // (= class), visible (+0x6C), input on (+0x2D), touch on (+0x30), modal (+0x6D), parent (+0x40) and the top
+        // priority view (+0x80). Only reads memory; off by default
+        if (static const bool diagUi = getenv("PORTE_DIAG_UI") != nullptr; diagUi && system.IsPoweredOn())
+        {
+            static int quadro = 0;
+            static std::string antes;
+            if (++quadro % 15 == 0)
+                if (auto proc = system.Kernel().GetCurrentProcess())
+                {
+                    auto& mem = system.Memory();
+                    auto ok = [&](VAddr a) { return a && mem.IsValidVirtualAddress(*proc, a); };
+                    auto r32 = [&](VAddr a) -> u32 { return ok(a) ? mem.Read32(a) : 0; };
+                    auto r8 = [&](VAddr a) -> u32 { return ok(a) ? mem.Read8(a) : 0; };
+                    const VAddr man = r32(0x006A599C);
+                    std::string t;
+                    // the class name from the RTTI before the vtable ("N3App8PokeList12PokeListDrawE" -> PokeList::PokeListDraw)
+                    auto nome = [&](VAddr v) {
+                        const VAddr ti = r32(r32(v) - 4), s = r32(ti + 4);
+                        std::string m, o;
+                        for (VAddr a = s; ok(a) && m.size() < 120; a++) { const char ch = (char)r8(a); if (!ch) break; m += ch; }
+                        for (size_t i = (m.size() && m[0] == 'N') ? 1 : 0; i < m.size() && isdigit((unsigned char)m[i]);)
+                        {
+                            size_t n = 0;
+                            while (i < m.size() && isdigit((unsigned char)m[i])) n = n * 10 + (m[i++] - '0');
+                            if (!o.empty()) o += "::";
+                            o += m.substr(i, n);
+                            i += n;
+                        }
+                        return o.empty() ? m : o;
+                    };
+                    std::function<void(VAddr, int)> arvore = [&](VAddr v, int nivel) {
+                        char b[64];
+                        snprintf(b, sizeof(b), " |%s%s vis%u in%u", std::string(nivel, '>').c_str(), "", r8(v + 0x6C), r8(v + 0x2D));
+                        t += std::string(b).substr(0, 2 + nivel) + nome(v) + std::string(b).substr(2 + nivel);
+                        if (nivel > 6) return;
+                        const VAddr cab = v + 0x48;
+                        int n = 0;
+                        for (VAddr p = r32(cab); ok(p) && p != cab && n < 40; p = r32(p), n++)
+                            if (const VAddr f = r32(p - 4); ok(f)) arvore(f, nivel + 1);
+                    };
+                    if (ok(man))
+                    {
+                        char b[32];
+                        snprintf(b, sizeof(b), "top=%08X", r32(man + 0x80));
+                        t = b;
+                        for (int k = 0; k < 32; k++)
+                            if (const VAddr v = r32(man + 4 * k); ok(v) && !r32(v + 0x40)) arvore(v, 0);   // (roots; the children come in the tree)
+                    }
+                    else t = "sem gerenciador";
+                    if (t != antes) { fprintf(stderr, "DIAGUI q=%d %s\n", quadro, t.c_str()); antes = t; }
+                }
+        }
         {
             // scene detector: in a battle while the Battle module is loaded (the same in the four games)
             const bool battle = system.IsPoweredOn() && Recomp::ModuleLoaded("Battle");
@@ -6575,7 +6636,7 @@ int main(int argc, char** argv)
                         std::istringstream ls(line); Cmd c; ls >> c.op;
                         if (c.op == "botao") ls >> c.a >> c.n;
                         else if (c.op == "toque") ls >> c.n >> c.m;
-                        else if (c.op == "espera" || c.op == "salvar" || c.op == "carregar") ls >> c.n;
+                        else if (c.op == "espera" || c.op == "salvar" || c.op == "carregar" || c.op == "turbo") ls >> c.n;   // (v0.7: turbo <ms> = fast-forward held, test aid)
                         else if (c.op == "foto") ls >> c.a;
                         if (!c.op.empty()) q.push_back(c);
                     }
@@ -6587,6 +6648,7 @@ int main(int argc, char** argv)
             if (now >= busyUntil)
             {
                 if (held >= 0) { InputCommon::GetKeyboard()->ReleaseKey(gCfg.keys[held]); held = -1; busyUntil = now + 60; }
+                else if (gTurboTeste) { gTurboTeste = false; gTurbo = false; ApplyTurbo(); busyUntil = now + 60; }
                 else if (touchState == 1) { gWindow.TouchReleased(); touchState = 0; busyUntil = now + 60; }
                 else if (!q.empty())
                 {
@@ -6602,6 +6664,7 @@ int main(int argc, char** argv)
                         touchState = 1; busyUntil = now + 150;
                     }
                     else if (c.op == "espera") busyUntil = now + c.n;
+                    else if (c.op == "turbo") { gTurboTeste = true; gTurbo = true; ApplyTurbo(); busyUntil = now + c.n; }
                     else if (c.op == "foto") { RequestShot(dir + c.a + ".bmp"); busyUntil = now + 400; }
                     else if (c.op == "salvar") { SaveState(c.n); busyUntil = now + 1500; }
                     else if (c.op == "carregar") { LoadState(c.n); busyUntil = now + 3000; }
@@ -7101,7 +7164,7 @@ int main(int argc, char** argv)
                     const unsigned long long sd = system.DSP().porte_descartados.exchange(0), sf = system.DSP().porte_faltantes.exchange(0);
                     const bool pausado = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause || gPhoto.on;   // (no samples then: expected)
                     if ((sd || sf) && !pausado) PorteLog::Line("som: fila cheia descartou %llu, faltaram %llu (amostras estéreo)%s", sd, sf,
-                                                 gTurbo ? " [acelerando]" : gUnfocusedPause ? " [pausado]" : "");
+                                                 TurboEfetivo() ? " [acelerando]" : gUnfocusedPause ? " [pausado]" : "");
                 }
                 static int modStep = 0;
                 const Uint64 el = now - start;
