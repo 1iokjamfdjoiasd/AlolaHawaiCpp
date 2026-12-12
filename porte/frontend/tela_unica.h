@@ -154,6 +154,17 @@ public:
         return Momento::Desconhecido;
     }
 
+    // the scene's key for the player's own layouts: the moment's name when it is known; otherwise the class of the
+    // deepest view that is visible and waits for input (a screen this table does not know: a shop, a summary...)
+    static std::string Chave(Momento m, const std::vector<View>& vs)
+    {
+        if (m != Momento::Desconhecido && m != Momento::BaixoAtivo) return Nome(m);
+        std::string c;
+        for (const View& v : vs)
+            if (v.visivel && v.entrada && !v.classe.empty()) c = v.classe;
+        return c.empty() ? std::string(Nome(m)) : c;
+    }
+
 private:
     // "N3App8PokeList12PokeListDrawE" -> "App::PokeList::PokeListDraw"
     static std::string Classe(const Acesso& m, uint32_t view)

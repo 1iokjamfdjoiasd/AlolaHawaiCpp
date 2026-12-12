@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <array>
 #include <set>
 #include <sstream>
 #include <string>
@@ -224,7 +225,8 @@ struct Config
     bool shotHiRes = false;      // screenshots: the top screen at the internal resolution
     bool padTouch = true;        // the PS4 / PS5 controller's touchpad touches the bottom screen
     int gyro = 0;                // (03/12) Controles > Giroscópio: 0 sensor of the controller (when it has one), 1 right stick, 2 off
-    bool telaUnica = false;      // (v0.8) Tela única: the layout follows what the game waits for (tela_unica.h)
+    bool telaUnica = false;
+    bool rotomMinimapa = true;   // (v0.8) with Tela única: walking shows the Rotom map as a minimap in a corner      // (v0.8) Tela única: the layout follows what the game waits for (tela_unica.h)
     int dynScreen = 0;           // Tela dinâmica: 0 off, 1 battles with the top screen large, 2 battles with the top screen only
     bool discord = true;         // Sistema > Discord: shows the game / scene on the Discord profile
     std::string discordId;       // config.ini "discord_id" (Application ID of the Discord developer portal)
@@ -314,7 +316,11 @@ static std::vector<NumSetting> AzaharSettings()
 
 static std::string ConfigPath() { return gDataDir + "config.ini"; }
 
-static int gIdiomaDisco = -1;   // (v0.7, Astra L05) the language as last read from / written to config.ini
+static int gIdiomaDisco = -1;
+// (v0.8) Tela única > Personalizar esta cena: the player's layout per scene key (top x y w h, bottom x y w h in 1/1000
+// of the window, then the bottom screen's opacity in %); config.ini "cena_<key>=..."
+static std::map<std::string, std::array<int, 9>> gCenas;
+static std::string gCenaAtual;   // the scene key now (tela_unica.h: Chave)   // (v0.7, Astra L05) the language as last read from / written to config.ini
 static void LoadConfig()
 {
     // defaults that differ from Azahar's
@@ -372,6 +378,14 @@ static void LoadConfig()
     gCfg.gyro = std::clamp(num("giroscopio", gCfg.gyro), 0, 2);
     gCfg.dynScreen = std::clamp(num("tela_dinamica", gCfg.dynScreen), 0, 2);
     gCfg.telaUnica = num("tela_unica", gCfg.telaUnica) != 0;
+    gCfg.rotomMinimapa = num("rotom_minimapa", gCfg.rotomMinimapa) != 0;
+    gCenas.clear();
+    for (const auto& [k, val] : kv)
+        if (k.rfind("cena_", 0) == 0)
+        {
+            std::array<int, 9> a {};
+            if (sscanf(val.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d,%d", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6], &a[7], &a[8]) == 9) gCenas[k.substr(5)] = a;
+        }
     gCfg.rewindOn = num("rewind", gCfg.rewindOn) != 0;
     gCfg.logAdv = num("log_avancado", gCfg.logAdv) != 0;
     gCfg.discord = num("discord", gCfg.discord) != 0;
@@ -451,7 +465,9 @@ static void SaveConfig()
     f << "log_avancado=" << gCfg.logAdv << "\n";
     f << "discord=" << gCfg.discord << "\n" << "discord_id=" << gCfg.discordId << "\n";
     f << "rewind=" << gCfg.rewindOn << "\n" << "rewind_intervalo=" << gCfg.rewindEvery << "\n" << "rewind_segundos=" << gCfg.rewindKeep << "\n";
-    f << "tela_unica=" << gCfg.telaUnica << "\n" << "tela_dinamica=" << gCfg.dynScreen << "\n" << "acelerar_batalhas=" << gCfg.turboBattle << "\n" << "acelerar_so_batalha=" << gCfg.turboOnlyBattle << "\n";
+    f << "tela_unica=" << gCfg.telaUnica << "\n" << "rotom_minimapa=" << gCfg.rotomMinimapa << "\n" << "tela_dinamica=" << gCfg.dynScreen << "\n" << "acelerar_batalhas=" << gCfg.turboBattle << "\n" << "acelerar_so_batalha=" << gCfg.turboOnlyBattle << "\n";
+    for (const auto& [k, a] : gCenas)
+        f << "cena_" << k << "=" << a[0] << "," << a[1] << "," << a[2] << "," << a[3] << "," << a[4] << "," << a[5] << "," << a[6] << "," << a[7] << "," << a[8] << "\n";
     f << "touchpad_toque=" << gCfg.padTouch << "\n" << "giroscopio=" << gCfg.gyro << "\n" << "microfone=" << (int)Settings::values.input_type.GetValue() << "\n"
       << "microfone_aparelho=" << Settings::values.input_device.GetValue() << "\n";
     for (int i = 0; i < B_Count; i++) f << "tecla_" << i << "=" << gCfg.keys[i] << "\n";
@@ -2641,6 +2657,7 @@ struct LayoutEdit
     float grabX = 0, grabY = 0; // where it was grabbed, inside the screen
     u16 saved[8] = {};          // the custom rectangles before (Esc)
     int layoutBefore = 0;
+    std::string cena;           // (v0.8) editing the layout of this Tela única scene (empty = the normal custom layout)
 };
 static LayoutEdit gEdit;
 static void EditGet(u16 r[8])
@@ -2680,11 +2697,32 @@ static void StartLayoutEdit()
     gEdit.on = true;
     gEdit.drag = -1;
 }
+static void TelaUnicaAplica(bool forcar);
 static void StopLayoutEdit(bool keep)
 {
     if (!gEdit.on) return;
     gEdit.on = false;
     gEdit.drag = -1;
+    if (!gEdit.cena.empty())   // (v0.8) a scene's own layout: saved for that scene, the player's layout untouched
+    {
+        const std::string cena = gEdit.cena;
+        gEdit.cena.clear();
+        if (keep)
+        {
+            u16 r[8];
+            EditGet(r);
+            const auto& L = gWindow.GetFramebufferLayout();
+            const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+            std::array<int, 9> a {};
+            for (int i = 0; i < 8; i++) a[i] = (int)std::lround(r[i] * 1000.f / ((i % 2) ? H : W));
+            a[8] = Settings::values.custom_second_layer_opacity.GetValue();
+            gCenas[cena] = a;
+            SaveConfig();
+        }
+        TelaUnicaAplica(true);
+        Toast(keep ? T("Disposição salva para a cena: ", "Layout saved for the scene: ") + cena : T("Disposição da cena cancelada", "Scene layout cancelled"));
+        return;
+    }
     if (!keep)
     {
         EditSet(gEdit.saved);
@@ -2910,6 +2948,7 @@ static void TelaDinamica()
 //   bottom screen large     - the party, Poké Pelago, Festival Plaza (the game is on the bottom screen)
 // Holding the peek shortcut shows the panel anywhere. The player's own layout is kept and put back when it is off.
 static bool gEspiar = false;
+static bool gToqueBloqueado = false;   // (v0.8) the minimap is on screen: a click there is not a touch (it would land elsewhere)
 static bool gTelaUnicaAtiva = false;   // the player's layout is saved in gTelaAntes
 static struct { int layout; bool swap; u16 c[8]; u16 opac; } gTelaAntes {};
 static void TelaUnicaRestaura()
@@ -2923,6 +2962,8 @@ static void TelaUnicaRestaura()
     v.custom_bottom_width.SetValue(gTelaAntes.c[6]); v.custom_bottom_height.SetValue(gTelaAntes.c[7]);
     v.custom_second_layer_opacity.SetValue(gTelaAntes.opac);
     gTelaUnicaAtiva = false;
+    Layout::g_porte_recorte_baixo = false;
+    gToqueBloqueado = false;
     auto& sys = Core::System::GetInstance();
     if (sys.IsPoweredOn()) sys.GPU().Renderer().UpdateCurrentFramebufferLayout();
 }
@@ -2931,7 +2972,7 @@ static void TelaUnicaAplica(bool forcar = false)
     using TelaUnica::Momento;
     auto& sys = Core::System::GetInstance();
     if (!gCfg.telaUnica || gCfg.dualWindow || gPhoto.on || gEdit.on || !sys.IsPoweredOn()) { if (!gCfg.telaUnica) TelaUnicaRestaura(); return; }
-    enum Disp { Manter, SoCima, Painel, Lado, BaixoGrande };
+    enum Disp { Manter, SoCima, Painel, Lado, BaixoGrande, Minimapa, Cena };
     Disp d = Manter;
     switch (gMomento)
     {
@@ -2941,12 +2982,19 @@ static void TelaUnicaAplica(bool forcar = false)
     case Momento::Equipe: case Momento::Pelago: case Momento::Plaza: d = BaixoGrande; break;
     default: break;
     }
-    if (gEspiar && (d == SoCima || d == Manter)) d = Painel;
+    // (v0.8) Rotom minimap: walking keeps the map of the bottom screen in the top-right corner
+    if (d == SoCima && gMomento == Momento::Campo && gCfg.rotomMinimapa) d = Minimapa;
+    if (gEspiar && (d == SoCima || d == Manter || d == Minimapa)) d = Painel;
+    const auto cenaPropria = gCenas.find(gCenaAtual);
+    if (!gEspiar && cenaPropria != gCenas.end()) d = Cena;   // (Personalizar esta cena)
+    static std::string ultimaCena;
+    if (d == Cena && ultimaCena != gCenaAtual) forcar = true;
+    ultimaCena = gCenaAtual;
     static Disp ultima = Manter;
     static int ultW = 0, ultH = 0;
     const auto& L = gWindow.GetFramebufferLayout();
     if (d == Manter) d = ultima == Manter ? SoCima : ultima;
-    if (!forcar && gTelaUnicaAtiva && d == ultima && (d != Painel || ((int)L.width == ultW && (int)L.height == ultH))) return;
+    if (!forcar && gTelaUnicaAtiva && d == ultima && ((d != Painel && d != Minimapa && d != Cena) || ((int)L.width == ultW && (int)L.height == ultH))) return;
     auto& v = Settings::values;
     if (!gTelaUnicaAtiva)
     {
@@ -2959,6 +3007,10 @@ static void TelaUnicaAplica(bool forcar = false)
         gTelaUnicaAtiva = true;
     }
     ultima = d; ultW = (int)L.width; ultH = (int)L.height;
+    // (the walking scene customized keeps the minimap's map part when the minimap is on)
+    const bool recorte = d == Minimapa || (d == Cena && gMomento == Momento::Campo && gCfg.rotomMinimapa);
+    Layout::g_porte_recorte_baixo = recorte;
+    gToqueBloqueado = recorte;
     switch (d)
     {
     case SoCima: v.swap_screen.SetValue(false); v.layout_option.SetValue(Settings::LayoutOption::SingleScreen); break;
@@ -2978,6 +3030,43 @@ static void TelaUnicaAplica(bool forcar = false)
         v.custom_bottom_x.SetValue((u16)(tx + tw - bw - m)); v.custom_bottom_y.SetValue((u16)(ty + th - bh - m));
         v.custom_bottom_width.SetValue((u16)bw); v.custom_bottom_height.SetValue((u16)bh);
         v.custom_second_layer_opacity.SetValue(92);
+        v.swap_screen.SetValue(false);
+        v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
+        break;
+    }
+    case Cena:
+    {
+        const auto& a = cenaPropria->second;
+        const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+        auto px = [&](int i) { return (u16)std::max(0.f, a[i] / 1000.f * ((i % 2) ? H : W)); };
+        if (recorte)
+        {
+            static const float kMapa[4] = { 0.07f, 0.335f, 0.94f, 0.965f };
+            std::copy(kMapa, kMapa + 4, Layout::g_porte_recorte);
+        }
+        v.custom_top_x.SetValue(px(0)); v.custom_top_y.SetValue(px(1)); v.custom_top_width.SetValue(std::max<u16>(40, px(2))); v.custom_top_height.SetValue(std::max<u16>(24, px(3)));
+        v.custom_bottom_x.SetValue(px(4)); v.custom_bottom_y.SetValue(px(5)); v.custom_bottom_width.SetValue(std::max<u16>(32, px(6))); v.custom_bottom_height.SetValue(std::max<u16>(24, px(7)));
+        v.custom_second_layer_opacity.SetValue((u16)std::clamp(a[8], 10, 100));
+        v.swap_screen.SetValue(false);
+        v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
+        break;
+    }
+    case Minimapa:
+    {
+        // the map inside the Rotom frame (measured on the Ultra Moon field: x 7-94 %, y 33.5-96.5 % of the bottom screen),
+        // 28 % of the top screen's width, top-right corner
+        static const float kMapa[4] = { 0.07f, 0.335f, 0.94f, 0.965f };
+        std::copy(kMapa, kMapa + 4, Layout::g_porte_recorte);
+        const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+        const float asp = 400.f * Layout::g_porte_top_wide / 240.f;
+        float tw = W, th = W / asp;
+        if (th > H) { th = H; tw = H * asp; }
+        const float tx = (W - tw) / 2, ty = (H - th) / 2;
+        const float mw = tw * 0.28f, mh = mw / (((kMapa[2] - kMapa[0]) * 320.f) / ((kMapa[3] - kMapa[1]) * 240.f)), m = th * 0.025f;
+        v.custom_top_x.SetValue((u16)tx); v.custom_top_y.SetValue((u16)ty); v.custom_top_width.SetValue((u16)tw); v.custom_top_height.SetValue((u16)th);
+        v.custom_bottom_x.SetValue((u16)(tx + tw - mw - m)); v.custom_bottom_y.SetValue((u16)(ty + m));
+        v.custom_bottom_width.SetValue((u16)mw); v.custom_bottom_height.SetValue((u16)mh);
+        v.custom_second_layer_opacity.SetValue(88);
         v.swap_screen.SetValue(false);
         v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
         break;
@@ -3414,6 +3503,27 @@ static std::vector<MenuItem> BuildItems(int page)
                        [](int) { gCfg.telaUnica = !gCfg.telaUnica; if (gCfg.telaUnica) TelaUnicaAplica(true); else TelaUnicaRestaura(); }, nullptr, false,
                        T("A tela de baixo aparece quando o jogo precisa dela (batalha, menus) e some quando é só o mapa. Segure E para espiar",
                          "The bottom screen shows when the game needs it (battles, menus) and hides when it is just the map. Hold E to peek") });
+        it.push_back({ T("Rotom minimap", "Rotom minimap"), OnOff(gCfg.rotomMinimapa),
+                       [](int) { gCfg.rotomMinimapa = !gCfg.rotomMinimapa; TelaUnicaAplica(true); }, nullptr, false,
+                       T("Com a Tela única: andando, o mapa do Rotom fica pequeno no canto de cima", "With Single screen: while walking, the Rotom map stays small in the top corner") });
+        if (gCfg.telaUnica)
+        {
+            const std::string cena = gCenaAtual.empty() ? T("nenhuma", "none") : gCenaAtual;
+            it.push_back({ T("Personalizar esta cena", "Customize this scene"), cena, nullptr,
+                           [] {
+                               if (gCenaAtual.empty()) { Toast(T("Ainda não sei qual é a cena: volte ao jogo um instante", "The scene is not known yet: go back to the game for a moment")); return; }
+                               gMenu.open = false;
+                               StartLayoutEdit();
+                               gEdit.cena = gCenaAtual;
+                               Toast(T("Arraste e redimensione as telas. Enter salva para esta cena, Esc cancela", "Drag and resize the screens. Enter saves for this scene, Esc cancels"), 5000);
+                           }, false,
+                           T("Arrume as duas telas do seu jeito para a cena de agora; a Tela única passa a usar isso sempre que ela aparecer",
+                             "Arrange both screens your way for the scene now; Single screen uses it whenever that scene shows") });
+            if (gCenas.count(gCenaAtual))
+                it.push_back({ T("Restaurar esta cena", "Restore this scene"), cena, nullptr,
+                               [] { gCenas.erase(gCenaAtual); SaveConfig(); TelaUnicaAplica(true); Toast(T("Cena de volta ao padrão", "Scene back to the default")); }, false,
+                               T("Volta a disposição automática da Tela única nesta cena", "Back to Single screen's automatic layout for this scene") });
+        }
         it.push_back({ T("16:9 de verdade (mais cenário)", "Real 16:9 (more of the scene)"), OnOff(gCfg.widescreen),
                        [](int) { gCfg.widescreen = !gCfg.widescreen; }, nullptr, false,
                        T("A tela de cima vira 16:9 mostrando MAIS do cenário nos lados (o jogo desenha uma visão mais larga), sem esticar. A interface (textos, menus do jogo) pode ficar um pouco mais larga.",
@@ -5281,6 +5391,7 @@ struct ToqueMin { Uint64 down = 0, upAt = 0; };
 static ToqueMin gToque[2];   // 0 = the main window, 1 = the second window
 template <class W> static bool ToqueDesce(W& win, int k, unsigned x, unsigned y)
 {
+    if (gToqueBloqueado && k == 0) return false;   // (v0.8: the minimap is not touchable)
     const bool ok = win.TouchPressed(x, y);
     if (ok) { gToque[k].down = SDL_GetTicks64(); gToque[k].upAt = 0; }
     return ok;
@@ -6398,6 +6509,12 @@ int main(int argc, char** argv)
                         }
                         TelaUnicaAplica();   // (v0.8: only acts when the layout to show changed, or the window size)
                         candidato = m;
+                        {
+                            static std::string chaveCand;
+                            const std::string chave = TelaUnica::Detector::Chave(m, views);
+                            if (chave == chaveCand && chave != gCenaAtual) { gCenaAtual = chave; fprintf(stderr, "tela única: cena = %s\n", chave.c_str()); }
+                            chaveCand = chave;
+                        }
                         if (static const bool diagUi = getenv("PORTE_DIAG_UI") != nullptr; diagUi)
                         {
                             std::string t;
