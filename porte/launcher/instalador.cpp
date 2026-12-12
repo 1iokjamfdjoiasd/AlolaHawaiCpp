@@ -165,9 +165,9 @@ std::wstring ConfereRom(const std::wstring& p, std::wstring* nome = nullptr)
         if (c[0] != 0x2020 || fread(n, 1, 0x200, f) != 0x200 || memcmp(n + 0x100, "NCCH", 4))
             erro = T(L"Esse arquivo não é uma ROM de 3DS (.3ds) nem uma atualização (.cia).", L"That file is not a 3DS ROM (.3ds) or an update (.cia).");
         else if (*(unsigned long long*)(n + 0x118) != 0x0004000E001B5100ull && *(unsigned long long*)(n + 0x118) != 0x0004000E001B5000ull &&
-                 *(unsigned long long*)(n + 0x118) != 0x0004000E00175E00ull)
-            erro = T(L"Esse .cia não é uma atualização suportada. Por enquanto: a 1.2 do Pokémon Ultra Moon, Ultra Sun e Moon.",
-                     L"That .cia is not a supported update. For now: the Pokémon Ultra Moon, Ultra Sun and Moon 1.2.");
+                 *(unsigned long long*)(n + 0x118) != 0x0004000E00175E00ull && *(unsigned long long*)(n + 0x118) != 0x0004000E00164800ull)
+            erro = T(L"Esse .cia não é uma atualização suportada. Por enquanto: a 1.2 do Pokémon Ultra Moon, Ultra Sun, Sun e Moon.",
+                     L"That .cia is not a supported update. For now: the Pokémon Ultra Moon, Ultra Sun, Sun and Moon 1.2.");
         else if (!(n[0x18F] & 4))
             erro = T(L"Essa atualização está criptografada. Use a sua cópia descriptografada.", L"That update is encrypted. Use your decrypted copy.");
         else if (nome)
@@ -175,6 +175,7 @@ std::wstring ConfereRom(const std::wstring& p, std::wstring* nome = nullptr)
             const unsigned long long up = *(unsigned long long*)(n + 0x118);
             *nome = up == 0x0004000E001B5000ull   ? T(L"Atualização 1.2 do Pokémon Ultra Sun", L"Pokémon Ultra Sun 1.2 update")
                     : up == 0x0004000E00175E00ull ? T(L"Atualização 1.2 do Pokémon Moon", L"Pokémon Moon 1.2 update")
+                    : up == 0x0004000E00164800ull ? T(L"Atualização 1.2 do Pokémon Sun", L"Pokémon Sun 1.2 update")
                                                   : T(L"Atualização 1.2 do Pokémon Ultra Moon", L"Pokémon Ultra Moon 1.2 update");
         }
         fclose(f);
@@ -234,7 +235,8 @@ bool ModoCia() { return (!gRom.empty() && EhCia(gRom)) || (gRom.empty() && !gCia
 // the game a 1.2 update is for (from the name ConfereRom gives it)
 const wchar_t* JogoDaCia(const std::wstring& nome)
 {
-    return nome.find(L"Ultra Sun") != std::wstring::npos ? L"Ultra Sun" : nome.find(L"Ultra Moon") != std::wstring::npos ? L"Ultra Moon" : L"Moon";
+    return nome.find(L"Ultra Sun") != std::wstring::npos ? L"Ultra Sun" : nome.find(L"Ultra Moon") != std::wstring::npos ? L"Ultra Moon"
+         : nome.find(L"Sun") != std::wstring::npos ? L"Sun" : L"Moon";
 }
 void RefazEstado() { gInst = InstalacaoEm(gDest); }
 void Saida(const std::wstring& s)   // (test aid) INSTALADOR_SAIDA=<file>
