@@ -30,6 +30,7 @@
 namespace PorteLog
 {
 inline std::atomic<bool> on{false};
+inline std::string Anon(std::string s);   // (12/12) a pasta do usuário -> %USERPROFILE% (definida mais abaixo)
 inline std::string dir;            // <dados>\log\ (UTF-8)
 inline std::wstring wdir;
 inline double t0 = 0;
@@ -64,7 +65,7 @@ inline void Line(const char* fmt, ...)
     if (!on) return;
     char b[2048];
     va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
-    fprintf(stderr, "[%9.3f] %s\n", T(), b);
+    fprintf(stderr, "[%9.3f] %s\n", T(), Anon(b).c_str());
 }
 
 inline void Present(bool generated)
@@ -106,6 +107,24 @@ inline std::string Narrow(const std::wstring& w)
     if (w.empty()) return {};
     const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
     std::string s(n, 0); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr); return s;
+}
+
+// (12/12) o log avançado vem LIGADO por padrão e vai nos relatórios do RecompLauncher (pasta log): a pasta do usuário
+// (C:\Users\<nome>, com / ou \, qualquer caixa) sai como %USERPROFILE% - o nome do jogador não vai junto
+inline std::string Anon(std::string s)
+{
+    static const std::string prof = [] { wchar_t b[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"USERPROFILE", b, MAX_PATH);
+                                         return n && n < MAX_PATH ? Narrow(b) : std::string(); }();
+    if (prof.size() < 4) return s;
+    auto low = [](std::string x) { for (char& c : x) { c = (char)tolower((unsigned char)c); if (c == '/') c = '\\'; } return x; };
+    const std::string lp = low(prof);
+    std::string ls = low(s);
+    for (size_t p = ls.find(lp); p != std::string::npos; p = ls.find(lp, p + 13))
+    {
+        s.replace(p, prof.size(), "%USERPROFILE%");
+        ls.replace(p, prof.size(), "%userprofile%");
+    }
+    return s;
 }
 
 // one line per second (main thread); extra = what the frontend knows (scene, menu, turbo...)
@@ -223,7 +242,7 @@ inline void Header(const char* version, const char* game, const std::wstring& cf
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
     WIN32_FILE_ATTRIBUTE_DATA fa{}; GetFileAttributesExW(exe, GetFileExInfoStandard, &fa);
     SYSTEMTIME st{}; FILETIME lft; FileTimeToLocalFileTime(&fa.ftLastWriteTime, &lft); FileTimeToSystemTime(&lft, &st);
-    fprintf(stderr, "exe: %s (compilado %02d/%02d/%04d %02d:%02d)\n", Narrow(exe).c_str(), st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute);
+    fprintf(stderr, "exe: %s (compilado %02d/%02d/%04d %02d:%02d)\n", Anon(Narrow(exe)).c_str(), st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute);
     // Windows (RtlGetVersion: the real build, not the compatibility one)
     typedef LONG(WINAPI * RGV)(PRTL_OSVERSIONINFOW);
     if (auto f = (RGV)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"))
@@ -250,12 +269,12 @@ inline void Header(const char* version, const char* game, const std::wstring& cf
     if (LPWCH env = GetEnvironmentStringsW())
     {
         for (LPWCH p = env; *p; p += wcslen(p) + 1)
-            if (wcsncmp(p, L"PORTE_", 6) == 0 || wcsncmp(p, L"VK_", 3) == 0) fprintf(stderr, "env: %s\n", Narrow(p).c_str());
+            if (wcsncmp(p, L"PORTE_", 6) == 0 || wcsncmp(p, L"VK_", 3) == 0) fprintf(stderr, "env: %s\n", Anon(Narrow(p)).c_str());
         FreeEnvironmentStringsW(env);
     }
     std::ifstream f{ std::filesystem::path(cfgPath) };
     std::stringstream ss; ss << f.rdbuf();
-    fprintf(stderr, "---- config.ini ----\n%s\n---- fim do config.ini ----\n", ss.str().c_str());
+    fprintf(stderr, "---- config.ini ----\n%s\n---- fim do config.ini ----\n", Anon(ss.str()).c_str());
     ConfigChanged(cfgPath);
     fprintf(stderr, "(o log do núcleo Azahar fica ao lado: log\\azahar_log.txt)\n");
 }
