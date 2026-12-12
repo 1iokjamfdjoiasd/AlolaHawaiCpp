@@ -51,6 +51,14 @@
       "role": "update",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["cia"] }]
+    },
+    {
+      "id": "upd-sun",
+      "label": "Optional: your Pokémon Sun 1.2 update (.cia, decrypted)",
+      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "role": "update",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["cia"] }]
     }
   ],
   "start": {
@@ -58,7 +66,7 @@
   },
   "prepare": {
     "program": ["PokemonUltraMoon-Recomp.exe"],
-    "args": ["--prepare", "--data={data}", "--rom-um={input:rom-um}", "--rom-us={input:rom-us}", "--rom-sun={input:rom-sun}", "--rom-moon={input:rom-moon}", "--upd-um={input:upd-um}", "--upd-us={input:upd-us}", "--upd-moon={input:upd-moon}"],
+    "args": ["--prepare", "--data={data}", "--rom-um={input:rom-um}", "--rom-us={input:rom-us}", "--rom-sun={input:rom-sun}", "--rom-moon={input:rom-moon}", "--upd-um={input:upd-um}", "--upd-us={input:upd-us}", "--upd-moon={input:upd-moon}", "--upd-sun={input:upd-sun}"],
     "label": "Copying your game and building its native code on this PC (about 5 minutes)"
   },
   "games": [
@@ -80,7 +88,7 @@
       "id": "sun",
       "name": "Pokémon Sun",
       "args": ["--jogo=sun"],
-      "inputs": ["rom-sun"],
+      "inputs": ["rom-sun", "upd-sun"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00164800/data"]
     },
     {

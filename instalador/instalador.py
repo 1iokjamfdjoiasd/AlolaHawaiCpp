@@ -1049,6 +1049,12 @@ ATUALIZACOES = {
     0x0004000E00175E00: {'nome': 'Pokémon Moon', 'base': 0x0004000000175E00, 'cxi': 'moon.cxi',
                          'dll': 'nativo_moon_v12.dll', 'suf': '_moon_v12', 'extras': 'extras_moon_12.txt',
                          'versao': 2112, 'versao_txt': '1.2'},
+    # (11/12) Sun 1.2: its code is the Moon 1.2's but for 70 bytes (same size); the Moon 1.2 entries whose first bytes
+    # are the same in the Sun 1.2 (87 left out, emulated). Version: 2112 like the Moon's; 2048 = the same update rebuilt
+    # by a decryption tool (makerom writes another title version; the exheader still says remaster 2)
+    0x0004000E00164800: {'nome': 'Pokémon Sun', 'base': 0x0004000000164800, 'cxi': 'sun.cxi',
+                         'dll': 'nativo_sun_v12.dll', 'suf': '_sun_v12', 'extras': 'extras_sun_12.txt',
+                         'versao': 2112, 'versoes': (2112, 2048), 'versao_txt': '1.2'},
 }
 
 
@@ -1071,12 +1077,12 @@ def ler_cia(path):
         raise Erro(T('Esse arquivo não é um .cia de 3DS (ou está criptografado).', 'That file is not a 3DS .cia (or it is encrypted).'))
     pid = struct.unpack_from('<Q', n, 0x118)[0]
     if pid not in ATUALIZACOES:
-        raise Erro(T(f'Esse .cia não é uma atualização suportada (programa {pid:016X}). Por enquanto: a 1.2 do Ultra Moon, do Ultra Sun e do Moon.',
-                     f'That .cia is not a supported update (program {pid:016X}). For now: the Ultra Moon, Ultra Sun and Moon 1.2.'))
+        raise Erro(T(f'Esse .cia não é uma atualização suportada (programa {pid:016X}). Por enquanto: a 1.2 do Ultra Moon, do Ultra Sun, do Sun e do Moon.',
+                     f'That .cia is not a supported update (program {pid:016X}). For now: the Ultra Moon, Ultra Sun, Sun and Moon 1.2.'))
     if not n[0x18F] & 4:
         raise Erro(T('Essa atualização está criptografada. Use a sua cópia descriptografada.', 'That update is encrypted. Use your decrypted copy.'))
     info = ATUALIZACOES[pid]
-    if versao is not None and versao != info['versao']:
+    if versao is not None and versao not in info.get('versoes', (info['versao'],)):
         raise Erro(T(f'Essa é outra versão da atualização (v{versao}); o porte suporta a {info["versao_txt"]} (v{info["versao"]}).',
                      f'That is another version of the update (v{versao}); the port supports {info["versao_txt"]} (v{info["versao"]}).'))
     return pid, versao
@@ -1554,7 +1560,8 @@ def preparar(argv):
     data = next((a[7:] for a in argv if a.startswith('--data=')), '') or os.environ.get('RECOMPLAUNCHER_DATA', '')
     dest = os.path.join(data, 'build')
     # (11/12) one input per update this port supports (the RecompLauncher's ids)
-    for entrada, pid in (('upd-um', 0x0004000E001B5100), ('upd-us', 0x0004000E001B5000), ('upd-moon', 0x0004000E00175E00)):
+    for entrada, pid in (('upd-um', 0x0004000E001B5100), ('upd-us', 0x0004000E001B5000), ('upd-moon', 0x0004000E00175E00),
+                         ('upd-sun', 0x0004000E00164800)):
         cia = next((a.split('=', 1)[1] for a in argv if a.startswith(f'--{entrada}=') and a.split('=', 1)[1].strip()), '')
         if not cia:
             continue
