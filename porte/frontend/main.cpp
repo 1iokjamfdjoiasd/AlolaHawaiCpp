@@ -3008,7 +3008,9 @@ static void TelaUnicaAplica(bool forcar = false)
     if (d == SoCima && gMomento == Momento::Campo && gCfg.rotomMinimapa) d = Minimapa;
     if (gEspiar && (d == SoCima || d == Manter || d == Minimapa)) d = Painel;
     const auto cenaPropria = gCenas.find(gCenaAtual);
-    if (!gEspiar && cenaPropria != gCenas.end()) d = Cena;   // (Personalizar esta cena)
+    // (Personalizar esta cena) - the walking scene's own layout is where the minimap goes: with the minimap off, walking
+    // shows the top screen only (the layout stays saved for when it is turned on again)
+    if (!gEspiar && cenaPropria != gCenas.end() && !(gMomento == Momento::Campo && !gCfg.rotomMinimapa)) d = Cena;
     static std::string ultimaCena;
     if (d == Cena && ultimaCena != gCenaAtual) forcar = true;
     ultimaCena = gCenaAtual;
