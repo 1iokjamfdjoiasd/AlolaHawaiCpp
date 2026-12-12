@@ -6677,19 +6677,22 @@ int main(int argc, char** argv)
                     {
                         const auto views = gTelaDet.Views(ac);
                         const TelaUnica::Momento m = TelaUnica::Detector::Classifica(views);
-                        if (m == candidato && m != gMomento)
+                        // a new moment and scene count after a few equal readings: 2 (0.2 s) for a clear one; 8 (0.8 s) for
+                        // the weak ones - nothing waiting / not recognized - that the game also passes through in its own
+                        // animations (paging the X menu turns its input off for a moment: the menu blinked out and back)
+                        const std::string chave = TelaUnica::Detector::Chave(m, views);
+                        static std::string chaveCand;
+                        static int iguais = 0;
+                        iguais = (m == candidato && chave == chaveCand) ? iguais + 1 : 1;
+                        candidato = m;
+                        chaveCand = chave;
+                        const bool fraco = m == TelaUnica::Momento::CampoEvento || m == TelaUnica::Momento::Desconhecido;
+                        if (iguais >= (fraco ? 8 : 2))
                         {
-                            gMomento = m;
-                            fprintf(stderr, "tela única: momento = %s\n", TelaUnica::Nome(m));
+                            if (m != gMomento) { gMomento = m; fprintf(stderr, "tela única: momento = %s\n", TelaUnica::Nome(m)); }
+                            if (chave != gCenaAtual) { gCenaAtual = chave; fprintf(stderr, "tela única: cena = %s\n", chave.c_str()); }
                         }
                         TelaUnicaAplica();   // (v0.8: only acts when the layout to show changed, or the window size)
-                        candidato = m;
-                        {
-                            static std::string chaveCand;
-                            const std::string chave = TelaUnica::Detector::Chave(m, views);
-                            if (chave == chaveCand && chave != gCenaAtual) { gCenaAtual = chave; fprintf(stderr, "tela única: cena = %s\n", chave.c_str()); }
-                            chaveCand = chave;
-                        }
                         if (static const bool diagRotom = getenv("PORTE_DIAG_ROTOM") != nullptr; diagRotom)   // (v0.8 study: the Rotom talk)
                         {
                             static std::string antes;
