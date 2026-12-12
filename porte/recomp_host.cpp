@@ -25,6 +25,8 @@
 #include "core/memory.h"
 #include "unicorn/unicorn.h"
 
+namespace Service::LDR { u32 PorteLoadedCrs(Core::System& system); }   // (12/12, ldr_ro_recomp.cpp)
+
 namespace Recomp {
 
 // must match runtime.h of the generated code
@@ -1032,6 +1034,22 @@ bool Start(Core::System& system, const std::wstring& exeDir)
 
 bool Active() { return gActive; }
 
+// (12/12) cenas da história: com o módulo SequencePlayer registrado, os modelos 3D novos compilam em segundo plano
+// (Common::g_porte_async_cena, lido pelo vk_rasterizer.cpp). Refeito a cada carga / descarga e a cada estado carregado
+static void AtualizaCena()
+{
+    static const bool off = getenv("PORTE_ASYNC_CENA") && atoi(getenv("PORTE_ASYNC_CENA")) == 0;
+    bool cena = false;
+    if (!off)
+        for (const auto& L : gLoaded)
+            if (strcmp(gModName[L.k], "SequencePlayer") == 0) { cena = true; break; }
+    if (cena != Common::g_porte_async_cena.load())
+    {
+        Common::g_porte_async_cena = cena;
+        fprintf(stderr, "recomp: cena da história %s (shaders novos %s)\n", cena ? "começou" : "acabou", cena ? "em segundo plano" : "esperados");
+    }
+}
+
 void OnCroLoaded(const std::string& name, uint32_t base, uint32_t fixedSize, uint32_t fileSize)
 {
     if (!gActive) return;
@@ -1112,6 +1130,7 @@ void OnCroLoaded(const std::string& name, uint32_t base, uint32_t fixedSize, uin
     }
     gModLoad(k, base, fixedSize);
     gLoaded.push_back(std::move(L));
+    AtualizaCena();
     Conf::needRefresh = true;
     gSystem->InvalidateCacheRange(base, fixedSize);
     fprintf(stderr, "recomp: módulo %s em %08X: %d funções nativas\n", name.c_str(), (unsigned)base, patched);
@@ -1180,13 +1199,34 @@ static void RescanModules()
         gModUnload(L.k);
     }
     gLoaded.clear();
+    AtualizaCena();
     if (Conf::on)
     {
         for (size_t j = Conf::shadows.size(); j-- > 0;)
             if (Conf::shadows[j].base) Conf::shadows.erase(Conf::shadows.begin() + j);
         Conf::needRefresh = true;
     }
+    // (12/12) estado carregado logo ao abrir o jogo (antes do Initialize do ldr:ro nesta execução): o endereço vem da sessão
+    // do serviço, que o estado restaurou. Antes: "ainda não é conhecido" e os módulos ficavam sem registro (partida do dono:
+    // 272 mil leituras inválidas logo depois de carregar o slot 3 no menu da abertura)
+    if (!gCrs)
+        if (const uint32_t c = Service::LDR::PorteLoadedCrs(Core::System::GetInstance()))
+        {
+            gCrs = c;
+            fprintf(stderr, "recomp: static.crs %08X recuperado da sessão do ldr:ro (estado carregado cedo)\n", (unsigned)c);
+        }
     if (!gCrs) { fprintf(stderr, "recomp: estado carregado, mas o static.crs ainda não é conhecido\n"); return; }
+    // (12/12) jogo reiniciado (processo novo, não estado carregado): o static.crs do anterior ainda não existe no novo -
+    // ler dava 5 "unmapped Read32 @ 0x008B208x at PC 0" no log dos jogadores. Os módulos voltam pelo LoadCRS/LoadCRO normais
+    {
+        const auto pr = Core::System::GetInstance().Kernel().GetCurrentProcess();
+        if (!pr || !gMem->IsValidVirtualAddress(*pr, gCrs + 0x80) || !gMem->IsValidVirtualAddress(*pr, gCrs + 0x8C))
+        {
+            fprintf(stderr, "recomp: processo novo: o static.crs (%08X) ainda não está mapeado - módulos voltam ao carregar\n", (unsigned)gCrs);
+            gCrs = 0;
+            return;
+        }
+    }
     // the two lists (auto-linked modules: crs+0x88; the others: crs+0x8C), each one by NextCRO
     int n = 0;
     fprintf(stderr, "recomp: static.crs %08X: magia %08X, listas %08X / %08X\n", (unsigned)gCrs, (unsigned)gMem->Read32(gCrs + 0x80),
@@ -1258,6 +1298,7 @@ void OnCroUnload(uint32_t base)
         gModUnload(L.k);
         gSystem->InvalidateCacheRange(base, L.size);
         gLoaded.erase(gLoaded.begin() + j);
+        AtualizaCena();
         return;
     }
 }

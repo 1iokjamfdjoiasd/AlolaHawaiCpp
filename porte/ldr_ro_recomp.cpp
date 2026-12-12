@@ -539,6 +539,12 @@ RO::RO(Core::System& system) : ServiceFramework("ldr:ro", 2), system(system) {
     RegisterHandlers(functions);
 }
 
+// PORTE (12/12): o static.crs da sessão do ldr:ro (restaurada pelo estado carregado); 0 = nenhum / serviço ausente
+u32 PorteLoadedCrs(Core::System& system) {
+    auto ro = system.ServiceManager().GetService<RO>("ldr:ro");
+    return ro ? ro->PorteLoadedCrs() : 0;
+}
+
 void InstallInterfaces(Core::System& system) {
     auto& service_manager = system.ServiceManager();
     std::make_shared<RO>(system)->InstallAsService(service_manager);
