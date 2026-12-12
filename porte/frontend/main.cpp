@@ -3009,11 +3009,17 @@ static void TelaUnicaRestaura()
     auto& sys = Core::System::GetInstance();
     if (sys.IsPoweredOn()) sys.GPU().Renderer().UpdateCurrentFramebufferLayout();
 }
+// (v0.8) every Tela única layout as one state, in the custom layout: the two rectangles (window pixels), the part of
+// the bottom screen shown (0..1), its opacity, which screen is hidden and the layer. Moments that keep the top screen
+// full share the very same top rectangle (no jump between walking, the minimap, the Rotom's talk and the battle
+// panel); a real change slides there in kAnimMs (ease out), the bottom screen fading in / out and the crop growing
+struct EstadoTela { float t[4], b[4], c[4]; float opac; int ocultar; bool swap; };
+static bool gTelaAnimando = false;
 static void TelaUnicaAplica(bool forcar = false)
 {
     using TelaUnica::Momento;
     auto& sys = Core::System::GetInstance();
-    if (!gCfg.telaUnica || gCfg.dualWindow || gPhoto.on || gEdit.on || !sys.IsPoweredOn()) { if (!gCfg.telaUnica) TelaUnicaRestaura(); return; }
+    if (!gCfg.telaUnica || gCfg.dualWindow || gPhoto.on || gEdit.on || !sys.IsPoweredOn()) { if (!gCfg.telaUnica) TelaUnicaRestaura(); gTelaAnimando = false; return; }
     enum Disp { Manter, SoCima, Painel, Lado, BaixoGrande, Minimapa, Cena };
     Disp d = Manter;
     switch (gMomento)
@@ -3025,73 +3031,59 @@ static void TelaUnicaAplica(bool forcar = false)
     case Momento::Equipe: case Momento::Pelago: case Momento::Plaza: d = BaixoGrande; break;
     default: break;
     }
-    // (v0.8) Rotom minimap: walking keeps the map of the bottom screen in the top-right corner
+    // (v0.8) Rotom minimap: walking keeps the Rotom's screen in the top-right corner
     if (d == SoCima && gMomento == Momento::Campo && gCfg.rotomMinimapa) d = Minimapa;
     if (gEspiar && (d == SoCima || d == Manter || d == Minimapa)) d = Painel;
     const auto cenaPropria = gCenas.find(gCenaAtual);
     // (Personalizar esta cena) - the walking scene's own layout is where the minimap goes: with the minimap off, walking
     // shows the top screen only (the layout stays saved for when it is turned on again)
     if (!gEspiar && cenaPropria != gCenas.end() && !(gMomento == Momento::Campo && !gCfg.rotomMinimapa)) d = Cena;
-    static std::string ultimaCena;
-    if (d == Cena && ultimaCena != gCenaAtual) forcar = true;
-    ultimaCena = gCenaAtual;
     static Disp ultima = Manter;
-    static int ultW = 0, ultH = 0;
-    const auto& L = gWindow.GetFramebufferLayout();
     if (d == Manter) d = ultima == Manter ? SoCima : ultima;
-    if (!forcar && gTelaUnicaAtiva && d == ultima && ((d != Painel && d != Minimapa && d != Cena) || ((int)L.width == ultW && (int)L.height == ultH))) return;
-    auto& v = Settings::values;
-    if (!gTelaUnicaAtiva)
-    {
-        gTelaAntes.layout = (int)v.layout_option.GetValue();
-        gTelaAntes.swap = v.swap_screen.GetValue();
-        gTelaAntes.c[0] = v.custom_top_x.GetValue(); gTelaAntes.c[1] = v.custom_top_y.GetValue(); gTelaAntes.c[2] = v.custom_top_width.GetValue();
-        gTelaAntes.c[3] = v.custom_top_height.GetValue(); gTelaAntes.c[4] = v.custom_bottom_x.GetValue(); gTelaAntes.c[5] = v.custom_bottom_y.GetValue();
-        gTelaAntes.c[6] = v.custom_bottom_width.GetValue(); gTelaAntes.c[7] = v.custom_bottom_height.GetValue();
-        gTelaAntes.opac = v.custom_second_layer_opacity.GetValue();
-        gTelaUnicaAtiva = true;
-    }
-    ultima = d; ultW = (int)L.width; ultH = (int)L.height;
-    // (the walking scene customized keeps the minimap's map part when the minimap is on)
-    const bool recorte = d == Minimapa || (d == Cena && gMomento == Momento::Campo && gCfg.rotomMinimapa);
-    Layout::g_porte_recorte_baixo = recorte;
-    Layout::g_porte_circulo_baixo = false;   // (round was tried: the Rotom also asks questions, its answers need the whole width)
-    Layout::g_porte_ocultar = 0;
-    gToqueBloqueado = false;   // (the minimap takes clicks: ToqueNoRecorte)
+
+    // ---- the target state
+    const auto& L = gWindow.GetFramebufferLayout();
+    const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+    const float asp = 400.f * Layout::g_porte_top_wide / 240.f;
+    float tw = W, th = W / asp;
+    if (th > H) { th = H; tw = H * asp; }
+    const float tx = (W - tw) / 2, ty = (H - th) / 2;
+    static const float kTudo[4] = { 0.f, 0.f, 1.f, 1.f }, kMapa[4] = { 0.0f, 0.30f, 1.0f, 1.0f };   // (the Rotom's screen without its eyes)
+    auto ret = [](float* r, float x, float y, float w, float h) { r[0] = x; r[1] = y; r[2] = w; r[3] = h; };
+    EstadoTela alvo {};
+    std::copy(kTudo, kTudo + 4, alvo.c);
+    alvo.opac = 0.92f;
+    ret(alvo.t, tx, ty, tw, th);
+    const float mmw = tw * 0.30f, mmh = mmw / ((320.f * (kMapa[2] - kMapa[0])) / (240.f * (kMapa[3] - kMapa[1]))), mm = th * 0.025f;
+    const float pnh = th * 0.42f, pnw = pnh * 4.f / 3.f, pm = th * 0.02f;
     switch (d)
     {
-    case SoCima: v.swap_screen.SetValue(false); v.layout_option.SetValue(Settings::LayoutOption::SingleScreen); break;
-    case Lado: v.swap_screen.SetValue(false); v.layout_option.SetValue(Settings::LayoutOption::SideScreen); break;
-    case BaixoGrande: v.swap_screen.SetValue(true); v.layout_option.SetValue(Settings::LayoutOption::LargeScreen); break;
+    case SoCima:   // (the bottom screen fades out where the minimap would be)
+        ret(alvo.b, tx + tw - mmw - mm, ty + mm, mmw, mmh); std::copy(kMapa, kMapa + 4, alvo.c); alvo.opac = 0.f; alvo.ocultar = 1; break;
+    case Minimapa:
+        ret(alvo.b, tx + tw - mmw - mm, ty + mm, mmw, mmh); std::copy(kMapa, kMapa + 4, alvo.c); alvo.opac = 0.88f; break;
     case Painel:
+        ret(alvo.b, tx + tw - pnw - pm, ty + th - pnh - pm, pnw, pnh); break;
+    case Lado:
     {
-        // the top screen as large as the window allows (its own aspect: 16:9 with the real 16:9 on), centred; the
-        // bottom screen at 42 % of that height over its lower-right corner
-        const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
-        const float asp = 400.f * Layout::g_porte_top_wide / 240.f;
-        float tw = W, th = W / asp;
-        if (th > H) { th = H; tw = H * asp; }
-        const float tx = (W - tw) / 2, ty = (H - th) / 2;
-        const float bh = th * 0.42f, bw = bh * 4.f / 3.f, m = th * 0.02f;
-        v.custom_top_x.SetValue((u16)tx); v.custom_top_y.SetValue((u16)ty); v.custom_top_width.SetValue((u16)tw); v.custom_top_height.SetValue((u16)th);
-        v.custom_bottom_x.SetValue((u16)(tx + tw - bw - m)); v.custom_bottom_y.SetValue((u16)(ty + th - bh - m));
-        v.custom_bottom_width.SetValue((u16)bw); v.custom_bottom_height.SetValue((u16)bh);
-        v.custom_second_layer_opacity.SetValue(92);
-        v.swap_screen.SetValue(false);
-        v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
+        // side by side at the same height, centred
+        const float h = std::min(H, W / (asp + 4.f / 3.f)), w1 = h * asp, w2 = h * 4.f / 3.f, x0 = (W - w1 - w2) / 2, y0 = (H - h) / 2;
+        ret(alvo.t, x0, y0, w1, h); ret(alvo.b, x0 + w1, y0, w2, h); alvo.opac = 1.f;
+        break;
+    }
+    case BaixoGrande:
+    {
+        // the bottom screen as large as possible on the left, the top screen small at the right
+        const float bh = std::min(H, W / (4.f / 3.f + 0.45f)), bw = bh * 4.f / 3.f, x0 = std::max(0.f, (W - bw - bh * 0.45f) / 2);
+        const float sw = std::min(W - x0 - bw, bh * 0.45f * asp / asp), sh = sw / asp;
+        ret(alvo.b, x0, (H - bh) / 2, bw, bh); ret(alvo.t, x0 + bw, (H - bh) / 2, std::max(40.f, sw), std::max(24.f, sh)); alvo.opac = 1.f;
         break;
     }
     case Cena:
     {
         const auto& a = cenaPropria->second;
-        const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
-        if (recorte)
-        {
-            static const float kMapa[4] = { 0.0f, 0.30f, 1.0f, 1.0f };
-            std::copy(kMapa, kMapa + 4, Layout::g_porte_recorte);
-        }
-        // the two rectangles in pixels; one mostly outside the window counts as hidden (the old way to hide a screen);
-        // one larger than the window shrinks (same shape) and both are kept inside it
+        // one rectangle mostly outside the window counts as hidden (the old way to hide a screen); one larger than the
+        // window shrinks (same shape) and both are kept inside it
         float r[2][4];
         int ocultar = a[10];
         for (int s = 0; s < 2; s++)
@@ -3107,41 +3099,91 @@ static void TelaUnicaAplica(bool forcar = false)
             x = std::clamp(x, 0.f, W - w); y = std::clamp(y, 0.f, H - h);
             r[s][0] = x; r[s][1] = y; r[s][2] = w; r[s][3] = h;
         }
-        // layer: the screen drawn last is on top. "Swapped" draws the top screen last, and swaps the two rectangles too:
-        // so the rectangles go in swapped and come out right
-        const bool cimaPorCima = a[9] != 0;
-        const int t = cimaPorCima ? 1 : 0, b = cimaPorCima ? 0 : 1;
-        v.custom_top_x.SetValue((u16)r[t][0]); v.custom_top_y.SetValue((u16)r[t][1]); v.custom_top_width.SetValue((u16)r[t][2]); v.custom_top_height.SetValue((u16)r[t][3]);
-        v.custom_bottom_x.SetValue((u16)r[b][0]); v.custom_bottom_y.SetValue((u16)r[b][1]); v.custom_bottom_width.SetValue((u16)r[b][2]); v.custom_bottom_height.SetValue((u16)r[b][3]);
-        v.custom_second_layer_opacity.SetValue((u16)std::clamp(a[8], 10, 100));
-        v.swap_screen.SetValue(cimaPorCima);
-        v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
-        Layout::g_porte_ocultar = ocultar;
-        if (ocultar == 1) { Layout::g_porte_recorte_baixo = Layout::g_porte_circulo_baixo = false; gToqueBloqueado = true; }
-        break;
-    }
-    case Minimapa:
-    {
-        // the map inside the Rotom frame (measured on the Ultra Moon field: x 7-94 %, y 33.5-96.5 % of the bottom screen),
-        // 28 % of the top screen's width, top-right corner
-        static const float kMapa[4] = { 0.0f, 0.30f, 1.0f, 1.0f };
-        std::copy(kMapa, kMapa + 4, Layout::g_porte_recorte);
-        const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
-        const float asp = 400.f * Layout::g_porte_top_wide / 240.f;
-        float tw = W, th = W / asp;
-        if (th > H) { th = H; tw = H * asp; }
-        const float tx = (W - tw) / 2, ty = (H - th) / 2;
-        const float mw = tw * 0.30f, mh = mw / (((kMapa[2] - kMapa[0]) * 320.f) / ((kMapa[3] - kMapa[1]) * 240.f)), m = th * 0.025f;
-        v.custom_top_x.SetValue((u16)tx); v.custom_top_y.SetValue((u16)ty); v.custom_top_width.SetValue((u16)tw); v.custom_top_height.SetValue((u16)th);
-        v.custom_bottom_x.SetValue((u16)(tx + tw - mw - m)); v.custom_bottom_y.SetValue((u16)(ty + m));
-        v.custom_bottom_width.SetValue((u16)mw); v.custom_bottom_height.SetValue((u16)mh);
-        v.custom_second_layer_opacity.SetValue(88);
-        v.swap_screen.SetValue(false);
-        v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
+        std::copy(r[0], r[0] + 4, alvo.t); std::copy(r[1], r[1] + 4, alvo.b);
+        alvo.opac = std::clamp(a[8], 10, 100) / 100.f;
+        alvo.swap = a[9] != 0;
+        alvo.ocultar = ocultar;
+        if (ocultar == 1) alvo.opac = 0.f;
+        if (gMomento == Momento::Campo && gCfg.rotomMinimapa) std::copy(kMapa, kMapa + 4, alvo.c);   // (the walking scene: the minimap's part)
         break;
     }
     default: break;
     }
+    ultima = d;
+
+    // ---- from the state on the screen to the target (animated)
+    constexpr double kAnimMs = 180.0;
+    static EstadoTela atual {}, inicio {};
+    static bool temAtual = false;
+    static double t0 = 0;
+    const double agora = (double)SDL_GetTicks64();
+    auto igual = [](const EstadoTela& x, const EstadoTela& y) {
+        for (int i = 0; i < 4; i++)
+            if (std::fabs(x.t[i] - y.t[i]) > 0.5f || std::fabs(x.b[i] - y.b[i]) > 0.5f || std::fabs(x.c[i] - y.c[i]) > 0.001f) return false;
+        return std::fabs(x.opac - y.opac) < 0.005f && x.ocultar == y.ocultar && x.swap == y.swap;
+    };
+    static EstadoTela ultimoAlvo {};
+    const bool novoAlvo = !temAtual || !igual(alvo, ultimoAlvo);
+    if (!novoAlvo && !gTelaAnimando && !forcar && gTelaUnicaAtiva) return;
+    auto& v = Settings::values;
+    if (!gTelaUnicaAtiva)
+    {
+        gTelaAntes.layout = (int)v.layout_option.GetValue();
+        gTelaAntes.swap = v.swap_screen.GetValue();
+        gTelaAntes.c[0] = v.custom_top_x.GetValue(); gTelaAntes.c[1] = v.custom_top_y.GetValue(); gTelaAntes.c[2] = v.custom_top_width.GetValue();
+        gTelaAntes.c[3] = v.custom_top_height.GetValue(); gTelaAntes.c[4] = v.custom_bottom_x.GetValue(); gTelaAntes.c[5] = v.custom_bottom_y.GetValue();
+        gTelaAntes.c[6] = v.custom_bottom_width.GetValue(); gTelaAntes.c[7] = v.custom_bottom_height.GetValue();
+        gTelaAntes.opac = v.custom_second_layer_opacity.GetValue();
+        gTelaUnicaAtiva = true;
+        temAtual = false;
+    }
+    if (novoAlvo)
+    {
+        ultimoAlvo = alvo;
+        if (!temAtual || forcar) { atual = alvo; gTelaAnimando = false; temAtual = true; }   // (first time / after the editor: no slide)
+        else
+        {
+            inicio = atual;
+            // a hidden screen comes back from where it goes now, transparent
+            if (inicio.ocultar == 1 && alvo.ocultar != 1) { std::copy(alvo.b, alvo.b + 4, inicio.b); std::copy(alvo.c, alvo.c + 4, inicio.c); inicio.opac = 0.f; }
+            t0 = agora;
+            gTelaAnimando = true;
+        }
+    }
+    if (gTelaAnimando)
+    {
+        const float k0 = (float)std::clamp((agora - t0) / kAnimMs, 0.0, 1.0);
+        const float k = 1.f - (1.f - k0) * (1.f - k0) * (1.f - k0);   // (ease out)
+        for (int i = 0; i < 4; i++)
+        {
+            atual.t[i] = inicio.t[i] + (alvo.t[i] - inicio.t[i]) * k;
+            atual.b[i] = inicio.b[i] + (alvo.b[i] - inicio.b[i]) * k;
+            atual.c[i] = inicio.c[i] + (alvo.c[i] - inicio.c[i]) * k;
+        }
+        atual.opac = inicio.opac + (alvo.opac - inicio.opac) * k;
+        atual.swap = alvo.swap;
+        atual.ocultar = alvo.ocultar == 2 ? 2 : 0;   // (the bottom screen hides only once it has faded)
+        if (k0 >= 1.f) { atual = alvo; gTelaAnimando = false; }
+    }
+
+    // ---- to the core
+    const EstadoTela& e = atual;
+    // layer: the screen drawn last is on top; "swapped" draws the top screen last and swaps the two rectangles too, so
+    // they go in swapped and come out right (and the opacity then applies to the top screen)
+    const float* rt = e.swap ? e.b : e.t;
+    const float* rb = e.swap ? e.t : e.b;
+    v.custom_top_x.SetValue((u16)std::max(0.f, rt[0])); v.custom_top_y.SetValue((u16)std::max(0.f, rt[1]));
+    v.custom_top_width.SetValue((u16)std::max(40.f, rt[2])); v.custom_top_height.SetValue((u16)std::max(24.f, rt[3]));
+    v.custom_bottom_x.SetValue((u16)std::max(0.f, rb[0])); v.custom_bottom_y.SetValue((u16)std::max(0.f, rb[1]));
+    v.custom_bottom_width.SetValue((u16)std::max(32.f, rb[2])); v.custom_bottom_height.SetValue((u16)std::max(24.f, rb[3]));
+    v.custom_second_layer_opacity.SetValue((u16)std::lround(std::clamp(e.opac, 0.f, 1.f) * 100.f));
+    v.swap_screen.SetValue(e.swap);
+    v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
+    std::copy(e.c, e.c + 4, Layout::g_porte_recorte);
+    Layout::g_porte_recorte_baixo = true;    // (the whole screen when c = 0,0,1,1; clicks follow it: ToqueNoRecorte)
+    Layout::g_porte_circulo_baixo = false;   // (round was tried: the Rotom also asks questions, its answers need the whole width)
+    Layout::g_porte_ocultar = e.ocultar;
+    gToqueBloqueado = e.ocultar == 1 || e.opac < 0.05f;   // (no clicks on a bottom screen that is not shown)
     sys.GPU().Renderer().UpdateCurrentFramebufferLayout();
 }
 
@@ -6603,6 +6645,7 @@ int main(int argc, char** argv)
         PollPadSticks();
         AchTick(system);
         RewindTick(system, !gPhoto.on && !(gMenu.open && gCfg.pauseInMenu) && !gUnfocusedPause);
+        if (gTelaAnimando) TelaUnicaAplica();   // (v0.8: the slide between two layouts, every frame)
         // (v0.8) Tela única: what the game's UI says the player is looking at (tela_unica.h). Every 100 ms; a new
         // moment counts after two equal readings (no flicker). PORTE_DIAG_UI=1 also logs the whole view tree
         if (system.IsPoweredOn())
