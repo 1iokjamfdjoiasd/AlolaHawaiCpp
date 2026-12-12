@@ -3063,7 +3063,14 @@ static void TelaUnicaAplica(bool forcar = false)
     case Minimapa:
         ret(alvo.b, tx + tw - mmw - mm, ty + mm, mmw, mmh); std::copy(kMapa, kMapa + 4, alvo.c); alvo.opac = 0.88f; break;
     case Painel:
-        ret(alvo.b, tx + tw - pnw - pm, ty + th - pnh - pm, pnw, pnh); break;
+    {
+        // in the field (the Rotom talking, the Poké Ride list, the field menu's other screens) the dialogue box is at the
+        // bottom of the top screen: the panel goes to the top-right corner (where the minimap is, so it grows from it);
+        // in battles the lower-right corner (the battle's own boxes are on the left)
+        const bool campo = gMomento == Momento::RotomFala || gEspiar || gCenaAtual.rfind("App::FieldMenu::", 0) == 0;
+        ret(alvo.b, tx + tw - pnw - pm, campo ? ty + pm : ty + th - pnh - pm, pnw, pnh);
+        break;
+    }
     case Lado:
     {
         // side by side at the same height, centred
@@ -6676,17 +6683,22 @@ int main(int argc, char** argv)
                     if (gTelaDet.Ponteiro())
                     {
                         const auto views = gTelaDet.Views(ac);
-                        const TelaUnica::Momento m = TelaUnica::Detector::Classifica(views);
+                        const TelaUnica::Momento m0 = TelaUnica::Detector::Classifica(views);
                         // a new moment and scene count after a few equal readings: 2 (0.2 s) for a clear one; 8 (0.8 s) for
                         // the weak ones - nothing waiting / not recognized - that the game also passes through in its own
                         // animations (paging the X menu turns its input off for a moment: the menu blinked out and back)
+                        // (v0.8) paging the X menu turns its input off for a moment (it read as a field event and the menu
+                        // blinked out and back): from inside the X menu there is no event without closing it first (closing
+                        // gives the field back), so a "field event" while the menu is open is still the menu
+                        TelaUnica::Momento m = m0;
+                        if (gMomento == TelaUnica::Momento::MenuX && m == TelaUnica::Momento::CampoEvento) m = TelaUnica::Momento::MenuX;
                         const std::string chave = TelaUnica::Detector::Chave(m, views);
                         static std::string chaveCand;
                         static int iguais = 0;
                         iguais = (m == candidato && chave == chaveCand) ? iguais + 1 : 1;
                         candidato = m;
                         chaveCand = chave;
-                        const bool fraco = m == TelaUnica::Momento::CampoEvento || m == TelaUnica::Momento::Desconhecido;
+                        const bool fraco = m == TelaUnica::Momento::Desconhecido;   // (only the unknown waits longer now)
                         if (iguais >= (fraco ? 8 : 2))
                         {
                             if (m != gMomento) { gMomento = m; fprintf(stderr, "tela única: momento = %s\n", TelaUnica::Nome(m)); }

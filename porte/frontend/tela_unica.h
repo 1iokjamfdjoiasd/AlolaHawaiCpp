@@ -155,6 +155,12 @@ public:
         if (tem("JoinFestaSubScreen", true)) return Momento::Plaza;
         if (tem("MantainSurf::", false)) return Momento::Surf;
         if (tem("FieldMenu::MenuDraw", true)) return Momento::MenuX;
+        // the field menu's other screens that wait for the player (the Poké Ride list, the save report, Quick Link...):
+        // a bottom-screen screen of its own (its class is the scene's name)
+        for (const View& v : vs)
+            if (v.visivel && v.entrada && v.classe.rfind("App::FieldMenu::", 0) == 0 && v.classe != "App::FieldMenu::MenuBase" &&
+                v.classe != "App::FieldMenu::NaviDraw" && v.classe != "App::FieldMenu::MenuDraw")
+                return Momento::BaixoAtivo;
         if (tem("App::TitleMenu::", false)) return Momento::Titulo;
         if (tem("FieldMenu::NaviDraw", true))
         {
