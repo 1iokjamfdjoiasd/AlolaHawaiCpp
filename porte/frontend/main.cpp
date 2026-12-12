@@ -63,6 +63,7 @@
 #include "geocap.h"
 #include "interp_rec.h"
 #include "porte_log.h"
+#include "core/hle/service/am/am.h"   // (v0.7) PORTE_INSTALAR_CIA: the 1.2 update into the game's data folder (installer)
 #include "discord_rpc.h"   // (22/11) Sistema > Discord   // (22/11) Sistema > Log avançado
 #include "common/porte_counters.h"
 #include "porte_bridge.h"
@@ -311,6 +312,7 @@ static std::vector<NumSetting> AzaharSettings()
 
 static std::string ConfigPath() { return gDataDir + "config.ini"; }
 
+static int gIdiomaDisco = -1;   // (v0.7, Astra L05) the language as last read from / written to config.ini
 static void LoadConfig()
 {
     // defaults that differ from Azahar's
@@ -331,6 +333,7 @@ static void LoadConfig()
     }
     auto num = [&](const char* k, int def) { auto it = kv.find(k); return it == kv.end() ? def : atoi(it->second.c_str()); };
     gCfg.lang = num("idioma", gCfg.lang);
+    gIdiomaDisco = gCfg.lang;
     gCfg.theme = num("tema", gCfg.theme);
     gCfg.temaMenu = std::clamp(num("tema_menu", gCfg.temaMenu), 0, 1);
     gCfg.destaque = std::clamp(num("destaque_menu", gCfg.destaque), 0, 6);
@@ -409,6 +412,19 @@ static void LoadConfig()
 static void SaveConfig()
 {
     if (getenv("PORTE_HIDDEN")) return;   // background tests never write the settings (they mute the sound)
+    // (v0.7, Astra L05) the launcher (kept open) may have changed the language in the file since it was read: when the
+    // game itself did not change it, the file's choice is kept (before: any save of the game put the old one back)
+    {
+        std::ifstream g(P(ConfigPath()));
+        for (std::string line; std::getline(g, line);)
+            if (line.rfind("idioma=", 0) == 0)
+            {
+                const int d = atoi(line.c_str() + 7);
+                if (d != gIdiomaDisco && gCfg.lang == gIdiomaDisco && (d == 0 || d == 1)) gCfg.lang = d;
+                break;
+            }
+    }
+    gIdiomaDisco = gCfg.lang;
     std::ofstream f(P(ConfigPath()));
     f << "# " << kVersion << "\n"
       << "idioma=" << gCfg.lang << "\n" << "tema=" << gCfg.theme << "\n" << "tema_menu=" << gCfg.temaMenu << "\n" << "destaque_menu=" << gCfg.destaque << "\n" << "transparencia_menu=" << gCfg.glass << "\n"
@@ -1062,7 +1078,11 @@ static std::vector<BackupInfo> ListaBackups()
     static int gen = -1;
     return Cacheado(v, at, gen, ListaBackupsDisco);
 }
-static bool BackupGameSave();
+// (10/12, v0.6.1, Astra S01) the result of a backup of the save: made now, the last backup is already equal, there is
+// no save to back up, or it failed (could not read the save whole, or could not write the copy)
+enum class Bk { Feito, Igual, SemSave, Falhou };
+static Bk BackupGameSaveR();
+static bool BackupGameSave() { return BackupGameSaveR() == Bk::Feito; }
 static void ReiniciaJogo();
 // restore a backup: the save of now is backed up first, the copy goes in through a temporary, and the game restarts
 // (it reads the save again when it starts). A backup that does not look like a save of this game is refused
@@ -1071,7 +1091,14 @@ static void RestauraBackup(const std::string& path)
     std::ifstream in(P(path), std::ios::binary);
     std::vector<u8> d((std::istreambuf_iterator<char>(in)), {});
     if (!ResumoDoSave(d).ok) { Toast(T("Esse backup não parece um save válido: nada foi trocado", "That backup does not look like a valid save: nothing was replaced"), 4000); return; }
-    BackupGameSave();   // (the save of now, in case the player wants it back)
+    // (10/12, v0.6.1, Astra S01) the save of now must be safe first: copied now, already equal to the last backup, or
+    // there is no save at all. A backup that FAILED stops the restore (before, it went on and the save of now was lost)
+    if (BackupGameSaveR() == Bk::Falhou)
+    {
+        Toast(T("Não consegui fazer o backup do save de agora (disco cheio ou sem permissão?): nada foi trocado",
+                "Could not back up the save of now (disk full or no permission?): nothing was replaced"), 6000);
+        return;
+    }
     const std::string fin = GameSavePath(), tmp = fin + ".restaurando";
     bool ok = false;
     {
@@ -1087,18 +1114,35 @@ static void RestauraBackup(const std::string& path)
         return;
     }
     gMenuDiscoGen++;
+    {   // (10/12, v0.6.1, Astra S04) as the launcher does: the next start skips "Continue where you left off" once (the
+        // automatic state is from before the restore; it stays for a choice by hand)
+        char mark[48];
+        snprintf(mark, sizeof(mark), "sem_retomar_%08x.txt", (unsigned)(gProgramId & 0xFFFFFFFF));
+        std::ofstream m(P(gDataDir + mark));
+        m << "restaurado pelo jogo\n";
+    }
     fprintf(stderr, "save: backup restaurado (%s), reiniciando\n", path.c_str());
     ReiniciaJogo();
     ToastT(T("RESTAURADO", "RESTORED"), T("Save do backup: o jogo reiniciou", "Save from the backup: the game restarted"), 4000);
 }
-static bool BackupGameSave()
+static Bk BackupGameSaveR()
 {
-    std::ifstream f(P(GameSavePath()), std::ios::binary);
-    std::vector<u8> d((std::istreambuf_iterator<char>(f)), {});
-    if (d.size() < 0x1000) return false;
     namespace fs = std::filesystem;
-    const fs::path dir(Widen(SaveBackupDir()));
     std::error_code ec;
+    {   // no save file at all = nothing to protect; a save that is there but cannot be read whole = failure
+        const DWORD a = GetFileAttributesW(Widen(GameSavePath()).c_str());
+        if (a == INVALID_FILE_ATTRIBUTES)
+        {
+            const DWORD e = GetLastError();
+            if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) return Bk::SemSave;
+            return Bk::Falhou;
+        }
+    }
+    std::ifstream f(P(GameSavePath()), std::ios::binary);
+    if (!f) return Bk::Falhou;
+    std::vector<u8> d((std::istreambuf_iterator<char>(f)), {});
+    if (d.size() < 0x1000) return Bk::Falhou;
+    const fs::path dir(Widen(SaveBackupDir()));
     fs::create_directories(dir, ec);
     std::vector<fs::path> old;
     for (const auto& e : fs::directory_iterator(dir, ec))
@@ -1109,15 +1153,18 @@ static bool BackupGameSave()
     {
         std::ifstream g(old.back(), std::ios::binary);
         std::vector<u8> last((std::istreambuf_iterator<char>(g)), {});
-        if (last == d) return false;   // (unchanged)
+        if (last == d) return Bk::Igual;   // (unchanged)
     }
-    char name[64];
+    char base[64];
     const time_t t = time(nullptr);
-    strftime(name, sizeof(name), "main_%Y%m%d_%H%M%S.bin", localtime(&t));
+    strftime(base, sizeof(base), "main_%Y%m%d_%H%M%S", localtime(&t));
+    // (v0.6.1) a name of its own, also with two backups in the same second
+    std::string name = std::string(base) + ".bin";
+    for (int i = 2; fs::exists(dir / name, ec) && i < 100; i++) name = std::string(base) + "_" + std::to_string(i) + ".bin";
     // (04/12, v0.3, Astra 6ª #19) written to a temporary, read back and compared, and only then given its name; the
     // oldest copies are removed only after the new one is in place (a failed write never costs a good backup)
-    const fs::path fin = dir / name, tmp = dir / (std::string(name) + ".parcial");
-    if (fs::exists(fin, ec)) return false;   // (one this second already)
+    const fs::path fin = dir / name, tmp = dir / (name + ".parcial");
+    if (fs::exists(fin, ec)) return Bk::Falhou;
     bool ok = false;
     {
         std::ofstream o(tmp, std::ios::binary);
@@ -1137,12 +1184,12 @@ static bool BackupGameSave()
     {
         fs::remove(tmp, ec);
         fprintf(stderr, "save: o backup FALHOU (disco cheio ou sem permissão?); os backups antigos foram mantidos\n");
-        return false;
+        return Bk::Falhou;
     }
     old.push_back(fin);
     while (old.size() > 10) { fs::remove(old.front(), ec); old.erase(old.begin()); }
-    fprintf(stderr, "save: backup %s\n", name);
-    return true;
+    fprintf(stderr, "save: backup %s\n", name.c_str());
+    return Bk::Feito;
 }
 // Jogo > Mods: the Azahar loads ONE mod per game, from <load>\mods\<title id>\ (LayeredFS: its romfs\ replaces the
 // game's files). The library <data>\mods\<game>\<name>\ keeps the others; turning one on moves it into place (the one
@@ -1195,6 +1242,16 @@ static std::vector<std::string> ModListDisco()
     std::sort(out.begin(), out.end());
     return out;
 }
+// (10/12, v0.6.1, Astra F01) a mod's name is used as ONE folder inside the library and nothing else: no drive, no
+// slash, no "..", no characters Windows does not allow in a name (porte_mod_nome.txt is a file anyone can edit)
+static bool NomeDeModSeguro(const std::string& n)
+{
+    if (n.empty() || n.size() > 120 || n == "." || n == "..") return false;
+    for (unsigned char c : n)
+        if (c < 32 || strchr("<>:\"/\\|?*", c)) return false;
+    if (n.back() == '.' || n.back() == ' ') return false;
+    return true;
+}
 // turns on the library's mod 'name' ("" = none: the original game); true when something changed
 static bool ModSet(const std::string& name)
 {
@@ -1202,6 +1259,7 @@ static bool ModSet(const std::string& name)
     std::error_code ec;
     const fs_m::path act = ModActiveDir(), lib = ModLibDir();
     fs_m::create_directories(lib, ec);
+    if (!name.empty() && !NomeDeModSeguro(name)) { fprintf(stderr, "mods: nome recusado (%s)\n", name.c_str()); return false; }
     // (04/12, v0.3, Astra 6ª #22) the chosen mod must exist before the active one is moved away
     const fs_m::path src = name.empty() ? fs_m::path() : lib / fs_m::path(Widen(name));
     if (!name.empty() && !fs_m::is_directory(src, ec)) { fprintf(stderr, "mods: %s não existe na biblioteca\n", name.c_str()); return false; }
@@ -1210,6 +1268,9 @@ static bool ModSet(const std::string& name)
     {
         std::string old;
         { std::ifstream f(act / "porte_mod_nome.txt"); std::getline(f, old); }
+        while (!old.empty() && (old.back() == '\r' || old.back() == ' ')) old.pop_back();
+        // a name from the file that is not one plain folder name is not used as a path (it went outside the library)
+        if (!old.empty() && !NomeDeModSeguro(old)) { fprintf(stderr, "mods: nome do mod ativo recusado (%s)\n", old.c_str()); old.clear(); }
         if (old.empty()) { char b[48]; const time_t t = time(nullptr); strftime(b, sizeof(b), "mod_antigo_%Y%m%d_%H%M%S", localtime(&t)); old = b; }
         back = lib / fs_m::path(Widen(old));
         for (int i = 2; fs_m::exists(back, ec) && i < 100; i++) back = lib / fs_m::path(Widen(old + "_" + std::to_string(i)));
@@ -1432,17 +1493,28 @@ static void ContagemAnonima(const std::string& jogo)
 {
     wchar_t ad[MAX_PATH * 2] = L"";
     if (!GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2)) return;
+    // (10/12, v0.6.1, Astra L02/L03) the consent file is written ONLY by the launcher (the player's choice); the day of
+    // the last count is in a file of its own. Before, the game rewrote "consentimento=1" and could undo a "no" the
+    // launcher had just saved
     const std::wstring arq = std::wstring(ad) + L"\\Pokemon Ultra Moon\\telemetria.txt";
-    bool sim = false;
-    std::string dia;
-    {
+    const std::wstring arqDia = std::wstring(ad) + L"\\Pokemon Ultra Moon\\telemetria_dia.txt";
+    auto le = [&](std::string* dia) {
+        bool s = false;
         std::ifstream f(arq.c_str());
         for (std::string l; std::getline(f, l);)
         {
             if (!l.empty() && l.back() == '\r') l.pop_back();
-            if (l.rfind("consentimento=", 0) == 0) sim = l.substr(14) == "1";
-            else if (l.rfind("dia=", 0) == 0) dia = l.substr(4);
+            if (l.rfind("consentimento=", 0) == 0) s = l.substr(14) == "1";
+            else if (dia && l.rfind("dia=", 0) == 0) *dia = l.substr(4);   // (before 0.6.1 the day was kept here)
         }
+        return s;
+    };
+    std::string dia;
+    const bool sim = le(&dia);
+    {
+        std::ifstream f(arqDia.c_str());
+        std::string l;
+        if (std::getline(f, l)) { while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back(); dia = l; }
     }
     const char* teste = getenv("PORTE_TELE_URL");   // (test aid: another place to send to, every time)
     if (!sim) return;
@@ -1451,11 +1523,8 @@ static void ContagemAnonima(const std::string& jogo)
     char hoje[16];
     snprintf(hoje, sizeof(hoje), "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
     if (dia == hoje && !teste) return;
-    {
-        std::ofstream f(arq.c_str());
-        f << "# dados anonimos: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n"
-          << "consentimento=1\n" << "dia=" << hoje << "\n";
-    }
+    { std::ofstream f(arqDia.c_str()); f << hoje << "\n"; }   // (the day of this try: at most one a day)
+    if (!le(nullptr)) return;   // (read again right before sending: a "no" saved meanwhile wins)
     auto enc = [](const std::string& s) {
         std::string o;
         for (unsigned char ch : s)
@@ -1948,6 +2017,8 @@ static bool IsFull(SDL_Window* w) { return w && (SDL_GetWindowFlags(w) & SDL_WIN
 
 // another program has the focus: pause and / or silence the game (Sistema / Som options); fast-forward can mute too
 static bool gUnfocusedPause = false;
+static bool TurboEfetivo();
+static bool gTurboTeste = false;   // (v0.7, test aid) the control mode's "turbo <ms>" holds the fast-forward
 static void UpdateFocusEffects()
 {
     bool focused = gHiddenRun || SDL_GetKeyboardFocus() != nullptr;   // (either of our windows)
@@ -1958,7 +2029,7 @@ static void UpdateFocusEffects()
     if (gHiddenRun && (lastPause != gUnfocusedPause || lastFocus != focused))
         fprintf(stderr, "foco: %s, pausado=%d\n", focused ? "sim" : "nao", (int)gUnfocusedPause);
     lastPause = gUnfocusedPause; lastFocus = focused;
-    const bool mute = gUnfocusedPause || (gCfg.muteUnfocused && !focused) || (gCfg.muteTurbo && gTurbo);
+    const bool mute = gUnfocusedPause || (gCfg.muteUnfocused && !focused) || (gCfg.muteTurbo && TurboEfetivo());   // (v0.7, Astra áudio #2: the real fast-forward)
     auto& vol = Settings::values.volume;
     if (mute && gMuteSaved < 0) { gMuteSaved = vol.GetValue(); vol.SetValue(0.f); }
     else if (!mute && gMuteSaved >= 0) { vol.SetValue(gMuteSaved); gMuteSaved = -1; }
@@ -2046,9 +2117,13 @@ static void ToggleFullscreenFocused()
 }
 
 static bool gInBattle = false;   // the Battle module is loaded (scene detector, every pass)
+// (v0.7, Astra áudio #2) ONE answer to "is it fast-forwarding now": the speed, the mute and the log all use it (the
+// mute used gTurbo alone: on with the key pressed outside a battle when only battles may speed up, off during the
+// automatic battle fast-forward)
+static bool TurboEfetivo() { return (gTurbo && (!gCfg.turboOnlyBattle || gInBattle)) || (gCfg.turboBattle && gInBattle); }
 static void ApplyTurbo()
 {
-    const bool on = (gTurbo && (!gCfg.turboOnlyBattle || gInBattle)) || (gCfg.turboBattle && gInBattle);
+    const bool on = TurboEfetivo();
     PorteLog::turboUntil = on ? 1e300 : PorteLog::Now() + 1.5;   // (02/12) no hitch warnings while fast-forwarding
     Settings::is_temporary_frame_limit = on;
     Settings::temporary_frame_limit = Settings::values.turbo_limit.GetValue();
@@ -2159,6 +2234,7 @@ static std::string EstadoVersaoPath(int slot)
 }
 static bool AtualizacaoInstalada()
 {
+    if (Common::g_porte_sem_atualizacao) return false;   // (11/12, v0.7) this install runs the base game: its 1.0 states load
     char sub[64];
     snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)(gProgramId & 0xFFFFFFFF));
     return FileUtil::Exists(FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
@@ -2972,7 +3048,11 @@ static std::vector<MenuItem> BuildItems(int page)
                          "Each time the game opens, a copy of the save goes to the backups folder (the 10 newest; only when the save changed)") });
         it.back().def = T("Ligado", "On");
         it.push_back({ T("Fazer backup do save agora", "Back up the save now"), "", nullptr, [] {
-            Toast(BackupGameSave() ? T("Backup feito", "Backup done") : T("Nada novo: o último backup já é igual ao save", "Nothing new: the last backup equals the save")); } });
+            const Bk r = BackupGameSaveR();
+            Toast(r == Bk::Feito ? T("Backup feito", "Backup done")
+                  : r == Bk::Igual ? T("Nada novo: o último backup já é igual ao save", "Nothing new: the last backup equals the save")
+                  : r == Bk::SemSave ? T("Ainda não há save para guardar", "There is no save to keep yet")
+                                     : T("O backup falhou (disco cheio ou sem permissão?)", "The backup failed (disk full or no permission?)")); } });
         it.back().kind = K_Action;
         it.push_back({ T("Abrir a pasta de backups", "Open the backups folder"), "", nullptr, [] {
             CreateDirectoryW(Widen(gDataDir + "backups").c_str(), nullptr); CreateDirectoryW(Widen(SaveBackupDir()).c_str(), nullptr); OpenPath(SaveBackupDir()); } });
@@ -2980,8 +3060,11 @@ static std::vector<MenuItem> BuildItems(int page)
         {   // (0.5) the kept backups: choosing one twice (within 5 s) restores it
             const std::vector<BackupInfo> bs = ListaBackups();
             if (!bs.empty()) it.push_back(Titulo(T("BACKUPS GUARDADOS", "KEPT BACKUPS")));
+            // (10/12, v0.6.1, Astra S13) the first choice is valid only in THIS opening of the menu and on the same item:
+            // closing the menu or moving to another line cancels it
             static std::string pendente;
-            static double pendenteAte = 0;
+            static double pendenteAte = 0, pendenteMenu = -1;
+            static int pendenteSel = -1;
             for (const BackupInfo& b : bs)
             {
                 char tm[32];
@@ -2990,9 +3073,17 @@ static std::vector<MenuItem> BuildItems(int page)
                                                : T("não parece um save", "does not look like a save");
                 const std::string path = b.path;
                 it.push_back({ b.quando, val, nullptr, [path] {
-                                   if (pendente == path && NowSec() < pendenteAte) { pendente.clear(); gMenu.open = false; RestauraBackup(path); return; }
+                                   if (pendente == path && NowSec() < pendenteAte && pendenteMenu == gMenu.openT && pendenteSel == gMenu.sel)
+                                   {
+                                       pendente.clear();
+                                       gMenu.open = false;
+                                       RestauraBackup(path);
+                                       return;
+                                   }
                                    pendente = path;
                                    pendenteAte = NowSec() + 5;
+                                   pendenteMenu = gMenu.openT;
+                                   pendenteSel = gMenu.sel;
                                    Toast(T("Escolha de novo para restaurar este backup (o jogo reinicia)", "Choose it again to restore this backup (the game restarts)"), 5000);
                                }, false,
                                T("Volta o save para este backup. O save de agora vira um backup antes, e o jogo reinicia. Escolha duas vezes para confirmar.",
@@ -5556,6 +5647,11 @@ static void LeMarcaRestauracao()
     DeleteFileW(markPath.c_str());
     gSaveRestaurado = true;
 }
+#ifdef PORTE_GAME_UM
+static bool gJogoConfirmado = false;   // (v0.7, Astra L12) the four games share this exe: the name is known only after the ROM is read
+#else
+static const bool gJogoConfirmado = true;
+#endif
 static void Sessao(const char* estado, unsigned long codigo = 0)
 {
     if (FILE* f = _wfopen(Widen(gDataDir + "sessao.txt").c_str(), L"w"))
@@ -5563,7 +5659,7 @@ static void Sessao(const char* estado, unsigned long codigo = 0)
         char quando[32];
         const time_t t = time(nullptr);
         strftime(quando, sizeof(quando), "%Y-%m-%d %H:%M:%S", localtime(&t));
-        fprintf(f, "estado=%s\ncodigo=%08lX\nquando=%s\njogo=%s\nversao=%s\n", estado, codigo, quando, kGameName, kVersion);
+        fprintf(f, "estado=%s\ncodigo=%08lX\nquando=%s\njogo=%s\nversao=%s\n", estado, codigo, quando, gJogoConfirmado ? kGameName : "?", kVersion);
         fclose(f);
     }
 }
@@ -5586,8 +5682,15 @@ static int Preparar()
     GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
     std::wstring dir = exe;
     dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);   // <pacote>\bin\  ->  <pacote>\Instalador.exe
-    std::wstring inst = dir + L"..\\Instalador.exe";
-    if (GetFileAttributesW(inst.c_str()) == INVALID_FILE_ATTRIBUTES) inst = dir + L"Instalador.exe";
+    // (10/12, v0.6.1, Astra R05) the one next to this exe first (the flat package since 0.6); the folder above only in
+    // the old layout <package>\bin\ (before, the folder above came first: any Instalador.exe there was run)
+    std::wstring inst = dir + L"Instalador.exe";
+    if (GetFileAttributesW(inst.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        std::wstring pasta = dir.substr(0, dir.size() - 1);
+        pasta = pasta.substr(pasta.find_last_of(L"\\/") + 1);
+        if (_wcsicmp(pasta.c_str(), L"bin") == 0) inst = dir + L"..\\Instalador.exe";
+    }
     std::wstring cmd = L"\"" + inst + L"\"";
     int n = 0;
     if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &n))
@@ -5653,6 +5756,28 @@ int main(int argc, char** argv)
     Common::Log::Initialize();
     Common::Log::Start();
     LoadConfig();
+    // (v0.7; 05/12 study) --instalar-cia <file.cia> (the installer) / PORTE_INSTALAR_CIA (test aid): install it (the 1.2
+    // update) into THIS data folder - the same NAND/SD the game reads (RECOMPLAUNCHER_DATA / PORTE_DATA when given) - and
+    // quit. Read as UTF-16 from the command line: a path with accents works
+    {
+        std::string cia;
+        int n = 0;
+        if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &n))
+        {
+            for (int i = 1; i + 1 < n; i++)
+                if (wcscmp(wa[i], L"--instalar-cia") == 0) cia = Narrow(wa[i + 1]);
+            LocalFree(wa);
+        }
+        if (cia.empty())
+            if (const wchar_t* e = _wgetenv(L"PORTE_INSTALAR_CIA")) cia = Narrow(e);
+        if (!cia.empty())
+        {
+            const auto r = Service::AM::InstallCIA(cia);
+            fprintf(stderr, "instalar cia: %s (código %d)\n", r == Service::AM::InstallStatus::Success ? "ok" : "FALHOU", (int)r);
+            printf("instalar cia: %s (codigo %d)\n", r == Service::AM::InstallStatus::Success ? "ok" : "FALHOU", (int)r);
+            return r == Service::AM::InstallStatus::Success ? 0 : 5;
+        }
+    }
     // (22/11) Sistema > Log avançado (or PORTE_LOG=1): stderr and everything else to <dados>\log\porte_*.txt
     if ((gCfg.logAdv && !hidden) || getenv("PORTE_LOG"))
         if (PorteLog::Start(Widen(gDataDir))) PorteLog::Header(kVersion, kGameName, Widen(ConfigPath()));
@@ -5750,6 +5875,9 @@ int main(int argc, char** argv)
             std::wstring base = d && *d ? std::wstring(d) : dir + L"recompdata";
             while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) base.pop_back();
             rom.replace(p, 6, Narrow(base));
+            // (v0.7, Astra R08) one data folder for everything: with the fallback, the native code (PastaMontada, the
+            // recomp host) is looked for in that same folder's build\, not next to the exe while the game came from it
+            if (!d || !*d) _wputenv_s(L"RECOMPLAUNCHER_DATA", base.c_str());
         }
     }
     // installed by the installer: the game next to the exe (jogo\<cxi>), no ROM needed.
@@ -5841,16 +5969,32 @@ int main(int argc, char** argv)
         if (const Jogos::Jogo* j = Jogos::Por(Jogos::TitleDoArquivo(Widen(rom)))) Jogos::gAtual = j;
         bool nativeDll = GetFileAttributesW((Jogos::PastaMontada(dir) + Jogos::gAtual->dll).c_str()) != INVALID_FILE_ATTRIBUTES;
         {
-            // (05/12) an update of this game installed: the installed native code is of the base version (refused by the
-            // version check) - the JIT then (fast), not the interpreter alone (~70%)
+            // (05/12; v0.7) an update of this game installed (1.2): native code only with that version's DLL
+            // (<name>_v12.dll, made by the installer from the update); without it the JIT (fast) - the 1.0 DLL is refused
+            // anyway by the code fingerprint, and the interpreter alone ran at ~70%
             char sub[64];
             snprintf(sub, sizeof(sub), "title/0004000e/%08x", (unsigned)Jogos::gAtual->tidLow);
             const std::string upd = FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir) +
                                     "Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" + sub;
             if (FileUtil::Exists(upd))
             {
-                nativeDll = false;
-                fprintf(stderr, "motor: atualização instalada: JIT\n");
+                std::wstring v12 = Jogos::gAtual->dll;
+                v12 = v12.substr(0, v12.size() - 4) + L"_v12.dll";
+                const bool temV12 = GetFileAttributesW((Jogos::PastaMontada(dir) + v12).c_str()) != INVALID_FILE_ATTRIBUTES;
+                // (11/12, v0.7) the update lives in the data folder all installs share: an install WITHOUT its native code
+                // (another folder, an older version) runs the base game instead - fast and with its 1.0 states - rather
+                // than the update through the slow JIT. PORTE_USAR_ATUALIZACAO=1: the update anyway (test)
+                const char* forca = getenv("PORTE_USAR_ATUALIZACAO");
+                if (temV12 || (forca && atoi(forca) == 1))
+                {
+                    nativeDll = temV12;
+                    fprintf(stderr, "motor: atualização instalada; código nativo da atualização %s\n", nativeDll ? "presente" : "ausente: JIT");
+                }
+                else
+                {
+                    Common::g_porte_sem_atualizacao = true;
+                    fprintf(stderr, "motor: atualização instalada, mas esta instalação não tem o código nativo dela: roda a versão base (1.0)\n");
+                }
             }
         }
         const bool useJit = !nativeDll || (rec && atoi(rec) == 0) || (motor && strcmp(motor, "jit") == 0);
@@ -5859,6 +6003,7 @@ int main(int argc, char** argv)
     }
 #endif
     ApplyInterp();   // the menu's interpolation (Gráficos > Fluidez), before the first renderer
+    Common::g_porte_som_antigo = getenv("PORTE_SOM_ANTIGO") != nullptr;   // (v0.7, test aid)
     if (getenv("PORTE_16X9")) gCfg.widescreen = atoi(getenv("PORTE_16X9")) != 0;   // (testing aid)
     ApplyWide();
     const auto result = system.Load(gWindow, rom, &gWindow2);
@@ -5887,6 +6032,8 @@ int main(int argc, char** argv)
         Jogos::gAtual = j;
         static const std::string name = std::string("Pokémon ") + j->nome;
         kGameName = name.c_str();
+        gJogoConfirmado = true;
+        if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");   // (Astra L12) now with the real title
         SDL_SetWindowTitle(gWindow.win, kGameName);
         if (gCfg.saveBackup && (!getenv("PORTE_HIDDEN") || getenv("PORTE_AUTOLOAD_TESTE"))) BackupGameSave();   // Saves > Backup automático
         fprintf(stderr, "jogo: %s\n", kGameName);
@@ -6018,7 +6165,14 @@ int main(int argc, char** argv)
                 }
                 break;
             case SDL_KEYDOWN:
-                if (gMenu.open) MenuKey(e.key.keysym.scancode);
+                if (gMenu.open)
+                {
+                    // (10/12, v0.6.1, Astra S02/F08) a held Enter / Space repeats: those repeats never activate an item
+                    // (a long press confirmed a backup restore by itself) and nothing repeated is taken as a new key
+                    const SDL_Scancode sc = e.key.keysym.scancode;
+                    const bool ativa = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE;
+                    if (!(e.key.repeat && (ativa || gMenu.waitKey >= 0 || gMenu.waitHot >= 0))) MenuKey(sc);
+                }
                 else if (!HotKey(e.key.keysym.scancode, e.key.repeat) && !e.key.repeat)
                     InputCommon::GetKeyboard()->PressKey(e.key.keysym.scancode);
                 break;
@@ -6109,6 +6263,60 @@ int main(int argc, char** argv)
         PollPadSticks();
         AchTick(system);
         RewindTick(system, !gPhoto.on && !(gMenu.open && gCfg.pauseInMenu) && !gUnfocusedPause);
+        // (11/12, estudo da tela única) PORTE_DIAG_UI=1: every 15 frames, the game's UI views (app::ui::UIViewManager,
+        // singleton pointer at 0x006A599C in Ultra Moon 1.2/Ultra Sun 1.2): the 32 registered views with their vtable
+        // (= class), visible (+0x6C), input on (+0x2D), touch on (+0x30), modal (+0x6D), parent (+0x40) and the top
+        // priority view (+0x80). Only reads memory; off by default
+        if (static const bool diagUi = getenv("PORTE_DIAG_UI") != nullptr; diagUi && system.IsPoweredOn())
+        {
+            static int quadro = 0;
+            static std::string antes;
+            if (++quadro % 15 == 0)
+                if (auto proc = system.Kernel().GetCurrentProcess())
+                {
+                    auto& mem = system.Memory();
+                    auto ok = [&](VAddr a) { return a && mem.IsValidVirtualAddress(*proc, a); };
+                    auto r32 = [&](VAddr a) -> u32 { return ok(a) ? mem.Read32(a) : 0; };
+                    auto r8 = [&](VAddr a) -> u32 { return ok(a) ? mem.Read8(a) : 0; };
+                    const VAddr man = r32(0x006A599C);
+                    std::string t;
+                    // the class name from the RTTI before the vtable ("N3App8PokeList12PokeListDrawE" -> PokeList::PokeListDraw)
+                    auto nome = [&](VAddr v) {
+                        const VAddr ti = r32(r32(v) - 4), s = r32(ti + 4);
+                        std::string m, o;
+                        for (VAddr a = s; ok(a) && m.size() < 120; a++) { const char ch = (char)r8(a); if (!ch) break; m += ch; }
+                        for (size_t i = (m.size() && m[0] == 'N') ? 1 : 0; i < m.size() && isdigit((unsigned char)m[i]);)
+                        {
+                            size_t n = 0;
+                            while (i < m.size() && isdigit((unsigned char)m[i])) n = n * 10 + (m[i++] - '0');
+                            if (!o.empty()) o += "::";
+                            o += m.substr(i, n);
+                            i += n;
+                        }
+                        return o.empty() ? m : o;
+                    };
+                    std::function<void(VAddr, int)> arvore = [&](VAddr v, int nivel) {
+                        char b[64];
+                        snprintf(b, sizeof(b), " |%s%s vis%u in%u", std::string(nivel, '>').c_str(), "", r8(v + 0x6C), r8(v + 0x2D));
+                        t += std::string(b).substr(0, 2 + nivel) + nome(v) + std::string(b).substr(2 + nivel);
+                        if (nivel > 6) return;
+                        const VAddr cab = v + 0x48;
+                        int n = 0;
+                        for (VAddr p = r32(cab); ok(p) && p != cab && n < 40; p = r32(p), n++)
+                            if (const VAddr f = r32(p - 4); ok(f)) arvore(f, nivel + 1);
+                    };
+                    if (ok(man))
+                    {
+                        char b[32];
+                        snprintf(b, sizeof(b), "top=%08X", r32(man + 0x80));
+                        t = b;
+                        for (int k = 0; k < 32; k++)
+                            if (const VAddr v = r32(man + 4 * k); ok(v) && !r32(v + 0x40)) arvore(v, 0);   // (roots; the children come in the tree)
+                    }
+                    else t = "sem gerenciador";
+                    if (t != antes) { fprintf(stderr, "DIAGUI q=%d %s\n", quadro, t.c_str()); antes = t; }
+                }
+        }
         {
             // scene detector: in a battle while the Battle module is loaded (the same in the four games)
             const bool battle = system.IsPoweredOn() && Recomp::ModuleLoaded("Battle");
@@ -6328,17 +6536,16 @@ int main(int argc, char** argv)
                 fprintf(stderr, "teste: memoria gravada (%zu MB de FCRAM)\n", fc >> 20);
             }
             static std::vector<std::pair<int, Uint64>> path;   // button (-1 = wait), end time (ms after start)
+            static std::vector<int> path2;                       // (11/12) a second key held with it ("r+B2000" = run right)
             static bool pathRead = false;
-            static int pathHeld = -1;
+            static int pathHeld = -1, pathHeld2 = -1;
             if (!pathRead)
             {
                 pathRead = true;
                 if (const char* ps = GETENV_ONCE("PORTE_PATH"))
                 {
                     Uint64 end = (Uint64)(GETENV_ONCE("PORTE_PATHAT") ? atof(GETENV_ONCE("PORTE_PATHAT")) * 1000 : 3000);
-                    for (const char* c = ps; *c;)
-                    {
-                        const char k = *c++;
+                    auto tecla = [](char k) {
                         int b = -1;
                         switch (k)
                         {
@@ -6348,24 +6555,39 @@ int main(int argc, char** argv)
                         case 'S': b = B_Start; break; case 'E': b = B_Select; break;
                         default: b = -1; break;
                         }
+                        return b;
+                    };
+                    for (const char* c = ps; *c;)
+                    {
+                        const int b = tecla(*c++);
+                        int b2 = -1;
+                        if (*c == '+' && c[1]) { b2 = tecla(c[1]); c += 2; }
                         end += strtoul(c, (char**)&c, 10);
                         path.push_back({ b, end });
+                        path2.push_back(b2);
                         if (*c == ',') c++;
                     }
                     fprintf(stderr, "teste: roteiro de %zu passos, termina em %.1f s\n", path.size(), path.empty() ? 0.0 : path.back().second / 1000.0);
                 }
             }
-            int want = -1;
+            int want = -1, want2 = -1;
             Uint64 begin = (Uint64)(GETENV_ONCE("PORTE_PATHAT") ? atof(GETENV_ONCE("PORTE_PATHAT")) * 1000 : 3000);
-            for (auto& [b, end] : path)
+            for (size_t pi = 0; pi < path.size(); pi++)
             {
+                const auto& [b, end] = path[pi];
                 if (el < end)
                 {
                     // a press is released for the last 60 ms so the same key twice counts twice
-                    if (el >= begin && el + 60 < end) want = b;
+                    if (el >= begin && el + 60 < end) { want = b; want2 = path2[pi]; }
                     break;
                 }
                 begin = end;
+            }
+            if (want2 != pathHeld2)
+            {
+                if (pathHeld2 >= 0) InputCommon::GetKeyboard()->ReleaseKey(gCfg.keys[pathHeld2]);
+                if (want2 >= 0) InputCommon::GetKeyboard()->PressKey(gCfg.keys[want2]);
+                pathHeld2 = want2;
             }
             // test (PORTE_LATENCIA=<s>): the presenter logs each picture from s-0,3 to s+0,8; the key pressed at s is logged
             static const double latAt = getenv("PORTE_LATENCIA") ? atof(getenv("PORTE_LATENCIA")) : -1;
@@ -6414,7 +6636,7 @@ int main(int argc, char** argv)
                         std::istringstream ls(line); Cmd c; ls >> c.op;
                         if (c.op == "botao") ls >> c.a >> c.n;
                         else if (c.op == "toque") ls >> c.n >> c.m;
-                        else if (c.op == "espera" || c.op == "salvar" || c.op == "carregar") ls >> c.n;
+                        else if (c.op == "espera" || c.op == "salvar" || c.op == "carregar" || c.op == "turbo") ls >> c.n;   // (v0.7: turbo <ms> = fast-forward held, test aid)
                         else if (c.op == "foto") ls >> c.a;
                         if (!c.op.empty()) q.push_back(c);
                     }
@@ -6426,6 +6648,7 @@ int main(int argc, char** argv)
             if (now >= busyUntil)
             {
                 if (held >= 0) { InputCommon::GetKeyboard()->ReleaseKey(gCfg.keys[held]); held = -1; busyUntil = now + 60; }
+                else if (gTurboTeste) { gTurboTeste = false; gTurbo = false; ApplyTurbo(); busyUntil = now + 60; }
                 else if (touchState == 1) { gWindow.TouchReleased(); touchState = 0; busyUntil = now + 60; }
                 else if (!q.empty())
                 {
@@ -6441,6 +6664,7 @@ int main(int argc, char** argv)
                         touchState = 1; busyUntil = now + 150;
                     }
                     else if (c.op == "espera") busyUntil = now + c.n;
+                    else if (c.op == "turbo") { gTurboTeste = true; gTurbo = true; ApplyTurbo(); busyUntil = now + c.n; }
                     else if (c.op == "foto") { RequestShot(dir + c.a + ".bmp"); busyUntil = now + 400; }
                     else if (c.op == "salvar") { SaveState(c.n); busyUntil = now + 1500; }
                     else if (c.op == "carregar") { LoadState(c.n); busyUntil = now + 3000; }
@@ -6940,7 +7164,7 @@ int main(int argc, char** argv)
                     const unsigned long long sd = system.DSP().porte_descartados.exchange(0), sf = system.DSP().porte_faltantes.exchange(0);
                     const bool pausado = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause || gPhoto.on;   // (no samples then: expected)
                     if ((sd || sf) && !pausado) PorteLog::Line("som: fila cheia descartou %llu, faltaram %llu (amostras estéreo)%s", sd, sf,
-                                                 gTurbo ? " [acelerando]" : gUnfocusedPause ? " [pausado]" : "");
+                                                 TurboEfetivo() ? " [acelerando]" : gUnfocusedPause ? " [pausado]" : "");
                 }
                 static int modStep = 0;
                 const Uint64 el = now - start;

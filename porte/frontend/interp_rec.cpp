@@ -473,6 +473,8 @@ static constexpr float kTurnAround = 0.7071f;
 static u64 sTurnArounds = 0;
 static u64 sIndexStepped = 0;
 static u64 sParticles = 0;   // (22/11) particle draws not mixed
+static u64 sSmallOwner = 0;   // (11/12) contact-shadow groups that changed owner: they change in the middle
+static u64 sShadowRepaired = 0;   // (11/12) contact-shadow groups paired again with the same person's old group
 static u64 sSwReplayed = 0;   // (22/11) CPU draws sent again in the redraws
 static u64 sOtherProg = 0;   // (22/11) draws paired with another shader program: current values only   // (22/11) whole-number values that change (indices): not mixed
 static u64 sFlipMixed = 0;   // (22/11) bones that flipped > 120 degrees alone and were mixed (the bag)
@@ -1071,6 +1073,89 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
             violent = false;
             if (!RotGroups(p, d, L.pairRot[i], isRot, nullptr)) { L.pairState[i] = 2; L.pairRot[i].clear(); continue; }
         }
+        // (11/12, Astra 11-12 "sombras que saltam") the contact shadows are drawn in batches (small quads, <= 16 vertices,
+        // one group of rows per shadow - 4 to 20 groups measured) and the game hands a group to ANOTHER character now and
+        // then: that group jumps in one game picture (Big Wave Beach 178-197 units, Hau'oli running 131+, Route 1 running
+        // 97+; the normal walk / run with the camera following: at most 21, 22 and 49). The jump test above grows with
+        // the camera's motion (40 + half the distance while it moves: ~465), so those jumps were mixed - the shadow slid
+        // from one character to the other and stretched in the in-between pictures (ovals on the empty sand, characters
+        // without a shadow, the player's shadow left / right of the feet: the user's video and the Astra's review, 11/12).
+        // Here a jump over PORTE_INTERP_SALTOPEQ units (default 70; 0 = the old way) in any group of such a draw steps
+        // it whole in the middle (state 3), whatever the camera does. PORTE_INTERP_DIAGSALTO=1 logs the jumps over 20
+        {
+            static const float saltoPeq = getenv("PORTE_INTERP_SALTOPEQ") ? (float)atof(getenv("PORTE_INTERP_SALTOPEQ")) : 70.0f;
+            static const bool saltoDiag = getenv("PORTE_INTERP_DIAGSALTO") != nullptr;
+            static const u32 saltoNv = getenv("PORTE_INTERP_SALTOPEQ_NV") ? (u32)atoi(getenv("PORTE_INTERP_SALTOPEQ_NV")) : 96;
+            // a shadow batch is told by its texture, not by its size: the blob shadows read an alpha / intensity-only
+            // texture (A8 / A4 / I4 - 201A5700 A8 32x64, 2019BA00 A8 64x64 [the NPCs' batch, 96 vertices = 16 shadows],
+            // 202AB180 I4, the battle's 2074EF00 A8) and the soft shadow reads a buffer in VRAM (18300000: the depth
+            // buffer). Pieces of characters and objects (colour ETC1 / RGB textures) also jump in some pictures and are
+            // left as they were (measured in 7 scenes, 11/12)
+            const auto& txs = d.regs.texturing;
+            const u32 fmtS = (u32)txs.texture0_format.Value(), adrS = txs.texture0.GetPhysicalAddress();
+            const bool shadowTex = txs.main_config.texture0_enable &&
+                                   (fmtS == 8 || fmtS == 10 || fmtS == 11 || (adrS >= 0x18000000u && adrS < 0x18600000u));
+            if (!violent && var == 1 && !groupStep && saltoPeq > 0 && Gfl2Layout(d) && !d.hud && shadowTex && d.regs.pipeline.num_vertices <= saltoNv)
+            {
+                float mx = 0;
+                for (const RotGroup& g : L.pairRot[i])
+                {
+                    if (g.r >= 86) continue;   // (the camera's own rows)
+                    const float dx = g.t1[0] - g.t0[0], dy = g.t1[1] - g.t0[1], dz = g.t1[2] - g.t0[2];
+                    const float m = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    if (std::isfinite(m)) mx = std::max(mx, m);
+                }
+                if (saltoDiag && mx > 20)
+                    fprintf(stderr, "SALTO g%u d%zu nv %u grupos %zu tex %08X fmt %u %ux%u: %.1f%s\n", (u32)L.gen, i, (u32)d.regs.pipeline.num_vertices,
+                            L.pairRot[i].size(), d.regs.texturing.texture0.GetPhysicalAddress(), (u32)d.regs.texturing.texture0_format.Value(), (u32)d.regs.texturing.texture0.width.Value(), (u32)d.regs.texturing.texture0.height.Value(), mx, mx > saltoPeq ? " -> TROCA" : "");
+                // (11/12, 2nd) only the groups that jumped change in the middle (bone step); the other shadows of the batch
+                // keep mixing. Stepping the WHOLE batch froze every shadow of it for half a game picture at each hand-over
+                // - and their positions carry the camera, so with the camera following the player all of them jolted
+                // (the "trembling" the user still saw, several times a second in a crowd). PORTE_INTERP_SALTOPEQ_LOTE=1:
+                // the whole batch again (test)
+                static const bool wholeBatch = getenv("PORTE_INTERP_SALTOPEQ_LOTE") && atoi(getenv("PORTE_INTERP_SALTOPEQ_LOTE")) == 1;
+                if (mx > saltoPeq)
+                {
+                    if (wholeBatch) { violent = true; sSmallOwner++; }
+                    else
+                        for (RotGroup& g : L.pairRot[i])
+                        {
+                            if (g.r >= 86) continue;
+                            const float jx = g.t1[0] - g.t0[0], jy = g.t1[1] - g.t0[1], jz = g.t1[2] - g.t0[2];
+                            if (!(std::sqrt(jx * jx + jy * jy + jz * jz) > saltoPeq)) continue;
+                            // (11/12, 3rd) the shadow this group shows now was ANOTHER group of the batch in the last
+                            // picture: when exactly one old group is right there (within a walk's step, PORTE_INTERP_REPAR
+                            // _MAX=20 for a test - OFF by default, see below - and the next one at least twice as far), it is the same person - mixed
+                            // from it, no jolt at all. Otherwise (unsure, or a shadow that just appeared) it changes in
+                            // the middle. (Taking simply the nearest within 70 picked another person's shadow: worse.)
+                            static const float reparMax = getenv("PORTE_INTERP_REPAR_MAX") ? (float)atof(getenv("PORTE_INTERP_REPAR_MAX")) : 0.0f;   // (off: only 11% found, slightly more loose shadows - 11/12)
+                            int best = -1;
+                            float b1 = 1e30f, b2 = 1e30f;
+                            for (int r2 = 10 + (g.r - 10) % 3; r2 + 2 < 86; r2 += 3)
+                            {
+                                const float ex = p.uf[r2][3] - g.t1[0], ey = p.uf[r2 + 1][3] - g.t1[1], ez = p.uf[r2 + 2][3] - g.t1[2];
+                                const float dd = std::sqrt(ex * ex + ey * ey + ez * ez);
+                                if (!std::isfinite(dd)) continue;
+                                if (dd < b1) { b2 = b1; b1 = dd; best = r2; }
+                                else if (dd < b2) b2 = dd;
+                            }
+                            float q[4], sc;
+                            if (reparMax > 0 && best >= 0 && b1 <= reparMax && b2 >= 2.0f * b1 + 10.0f && ToRot(&p.uf[best], q, sc))
+                            {
+                                if (q[0] * g.q1[0] + q[1] * g.q1[1] + q[2] * g.q1[2] + q[3] * g.q1[3] < 0)
+                                    for (float& c : q) c = -c;
+                                for (int k = 0; k < 4; k++) g.q0[k] = q[k];
+                                g.s0 = sc;
+                                for (int k = 0; k < 3; k++) g.t0[k] = p.uf[best + k][3];
+                                sShadowRepaired++;
+                                continue;
+                            }
+                            g.step = true;
+                            sSmallOwner++;
+                        }
+                }
+            }
+        }
         // (diagnosis) PORTE_INTERP_DIAGVIOL=<from s>,<to s>: draws with a violent bone (what the pose step would act on)
         {
             static double vA = -1, vB = -1;
@@ -1148,6 +1233,29 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                         (u32)d.regs.pipeline.num_vertices, (int)L.pairState[i], L.pairRot[i].size(), nst, lin, dgFrozen, dgFrozenRows.substr(0, 120).c_str());
             }
         }
+        // (diagnosis, 11/12) PORTE_INTERP_DIAGPROG=<prog hex>,<from s>,<to s>: for the draws of that shader, every uniform
+        // component that differs from its pair and what was done with it (m = mixed, i = index/current, - = not mixed)
+        {
+            static unsigned long long gP = 0; static double gA = -1, gB = -1;
+            if (gA < 0) { gA = 0; if (const char* e = getenv("PORTE_INTERP_DIAGPROG")) sscanf(e, "%llx,%lf,%lf", &gP, &gA, &gB); }
+            const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - sT0).count();
+            if (gB > 0 && el >= gA && el <= gB && d.prog == gP)
+            {
+                std::string t;
+                for (int r = 0; r < 96; r++)
+                    for (int k = 0; k < 4; k++)
+                        if (p.uf[r][k] != d.uf[r][k])
+                        {
+                            const u16 c = (u16)(r * 4 + k);
+                            char how = '-';
+                            for (const u16 x : L.pairDiff[i]) if (x == c) how = 'm';
+                            for (const u16 x : L.pairIdx[i]) if (x == c) how = 'i';
+                            for (const RotGroup& g : L.pairRot[i]) if (r >= g.r && r < g.r + 3) how = 'r';
+                            char x[64]; snprintf(x, sizeof(x), " c%d.%d%c %.5g>%.5g", r, k, how, p.uf[r][k], d.uf[r][k]); t += x;
+                        }
+                fprintf(stderr, "DIAGPROG t=%.2f g%u d%zu st%d nv %u:%s\n", el, (u32)L.gen, i, (int)L.pairState[i], (u32)d.regs.pipeline.num_vertices, t.c_str());
+            }
+        }
         // (diagnosis) PORTE_INTERP_DIAGTXT=<from s>,<to s>: every mixed draw with rows below 86 that change
         {
             static double dA = -1, dB = -1;
@@ -1214,6 +1322,15 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear();
                 sPartMark[i] = 1;
                 sParticles++;
+                // (diagnosis, 11/12) PORTE_INTERP_DIAGPART=<from s>,<to s>: the draws taken as particles
+                {
+                    static double pA = -1, pB = -1;
+                    if (pA < 0) { pA = 0; if (const char* e = getenv("PORTE_INTERP_DIAGPART")) sscanf(e, "%lf,%lf", &pA, &pB); }
+                    const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - sT0).count();
+                    if (pB > 0 && el >= pA && el <= pB)
+                        fprintf(stderr, "PART t=%.2f d%zu mesh %08X nv %u copias %d prog %llX tex %08X\n", el, i, d.mesh, nv, it->second,
+                                (unsigned long long)d.prog, d.regs.texturing.texture0.GetPhysicalAddress());
+                }
             }
         }
     }
@@ -1547,6 +1664,12 @@ static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const Fr
         {
             const OpDraw& d = *L.draws[op.draw];
             if (sPhoto.on && sPhoto.hideHud && d.hud) break;   // (modo foto: no interface)
+            // (test, 11/12) PORTE_INTERP_PULAR_TEX=<hex>: the mixed redraws leave out the draws reading that texture (which
+            // draw is a sliding shadow?)
+            {
+                static const u32 skipTex = getenv("PORTE_INTERP_PULAR_TEX") ? (u32)strtoul(getenv("PORTE_INTERP_PULAR_TEX"), nullptr, 16) : 0;
+                if (skipTex && with && d.regs.texturing.texture0.GetPhysicalAddress() == skipTex) break;
+            }
             if (with && t < 0.5f && &L == sCur && op.draw < sAvMask.size() && sAvMask[op.draw] == 2) break;   // (lista automática: a new draw appears in the middle)
             if (&L == sCur && !sFrozen.empty() && FrozenTarget(d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress())) break;   // (02/12) frozen pass
             pica.regs.internal = d.regs;
@@ -2876,6 +2999,30 @@ static void BeforeSwapMix()
     // the flight was fixed by the new-effect-pass rule. PORTE_INTERP_FORADATELA=1 turns this check on (test)
     static const bool offOk = !(getenv("PORTE_INTERP_FORADATELA") && atoi(getenv("PORTE_INTERP_FORADATELA")) == 1);
     if (!offOk && sCur->valid && sPrev->valid && (OffscreenUncleared(*sCur) || OffscreenUncleared(*sPrev))) { sOffscreenDropped++; return; }
+    // (diagnosis, 11/12) PORTE_INTERP_DIAGALVO=<s>: once, at that time, every op of the last picture: draws with the
+    // target they draw into and the texture they read (which pass makes the shadows)
+    {
+        static double aT = getenv("PORTE_INTERP_DIAGALVO") ? atof(getenv("PORTE_INTERP_DIAGALVO")) : -1;
+        if (aT > 0 && sCur->valid && std::chrono::duration<double>(std::chrono::steady_clock::now() - sT0).count() >= aT)
+        {
+            aT = -1;
+            const FrameList& L = *sCur;
+            fprintf(stderr, "ALVO tela %08X ops %zu\n", L.dt.GetPhysicalInputAddress(), L.ops.size());
+            for (size_t k = 0; k < L.ops.size(); k++)
+            {
+                const Op& op = L.ops[k];
+                if (op.type == OP_DRAW)
+                {
+                    const OpDraw& d = *L.draws[op.draw];
+                    fprintf(stderr, "ALVO %zu draw d%u cb %08X db %08X nv %u tex %08X prog %llX hud %d\n", k, (u32)op.draw,
+                            d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress(), d.regs.framebuffer.framebuffer.GetDepthBufferPhysicalAddress(),
+                            (u32)d.regs.pipeline.num_vertices, d.regs.texturing.texture0.GetPhysicalAddress(), (unsigned long long)d.prog, (int)d.hud);
+                }
+                else if (op.type == OP_FILL) fprintf(stderr, "ALVO %zu fill %08X-%08X\n", k, op.fill.GetStartAddress(), op.fill.GetEndAddress());
+                else if (op.type == OP_TEXCOPY || op.type == OP_DT) fprintf(stderr, "ALVO %zu copia %08X -> %08X\n", k, op.copy.GetPhysicalInputAddress(), op.copy.GetPhysicalOutputAddress());
+            }
+        }
+    }
     if (!sCur->valid || !sPrev->valid) return;
     // pictures that cannot be redrawn faithfully, and stereoscopic 3D (only the left eye would be mixed)
     if (sCur->unsafe || sPrev->unsafe) { sUnsafe++; return; }
@@ -3333,6 +3480,10 @@ void OnFrameEnd(bool newImage)
         sAsyncDropped = 0;
         if (sOffscreenDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: desenho em buffer fora da tela sem limpeza (efeito de brilho)\n", (unsigned long long)sOffscreenDropped);
         sOffscreenDropped = 0;
+        if (sSmallOwner) fprintf(stderr, "interp: %llu sombras trocaram de dono (só elas trocam no meio)\n", (unsigned long long)sSmallOwner);
+        sSmallOwner = 0;
+        if (sShadowRepaired) fprintf(stderr, "interp: %llu sombras pareadas de novo com o mesmo personagem\n", (unsigned long long)sShadowRepaired);
+        sShadowRepaired = 0;
         if (sFxDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: passe de efeito novo fora da tela\n", (unsigned long long)sFxDropped);
         if (sFeedbackDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: efeito que lê a imagem anterior (retroalimentação)\n", (unsigned long long)sFeedbackDropped);
         sFeedbackDropped = 0;

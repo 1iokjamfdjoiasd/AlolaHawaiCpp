@@ -43,6 +43,9 @@ struct Card
     COLORREF cor = 0;
     bool instalado = false;
     bool incompleto = false;   // the game copied but its native code (DLL) missing: the install stopped in the middle
+    bool v12 = false;          // (v0.7) its 1.2 update is installed (in the game's data folder)
+    bool v12Nativo = false;    // (v0.7) and the update's native code (<dll>_v12.dll) is there
+    bool recompilar = false;   // (v0.7, Astra L06) installed, but its native code is from another translator: Play rebuilds first
     double gb = 0;
     std::wstring rom;   // the ROM remembered for it (when not installed)
     RECT r {};
@@ -163,29 +166,47 @@ void TeleCarregar()
     }
 }
 
-void TeleSalvar()
+// (10/12, v0.6.1, Astra L01/L03) only the choice is written here (the day of the last count is the game's, in
+// telemetria_dia.txt), and it is read back: false = the choice was NOT saved (the caller says so and keeps the old one)
+bool TeleSalvar()
 {
     const std::wstring p = TelePath();
-    if (p.empty()) return;
-    std::ofstream f(p.c_str());
-    if (!f) return;
-    f << "# dados anonimos do launcher: consentimento=1 envia (versao e jogo, 1 vez por dia), 0 nao envia.\n";
-    f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
-    if (!gTeleDia.empty()) f << "dia=" << gTeleDia << "\n";
+    if (p.empty()) return false;
+    {
+        std::ofstream f(p.c_str());
+        if (!f) return false;
+        f << "# dados anonimos: consentimento=1 envia (versao e jogo, 1 vez por dia, pelo jogo), 0 nao envia.\n";
+        f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
+        f.close();
+        if (f.fail()) return false;
+    }
+    std::ifstream g(p.c_str());
+    for (std::string l; std::getline(g, l);)
+    {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.rfind("consentimento=", 0) == 0) return (l.substr(14) == "1") == (gTele == 1);
+    }
+    return false;
 }
 
-// (04/12, v0.3, Astra 6ª #40) the native code: a real Windows DLL (at least 1 MB, starting with "MZ"), not an empty file
+// (04/12, v0.3, Astra 6ª #40) the native code: a real Windows DLL (at least 1 MB), not an empty file. (v0.7, Astra R01)
+// the same test as the installer: the PE header says x64 (PE32+) and DLL, not just "MZ" at the start
 bool DllBoa(const std::wstring& p)
 {
     FILE* f = _wfopen(p.c_str(), L"rb");
     if (!f) return false;
-    char mz[2] = {};
-    const bool cab = fread(mz, 1, 2, f) == 2 && mz[0] == 'M' && mz[1] == 'Z';
+    unsigned char h[4096] = {};
+    const size_t n = fread(h, 1, sizeof(h), f);
     _fseeki64(f, 0, SEEK_END);
     const long long sz = _ftelli64(f);
     fclose(f);
-    return cab && sz >= (1 << 20);
+    if (n < 0x40 || h[0] != 'M' || h[1] != 'Z' || sz < (1 << 20)) return false;
+    const unsigned e = h[0x3C] | (h[0x3D] << 8) | (h[0x3E] << 16) | ((unsigned)h[0x3F] << 24);
+    if (e + 0x1A > n || h[e] != 'P' || h[e + 1] != 'E' || h[e + 2] || h[e + 3]) return false;
+    const unsigned maquina = h[e + 4] | (h[e + 5] << 8), carac = h[e + 0x16] | (h[e + 0x17] << 8), magia = h[e + 0x18] | (h[e + 0x19] << 8);
+    return maquina == 0x8664 && magia == 0x20B && (carac & 0x2000);
 }
+bool NativoDesatualizado(const Jogos::Jogo* j);
 // non-empty files in dir and its subfolders (the controller icons are in icones_controle\ps and \xbox)
 int ContaArquivos(const std::wstring& dir)
 {
@@ -204,6 +225,14 @@ void Atualizar()
         c.instalado = GetFileAttributesExW(cxi.c_str(), GetFileExInfoStandard, &a) != 0;
         c.gb = c.instalado ? (((unsigned long long)a.nFileSizeHigh << 32) | a.nFileSizeLow) / 1073741824.0 : 0;
         c.incompleto = c.instalado && !DllBoa(gDir + c.jogo->dll);
+        c.recompilar = c.instalado && !c.incompleto && NativoDesatualizado(c.jogo);
+        // (v0.7) the update: installed by the game's exe in its data folder (title\0004000e\<id>); its own native code
+        wchar_t ad[MAX_PATH * 2] = L"", sub[160];
+        GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2);
+        swprintf(sub, 160, L"\\Pokemon Ultra Moon\\sdmc\\Nintendo 3DS\\00000000000000000000000000000000\\00000000000000000000000000000000\\title\\0004000e\\%08x", c.jogo->tidLow);
+        c.v12 = c.instalado && Existe(std::wstring(ad) + sub);
+        const std::wstring dll = c.jogo->dll;
+        c.v12Nativo = c.v12 && DllBoa(gDir + dll.substr(0, dll.size() - 4) + L"_v12.dll");
     }
 }
 
@@ -227,6 +256,7 @@ int gPainel = 0;                                  // 1 restore a save backup, 2 
 bool gQuedaPendente = false;                      // the last session did not end well (shown after the data question)
 RECT gLinkRest {}, gLinkVerif {}, gItens[8] {}, gFechar {}, gPSim {}, gPNao {};
 std::vector<std::wstring> gBackups;               // the files listed in the restore panel
+int gBackupTopo = 0, gVerifTopo = 0;   // (v0.7, Astra L08) the first backup / check line shown (the lists scroll)
 std::string gSessaoEstado, gSessaoQuando;
 
 std::wstring AppData()
@@ -316,6 +346,13 @@ DWORD WINAPI ChecaAtualizacao(void* w)
     // (v0.5.0.1) the old account name first, the new one when it does not answer (atualiza.h)
     if (!HttpGet(api, &js, L"", nullptr) && (getenv("LAUNCHER_ATUALIZA_API") || (js.clear(), !HttpGet(Atualiza::kApiNova, &js, L"", nullptr))))
     { PostMessageW((HWND)w, WM_SEMNOVA, 3, 0); return 0; }   // (v0.6) no answer
+    // (v0.7, Astra L13) a 200 that is not the list of releases (a proxy's HTML page, an error object, a cut answer)
+    // is "could not check", never "you're up to date"
+    {
+        size_t a = js.find_first_not_of(" \t\r\n"), b = js.find_last_not_of(" \t\r\n");
+        if (a == std::string::npos || js[a] != '[' || js[b] != ']' || (js.find("\"tag_name\"") == std::string::npos && js.find_first_not_of(" \t\r\n", a + 1) != b))
+        { PostMessageW((HWND)w, WM_SEMNOVA, 3, 0); return 0; }
+    }
     std::string tag, url;
     const std::string atual = getenv("LAUNCHER_VERSAO_TESTE") ? getenv("LAUNCHER_VERSAO_TESTE") : Utf8(kVersao);   // (test aid: an older version)
     if (!Atualiza::AchaNova(js, atual, getenv("LAUNCHER_ATUALIZA_API") != nullptr, tag, url)) { PostMessageW((HWND)w, WM_SEMNOVA, 2, 0); return 0; }
@@ -436,16 +473,25 @@ static bool PoeNoLugar(const std::filesystem::path& de, const std::filesystem::p
     return false;
 }
 // at the start (no other launcher applying): true when there is nothing left to recover
+bool gTrocaPendente = false;   // (v0.7, Astra I10) a cut update could not be finished / undone: the games do not open
 static bool RecuperaTroca()
 {
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path dir(gDir), nova = dir / kPastaNova, ant = dir / kPastaAnterior, marca = dir / kMarcaTroca;
-    if (!fs::exists(marca, ec)) return true;
+    // (v0.7, Astra I10) "no mark" only when that is CERTAIN: an error looking at it, or reading it, keeps everything
+    const bool existe = fs::exists(marca, ec);
+    if (ec) return false;
+    if (!existe) return true;
     std::string fase;
-    if (FILE* f = _wfopen(marca.c_str(), L"rb")) { char b[32] = {}; fase.assign(b, fread(b, 1, sizeof(b) - 1, f)); fclose(f); }
+    FILE* f = _wfopen(marca.c_str(), L"rb");
+    if (!f) return false;
+    { char b[32] = {}; fase.assign(b, fread(b, 1, sizeof(b) - 1, f)); fclose(f); }
+    while (!fase.empty() && (fase.back() == '\n' || fase.back() == '\r' || fase.back() == ' ')) fase.pop_back();
+    // (Astra I11) only the two phases the installer and this launcher write; anything else is left as it is
+    if (fase != "trocando" && fase != "voltando") return false;
     bool ok = true;
-    if (fase.rfind("trocando", 0) == 0)   // finish the swap: what is still in atualizacao_nova goes in place
+    if (fase == "trocando")   // finish the swap: what is still in atualizacao_nova goes in place
     {
         std::vector<fs::path> arqs;
         for (auto it = fs::recursive_directory_iterator(nova, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
@@ -462,16 +508,45 @@ static bool RecuperaTroca()
             if (!PoeNoLugar(nova / rel, alvo)) ok = false;
         }
     }
-    else   // "voltando" (or unreadable): the old files go back
+    else   // "voltando": the old files go back
     {
         std::vector<fs::path> arqs;
         for (auto it = fs::recursive_directory_iterator(ant, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
             if (it->is_regular_file(ec)) arqs.push_back(fs::relative(it->path(), ant, ec));
         { std::error_code e2; if (ec && fs::exists(ant, e2)) ok = false; }
         for (const auto& rel : arqs)
-            if (!PoeNoLugar(ant / rel, dir / rel)) ok = false;
+            if (rel != fs::path(L".criados.txt") && !PoeNoLugar(ant / rel, dir / rel)) ok = false;
+        // (v0.7, Astra I09) the files the swap had ADDED (the installer lists them before each one goes in) go too
+        if (FILE* c = _wfopen((ant / L".criados.txt").c_str(), L"rb"))
+        {
+            std::string tudo;
+            char b[4096];
+            for (size_t n; (n = fread(b, 1, sizeof(b), c)) > 0;) tudo.append(b, n);
+            fclose(c);
+            size_t a = 0;
+            while (a < tudo.size())
+            {
+                size_t e = tudo.find('\n', a);
+                if (e == std::string::npos) e = tudo.size();
+                std::string l = tudo.substr(a, e - a);
+                a = e + 1;
+                while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+                if (l.empty() || l.find("..") != std::string::npos || l.find(':') != std::string::npos) continue;   // (only inside the folder)
+                const int n = MultiByteToWideChar(CP_UTF8, 0, l.data(), (int)l.size(), nullptr, 0);
+                std::wstring wl(n, L'\0');
+                MultiByteToWideChar(CP_UTF8, 0, l.data(), (int)l.size(), wl.data(), n);
+                const fs::path alvo = dir / wl;
+                std::error_code e3;
+                if (fs::exists(alvo, e3) && !DeleteFileW(alvo.c_str())) ok = false;
+            }
+        }
     }
-    if (ok) DeleteFileW(marca.c_str());
+    // (Astra I10) the mark is gone for sure before the caller cleans the folders
+    if (ok && !DeleteFileW(marca.c_str()))
+    {
+        std::error_code e4;
+        if (fs::exists(marca, e4) || e4) ok = false;
+    }
     return ok;
 }
 // (10/12, v0.6) the launcher no longer downloads, unpacks or replaces anything (that is what made antivirus heuristics
@@ -514,7 +589,7 @@ void AbrePainelBackups(HWND w)
         FindClose(h);
     }
     std::sort(gBackups.rbegin(), gBackups.rend());   // newest first (the names are dates)
-    if (gBackups.size() > 8) gBackups.resize(8);
+    gBackupTopo = 0;
     if (gBackups.empty())
     {
         Status(w, std::wstring(T(L"Ainda não há backups do ", L"No backups of ")) + c.nome +
@@ -585,13 +660,29 @@ void LeSessao()
 }
 void MarcaSessaoVista()
 {
+    gQuedaPendente = false;
+    // (v0.7, Astra L10) only when the file still describes the session shown (same state and time): a session opened
+    // after it (the launcher minimized, another one) keeps its own "aberta", so ITS abrupt end is still caught
+    if (JogoAberto()) return;
     const std::wstring p = AppData() + L"sessao.txt";
     std::ifstream f(p.c_str());
-    std::string all, l;
-    while (std::getline(f, l)) all += (l.rfind("estado=", 0) == 0 ? "estado=visto_" + l.substr(7) : l) + "\n";
+    std::string all, l, estado, quando;
+    while (std::getline(f, l))
+    {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.rfind("estado=", 0) == 0) estado = l.substr(7);
+        else if (l.rfind("quando=", 0) == 0) quando = l.substr(7);
+        all += (l.rfind("estado=", 0) == 0 ? "estado=visto_" + l.substr(7) : l) + "\n";
+    }
     f.close();
-    std::ofstream(p.c_str()) << all;
-    gQuedaPendente = false;
+    if (estado != gSessaoEstado || quando != gSessaoQuando) return;
+    const std::wstring tmp = p + L".tmp";
+    {
+        std::ofstream o(tmp.c_str(), std::ios::binary);
+        o << all;
+        if (!o.good()) { o.close(); DeleteFileW(tmp.c_str()); return; }
+    }
+    if (!MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
 }
 // (04/12, v0.3, Astra 6ª #38) "quando=" of sessao.txt (local time) -> FILETIME (UTC); false: unreadable
 bool QuandoSessao(FILETIME& ft)
@@ -607,6 +698,13 @@ bool QuandoSessao(FILETIME& ft)
 // true: the zip was made (the crash notice is consumed only then: Astra 6ª #39)
 bool GeraRelatorio(HWND w)
 {
+    // (v0.7, Astra L09) with the game open, a NEWER session is writing logs: they would be mixed with the crash's
+    if (JogoAberto())
+    {
+        Status(w, T(L"Feche o jogo antes de gerar o relatório (senão os logs da sessão nova se misturam com os da queda). O aviso continua.",
+                    L"Close the game before making the report (otherwise the new session's logs mix with the crash's). The notice stays."));
+        return false;
+    }
     const std::wstring base = AppData();
     std::vector<std::wstring> arqs;
     auto add = [&](const std::wstring& rel) { if (Existe(base + rel)) arqs.push_back(rel); };
@@ -633,8 +731,16 @@ bool GeraRelatorio(HWND w)
         FindClose(h);
         return melhor.empty() ? melhor : L"log\\" + melhor;
     };
-    add(L"log\\azahar_log.txt");
-    add(L"log\\azahar_log.old.txt");
+    // (Astra L09) Azahar's logs too only when written since the session (they have no session of their own)
+    auto addRecente = [&](const std::wstring& rel) {
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        if (GetFileAttributesExW((base + rel).c_str(), GetFileExInfoStandard, &a) && (!temQuando || CompareFileTime(&a.ftLastWriteTime, &desde) >= 0))
+            arqs.push_back(rel);
+    };
+    addRecente(L"log\\azahar_log.txt");
+    addRecente(L"log\\azahar_log.old.txt");
+    // (Astra L09) without a readable time the session's own files cannot be told apart: only the newest, and said
+    if (!temQuando) Status(w, T(L"A hora da queda não pôde ser lida: o relatório leva só o log mais recente.", L"The crash time could not be read: the report takes only the newest log."));
     const std::wstring log = maisNovo(L"porte_*.txt", 200ull << 20);
     if (!log.empty()) arqs.push_back(log);
     // (04/12, v0.3, Astra 6ª #37) the memory dump is optional and explained: it may hold pieces of the game's memory
@@ -656,18 +762,29 @@ bool GeraRelatorio(HWND w)
         zip = std::wstring(desk) + L"\\" + T(L"Relatorio Alola PC ", L"Alola PC report ") + Agora() + L"_" + std::to_wstring(i) + L".zip";
     wchar_t sys[MAX_PATH] = L"";
     GetSystemDirectoryW(sys, MAX_PATH);
-    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -a -c -f \"" + zip + L"\" -C \"" + SemBarra(base) + L"\"";
+    // (v0.7, Astra L11) tar writes a temporary name; the report appears only when it ended well in time (one that runs
+    // over is stopped and its file removed: never a half-written zip on the Desktop)
+    const std::wstring parcial = zip + L".parcial";
+    DeleteFileW(parcial.c_str());
+    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -a --format zip -c -f \"" + parcial + L"\" -C \"" + SemBarra(base) + L"\"";
     for (const auto& a : arqs) cmd += L" \"" + a + L"\"";
     STARTUPINFOW si { sizeof(si) };
     PROCESS_INFORMATION pi {};
     DWORD code = 1;
     if (!arqs.empty() && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, base.c_str(), &si, &pi))
     {
-        WaitForSingleObject(pi.hProcess, 60000);
-        GetExitCodeProcess(pi.hProcess, &code);
+        if (WaitForSingleObject(pi.hProcess, 60000) == WAIT_TIMEOUT)
+        {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 10000);
+            code = 1;
+        }
+        else GetExitCodeProcess(pi.hProcess, &code);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
+    if (code == 0 && Existe(parcial) && !MoveFileExW(parcial.c_str(), zip.c_str(), 0)) code = 1;
+    DeleteFileW(parcial.c_str());
     if (code == 0 && Existe(zip))
     {
         if (!getenv("LAUNCHER_OCULTO")) ShellExecuteW(w, L"open", L"explorer.exe", (L"/select,\"" + zip + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
@@ -700,6 +817,11 @@ std::vector<std::pair<bool, std::wstring>> VerificarItens()
         {
             algum = true;
             if (c.incompleto) mal(std::wstring(c.nome) + T(L": falta o código nativo (a instalação parou no meio). Instale esse jogo de novo.", L": its native code is missing (the install stopped midway). Install this game again."));
+            else if (c.recompilar) mal(std::wstring(c.nome) + T(L": o código nativo é de outra versão e precisa ser recompilado (alguns minutos, sem a ROM). Clique em Jogar ou abra o instalador.",
+                                                                L": its native code is from another version and must be rebuilt (a few minutes, no ROM). Click Play or open the installer."));
+            else if (c.v12 && !c.v12Nativo)   // (v0.7; 11/12: this install then runs the base game, 1.0 - not an error)
+                bom(std::wstring(c.nome) + T(L": instalado (roda a 1.0: esta instalação não tem o código nativo da 1.2; para usá-la aqui, escolha o .cia no instalador)",
+                                             L": installed (runs 1.0: this install has no native code for the 1.2; to use it here, choose the .cia in the installer)"));
             else if (c.gb < 0.5) mal(std::wstring(c.nome) + T(L": o arquivo do jogo está pequeno demais. Instale esse jogo de novo.", L": the game file is too small. Install this game again."));
             else bom(std::wstring(c.nome) + T(L": instalado", L": installed"));
         }
@@ -830,6 +952,18 @@ bool NativoDesatualizado(const Jogos::Jogo* j)
 void Jogar(HWND w)
 {
     Card& c = gCards[gSel];
+    bool trocando = false;   // (v0.7, Astra L15) another program is swapping this folder now, or a mark was left
+    if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, NomeTrava().c_str())) { CloseHandle(m); trocando = true; }
+    if (Existe(gDir + kMarcaTroca)) trocando = true;
+    if (gTrocaPendente || trocando)   // (v0.7, Astra I10) a cut update is still pending: opening a half-swapped install is refused
+    {
+        Mensagem(w, T(L"Uma atualização desta pasta ficou pela metade e ainda não foi terminada (os arquivos estão guardados). "
+                      L"Feche o jogo e o antivírus e abra o launcher de novo; se continuar, abra o instalador.",
+                      L"An update of this folder was cut in the middle and is not finished yet (the files are kept). Close the game "
+                      L"and the antivirus and open the launcher again; if it stays, open the installer."),
+                 T(L"Atualização pendente", L"Update pending"), MB_OK | MB_ICONWARNING);
+        return;
+    }
     if (c.instalado && NativoDesatualizado(c.jogo))
     {
         const std::wstring q = std::wstring(T(L"Esta versão precisa recompilar o código nativo do ", L"This version needs to rebuild the native code of ")) + c.nome +
@@ -908,13 +1042,13 @@ void CarregaBackups()
         FindClose(h);
     }
     std::sort(gBackups.rbegin(), gBackups.rend());   // newest first (the names are dates)
-    if (gBackups.size() > 8) gBackups.resize(8);
+    gBackupTopo = std::clamp(gBackupTopo, 0, std::max(0, (int)gBackups.size() - 1));   // (Astra L08: all of them, scrolled)
 }
 void IrPara(HWND w, int pagina)
 {
     gNav = pagina;
     if (pagina == 1) CarregaBackups();
-    if (pagina == 3) gVerif = VerificarItens();
+    if (pagina == 3) { Atualizar(); gVerif = VerificarItens(); gVerifTopo = 0; }
     InvalidateRect(w, nullptr, FALSE);
 }
 
@@ -933,6 +1067,7 @@ std::wstring EstadoJogo(const Card& c, Cor& cor, wchar_t& ic)
     ic = 0xE946;
     cor = TxSec();
     if (c.instalado && c.incompleto) { ic = 0xE7BA; cor = Fluent::AvisoIc(); return T(L"Incompleto: instale de novo", L"Incomplete: install again"); }
+    if (c.instalado && c.recompilar) { ic = 0xE7BA; cor = Fluent::AvisoIc(); return T(L"Precisa recompilar (clique em Jogar)", L"Needs a rebuild (click Play)"); }
     if (c.instalado)
     {
         wchar_t b[64];
@@ -941,6 +1076,11 @@ std::wstring EstadoJogo(const Card& c, Cor& cor, wchar_t& ic)
         if (!gEN) std::replace(s.begin(), s.end(), L'.', L',');   // 3,45 GB
         ic = 0xE73E;
         cor = Fluent::Ok();
+        if (c.v12)   // (v0.7) the version: "1.2" with its native code; without it this install runs the base game (11/12)
+        {
+            s = (c.v12Nativo ? std::wstring(T(L"Instalado · 1.2 · ", L"Installed · 1.2 · ")) : std::wstring(T(L"Instalado · 1.0 · ", L"Installed · 1.0 · ")))
+                + s.substr(s.find(L"· ") + 2);
+        }
         return s;
     }
     if (!c.rom.empty() && Existe(c.rom)) { ic = 0xE8E5; return std::wstring(T(L"Pela ROM: ", L"From ROM: ")) + c.rom.substr(c.rom.find_last_of(L"\\/") + 1); }
@@ -1041,6 +1181,7 @@ void PaginaJogos(float px, float pw, float y, float H)
     }
 }
 
+int gBackupsVisiveis = 1, gVerifVisiveis = 1;
 void PaginaSaves(float px, float pw, float y, float H)
 {
     Txt(T(L"O jogo guarda um backup do save sempre que abre (Saves > Backup automático) e o launcher, antes de cada atualização. "
@@ -1069,16 +1210,25 @@ void PaginaSaves(float px, float pw, float y, float H)
         Txt(std::wstring(T(L"Ainda não há backups do ", L"No backups of ")) + gCards[gSel].nome + T(L".", L" yet."), px + 72, y, pw - 92, 84, 14, Fluent::NORMAL, TxSec());
         y += 96;
     }
-    for (int i = 0; i < (int)gBackups.size() && i < 8; i++)
+    int mostrados = 0;
+    for (int i = 0; gBackupTopo + i < (int)gBackups.size() && i < 8 && y + 56 <= H - 130; i++, mostrados++)
     {
         const bool hv = Fluent::gHover == 40 + i;
         Ret(px, y, pw, 52, 4, hv ? Fluent::CartaoHv() : Fluent::Cartao(), Fluent::Borda());
         Icone(0xE81C, px + 14, y, 14, TxPri(), 32, 52);
-        Txt(NomeBackup(gBackups[i]), px + 56, y, pw - 220, 52, 14, Fluent::NORMAL, TxPri());
+        Txt(NomeBackup(gBackups[gBackupTopo + i]), px + 56, y, pw - 220, 52, 14, Fluent::NORMAL, TxPri());
         Botao(px + pw - 136, y + 10, 120, 32, T(L"Restaurar", L"Restore"), false, 40 + i);
         y += 56;
-        if (y > H - 110) break;
     }
+    if (mostrados < (int)gBackups.size())   // (v0.7, Astra L08) how many, and how to reach the rest
+    {
+        wchar_t b[160];
+        swprintf(b, 160, T(L"%d a %d de %d backups · role com a roda do mouse ou Page Up / Page Down", L"%d to %d of %d backups · scroll with the mouse wheel or Page Up / Page Down"),
+                 gBackupTopo + 1, gBackupTopo + mostrados, (int)gBackups.size());
+        Txt(b, px, y, pw, 22, 13, Fluent::NORMAL, TxSec());
+        y += 24;
+    }
+    gBackupsVisiveis = std::max(1, mostrados);
     y += 10;
     Botao(px, y, 230, 34, T(L"Abrir a pasta de backups", L"Open the backups folder"), false, 81, 0xE838);
 }
@@ -1091,18 +1241,33 @@ void PaginaVerificar(float px, float pw, float y, float H)
                        probs ? std::wstring(T(L"Veja abaixo como resolver cada um.", L"See below how to fix each one.")) : std::wstring(T(L"A instalação está completa.", L"The install is complete.")), 180);
     Botao(px + pw - 172, y + 10, 156, 32, T(L"Verificar de novo", L"Check again"), false, 80, 0xE72C);
     y += 66;
-    for (int pass = 0; pass < 2; pass++)   // the problems first
+    // (v0.7, Astra L08) the problems first, then the rest, from gVerifTopo on (the list scrolls); never cut silently
+    std::vector<const std::pair<bool, std::wstring>*> ordem;
+    for (int pass = 0; pass < 2; pass++)
         for (const auto& v : gVerif)
-        {
-            if (v.first != (pass == 1)) continue;
-            const float th = std::max(22.f, Fluent::Altura(v.second, pw - 80, 14));
-            const float rh = th + 24;
-            if (y + rh > H - 40) return;
-            Ret(px, y, pw, rh, 4, Fluent::Cartao(), Fluent::Borda());
-            Icone(v.first ? 0xE73E : 0xE7BA, px + 14, y, 14, v.first ? Fluent::Ok() : Fluent::AvisoIc(), 32, rh);
-            Txt(v.second, px + 56, y + 12, pw - 72, th, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
-            y += rh + 4;
-        }
+            if (v.first == (pass == 1)) ordem.push_back(&v);
+    gVerifTopo = std::clamp(gVerifTopo, 0, std::max(0, (int)ordem.size() - 1));
+    int mostrados = 0;
+    for (size_t i = gVerifTopo; i < ordem.size(); i++)
+    {
+        const auto& v = *ordem[i];
+        const float th = std::max(22.f, Fluent::Altura(v.second, pw - 80, 14));
+        const float rh = th + 24;
+        if (y + rh > H - 64 && mostrados > 0) break;
+        Ret(px, y, pw, rh, 4, Fluent::Cartao(), Fluent::Borda());
+        Icone(v.first ? 0xE73E : 0xE7BA, px + 14, y, 14, v.first ? Fluent::Ok() : Fluent::AvisoIc(), 32, rh);
+        Txt(v.second, px + 56, y + 12, pw - 72, th, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+        y += rh + 4;
+        mostrados++;
+    }
+    gVerifVisiveis = std::max(1, mostrados);
+    if (gVerifTopo > 0 || gVerifTopo + mostrados < (int)ordem.size())
+    {
+        wchar_t b[160];
+        swprintf(b, 160, T(L"%d a %d de %d itens · role com a roda do mouse ou Page Up / Page Down", L"%d to %d of %d items · scroll with the mouse wheel or Page Up / Page Down"),
+                 gVerifTopo + 1, gVerifTopo + mostrados, (int)ordem.size());
+        Txt(b, px, y, pw, 22, 13, Fluent::NORMAL, TxSec());
+    }
 }
 
 void PaginaSobre(float px, float pw, float y, float)
@@ -1172,7 +1337,7 @@ void PaginaAtualizacoes(float px, float pw, float y, float)
     Icone(nova ? 0xE896 : gChecagem == 3 ? 0xE7BA : gChecagem == 2 ? 0xE73E : 0xE895, px + 24, y + 30, 24, ic, 60);
     std::wstring tit, sub;
     if (rl) { tit = T(L"Atualizado pelo RecompLauncher", L"Updated by RecompLauncher"); sub = T(L"Esta instalação recebe as versões novas pelo RecompLauncher.", L"This install gets new versions through RecompLauncher."); }
-    else if (nova) { tit = std::wstring(T(L"Versão nova disponível: ", L"New version available: ")) + gNovaVersao; sub = gBaixando ? gStatus : std::wstring(T(L"O launcher baixa, faz backup dos saves, troca os arquivos e abre de novo.", L"The launcher downloads it, backs up the saves, replaces the files and opens again.")); }
+    else if (nova) { tit = std::wstring(T(L"Versão nova disponível: ", L"New version available: ")) + gNovaVersao; sub = gBaixando ? gStatus : std::wstring(T(L"O instalador abre, baixa a versão nova, faz backup dos saves e troca os arquivos. No fim, clique em Abrir o launcher.", L"The installer opens, downloads the new version, backs up the saves and replaces the files. At the end, click Open the launcher.")); }
     else if (gChecagem == 1) { tit = T(L"Procurando atualizações…", L"Looking for updates…"); sub = T(L"Consultando as versões publicadas no GitHub.", L"Asking GitHub for the published versions."); }
     else if (gChecagem == 2) { tit = T(L"Você tem a versão mais recente", L"You're up to date"); sub = std::wstring(T(L"Última verificação: hoje, ", L"Last checked: today, ")) + gChecagemHora; }
     else if (gChecagem == 3) { tit = T(L"Não consegui procurar atualizações", L"Could not look for updates"); sub = T(L"O GitHub não respondeu. Confira a internet e tente de novo.", L"GitHub did not answer. Check your connection and try again."); }
@@ -1295,9 +1460,9 @@ void Desenha(float W, float H)
               L"This only happens with your consent."),
             dx + 24, dy + 64, dw - 48, 70, 14, NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
         Txt(T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão e qual dos quatro jogos. Nada pessoal. "
-              L"Dá para mudar depois em Sobre.",
+              L"Dá para mudar depois em Configurações.",
               L"Sent when a game starts, at most once a day: only the version and which of the four games. Nothing personal. "
-              L"You can change it later in About."),
+              L"You can change it later in Settings."),
             dx + 24, dy + 136, dw - 48, 60, 12, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
         const float fy = dy + dh - 80;
         RT->PushAxisAlignedClip(D2D1::RectF(dx + 1, fy, dx + dw - 1, dy + dh - 1), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -1350,18 +1515,25 @@ void GravaIdioma(bool en)
     std::vector<std::string> linhas;
     bool achou = false;
     {
-        std::ifstream f(p.c_str());
+        std::ifstream f(p.c_str(), std::ios::binary);
+        if (!f && Existe(p)) return;   // (v0.7, Astra L05) there but unreadable (the game writing it?): the other options are never cut
         for (std::string l; std::getline(f, l);)
         {
             if (!l.empty() && l.back() == 13) l.pop_back();
             if (l.rfind("idioma=", 0) == 0) { l = en ? "idioma=1" : "idioma=0"; achou = true; }
             linhas.push_back(l);
         }
+        if (f.bad()) return;
     }
     if (!achou) linhas.push_back(en ? "idioma=1" : "idioma=0");
     SHCreateDirectoryExW(nullptr, SemBarra(AppData()).c_str(), nullptr);
-    std::ofstream f(p.c_str(), std::ios::binary);
-    for (const auto& l : linhas) f << l << (char)10;
+    const std::wstring tmp = p + L".launcher.tmp";
+    {
+        std::ofstream f(tmp.c_str(), std::ios::binary);
+        for (const auto& l : linhas) f << l << (char)10;
+        if (!f.good()) { f.close(); DeleteFileW(tmp.c_str()); return; }
+    }
+    if (!MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
 }
 void ProcuraAtualizacao(HWND w)
 {
@@ -1434,23 +1606,35 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (h >= 0 && h < 4) { gSel = h; gStatus.clear(); }
         else if (h == 20 || h == 21)   // (02/12) the answer
         {
+            const int antes = gTele;
             gTele = h == 20 ? 1 : 0;
             gPergunta = false;
             gHover = -1;
-            TeleSalvar();
-            Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar em Sobre).", L"Thank you! Anonymous data on (you can change it in About).")
-                                 : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
+            if (!TeleSalvar())   // (v0.6.1, Astra L01) never a "saved" that was not
+            {
+                gTele = antes;
+                Status(w, T(L"Não consegui salvar a sua escolha (pasta de dados sem permissão?). Tente de novo em Configurações.",
+                            L"Could not save your choice (data folder without permission?). Try again in Settings."));
+            }
+            else Status(w, gTele == 1 ? T(L"Obrigado! Dados anônimos ligados (dá para mudar em Configurações).", L"Thank you! Anonymous data on (you can change it in Settings).")
+                                      : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
             if (gQuedaPendente) gPainel = 2;   // (03/12) then the crash report, if the last session did not end well
         }
-        else if (h == 30)   // the switch in About
+        else if (h == 30)   // the switch in Settings
         {
+            const int antes = gTele;
             gTele = gTele == 1 ? 0 : 1;
-            TeleSalvar();
-            Status(w, gTele == 1 ? T(L"Dados anônimos ligados.", L"Anonymous data on.") : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
+            if (!TeleSalvar())
+            {
+                gTele = antes;
+                Status(w, T(L"Não consegui salvar a sua escolha (pasta de dados sem permissão?): nada mudou.",
+                            L"Could not save your choice (data folder without permission?): nothing changed."));
+            }
+            else Status(w, gTele == 1 ? T(L"Dados anônimos ligados.", L"Anonymous data on.") : T(L"Dados anônimos desligados: nada é enviado.", L"Anonymous data off: nothing is sent."));
         }
         else if (h == 33) PedeAtualizacao(w);
         else if (h == 34) gAvisoFechado = true;
-        else if (h >= 40 && h < 48) { gHover = -1; RestauraBackup(w, h - 40); CarregaBackups(); }
+        else if (h >= 40 && h < 48) { gHover = -1; RestauraBackup(w, gBackupTopo + h - 40); CarregaBackups(); }
         else if (h == 50 || h == 51)
         {
             gPainel = 0;
@@ -1460,8 +1644,8 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             else gPainel = 2;
         }
         else if (h >= 60 && h < 66) { gStatus.clear(); IrPara(w, h - 60); }
-        else if (h >= 70 && h < 74) { gSel = h - 70; CarregaBackups(); }
-        else if (h == 80) { gVerif = VerificarItens(); Status(w, T(L"Instalação verificada.", L"Install checked.")); }
+        else if (h >= 70 && h < 74) { gSel = h - 70; gBackupTopo = 0; CarregaBackups(); }
+        else if (h == 80) { Atualizar(); gVerif = VerificarItens(); gVerifTopo = 0; Status(w, T(L"Instalação verificada.", L"Install checked.")); }
         else if (h == 81)
         {
             const std::wstring d = BackupDir(gCards[gSel].jogo);
@@ -1511,14 +1695,34 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         case VK_DOWN: gSel = (gSel + 1) & 3; if (gNav == 1) CarregaBackups(); break;   // (v0.6) the games are a list
         case VK_UP: gSel = (gSel + 3) & 3; if (gNav == 1) CarregaBackups(); break;
         case VK_RETURN: if (gNav == 0) Jogar(w); return 0;
+        case VK_PRIOR: case VK_NEXT:   // (v0.7, Astra L08) the backups / check lists scroll
+            if (gNav == 1) gBackupTopo = std::clamp(gBackupTopo + (wp == VK_NEXT ? gBackupsVisiveis : -gBackupsVisiveis), 0, std::max(0, (int)gBackups.size() - 1));
+            else if (gNav == 3) gVerifTopo = std::max(0, gVerifTopo + (wp == VK_NEXT ? gVerifVisiveis : -gVerifVisiveis));
+            break;
         case VK_ESCAPE: DestroyWindow(w); return 0;
         default: return 0;
         }
         gStatus.clear();
         InvalidateRect(w, nullptr, FALSE);
         return 0;
+    case WM_MOUSEWHEEL:   // (v0.7, Astra L08) the backups / check lists scroll
+    {
+        const int d = GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1;
+        if (gNav == 1) gBackupTopo = std::clamp(gBackupTopo + d, 0, std::max(0, (int)gBackups.size() - 1));
+        else if (gNav == 3) gVerifTopo = std::max(0, gVerifTopo + d);
+        else return 0;
+        gHover = -1;
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
     case WM_ACTIVATE:
-        if (LOWORD(wp) != WA_INACTIVE) { Atualizar(); InvalidateRect(w, nullptr, FALSE); }   // (an install may have finished)
+        if (LOWORD(wp) != WA_INACTIVE)   // (an install may have finished; v0.7, Astra L07: the page shown too)
+        {
+            Atualizar();
+            if (gNav == 1) CarregaBackups();
+            if (gNav == 3) gVerif = VerificarItens();
+            InvalidateRect(w, nullptr, FALSE);
+        }
         return 0;
     case WM_DESTROY:
         Salvar();
@@ -1607,6 +1811,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
                 std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaAnterior, ec);
                 std::filesystem::remove_all(std::filesystem::path(gDir) / kPastaNova, ec);
             }
+            else gTrocaPendente = true;   // (v0.7, Astra I10) kept: the games do not open until it is finished
             ReleaseMutex(m);
         }
         CloseHandle(m);
@@ -1628,8 +1833,44 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         wchar_t tmp[MAX_PATH] = L"";
         GetTempPathW(MAX_PATH, tmp);
         std::error_code ec;
+        std::vector<std::filesystem::path> velhos;
         for (auto it = std::filesystem::directory_iterator(tmp, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
-            if (it->path().filename().wstring().rfind(L"AlolaPC_pacote_", 0) == 0) { std::error_code e2; std::filesystem::remove_all(it->path(), e2); }
+        {
+            // (v0.7, Astra J02) the exact name the installer gives (AlolaPC_pacote_<pid>_<ticks>[.zip], or one already
+            // set aside _apagar), at least 6 h old, its downloader no longer running
+            std::wstring n = it->path().filename().wstring();
+            if (n.rfind(L"AlolaPC_pacote_", 0) != 0) continue;
+            std::wstring r = n.substr(15);
+            const bool apagar = r.size() > 7 && r.compare(r.size() - 7, 7, L"_apagar") == 0;
+            if (apagar) r.resize(r.size() - 7);
+            else if (r.size() > 4 && r.compare(r.size() - 4, 4, L".zip") == 0) r.resize(r.size() - 4);
+            const size_t u = r.find(L'_');
+            if (u == std::wstring::npos || u == 0 || u + 1 >= r.size() ||
+                r.find_first_not_of(L"0123456789", 0) != u || r.find_first_not_of(L"0123456789", u + 1) != std::wstring::npos) continue;
+            std::error_code e2;
+            const auto t = std::filesystem::last_write_time(it->path(), e2);
+            if (e2 || std::filesystem::file_time_type::clock::now() - t < std::chrono::hours(6)) continue;
+            if (HANDLE pr = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)_wtoi(r.substr(0, u).c_str())))
+            {
+                const bool vivo = WaitForSingleObject(pr, 0) == WAIT_TIMEOUT;
+                CloseHandle(pr);
+                if (vivo) continue;
+            }
+            velhos.push_back(it->path());
+        }
+        for (const auto& v : velhos)
+        {
+            std::error_code e2;
+            if (!std::filesystem::is_directory(v, e2)) { DeleteFileW(v.c_str()); continue; }
+            // a folder in use (the new version's installer runs from it) cannot be renamed: it stays for the next time
+            std::filesystem::path alvo = v;
+            if (v.filename().wstring().size() < 7 || v.filename().wstring().compare(v.filename().wstring().size() - 7, 7, L"_apagar") != 0)
+            {
+                alvo = std::filesystem::path(v.wstring() + L"_apagar");
+                if (!MoveFileExW(v.c_str(), alvo.c_str(), 0)) continue;
+            }
+            std::filesystem::remove_all(alvo, e2);
+        }
     }
     LeSessao();   // (03/12) did the last session end well?
     if (gQuedaPendente && !gPergunta) gPainel = 2;

@@ -27,6 +27,30 @@
       "label": "Your Pokémon Moon ROM (.3ds, decrypted)",
       "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
       "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
+    },
+    {
+      "id": "upd-um",
+      "label": "Optional: your Pokémon Ultra Moon 1.2 update (.cia, decrypted)",
+      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "role": "update",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["cia"] }]
+    },
+    {
+      "id": "upd-us",
+      "label": "Optional: your Pokémon Ultra Sun 1.2 update (.cia, decrypted)",
+      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "role": "update",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["cia"] }]
+    },
+    {
+      "id": "upd-moon",
+      "label": "Optional: your Pokémon Moon 1.2 update (.cia, decrypted)",
+      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "role": "update",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["cia"] }]
     }
   ],
   "start": {
@@ -34,7 +58,7 @@
   },
   "prepare": {
     "program": ["PokemonUltraMoon-Recomp.exe"],
-    "args": ["--prepare", "--data={data}", "--rom-um={input:rom-um}", "--rom-us={input:rom-us}", "--rom-sun={input:rom-sun}", "--rom-moon={input:rom-moon}"],
+    "args": ["--prepare", "--data={data}", "--rom-um={input:rom-um}", "--rom-us={input:rom-us}", "--rom-sun={input:rom-sun}", "--rom-moon={input:rom-moon}", "--upd-um={input:upd-um}", "--upd-us={input:upd-us}", "--upd-moon={input:upd-moon}"],
     "label": "Copying your game and building its native code on this PC (about 5 minutes)"
   },
   "games": [
@@ -42,14 +66,14 @@
       "id": "ultramoon",
       "name": "Pokémon Ultra Moon",
       "args": ["--jogo=ultramoon"],
-      "inputs": ["rom-um"],
+      "inputs": ["rom-um", "upd-um"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5100/data"]
     },
     {
       "id": "ultrasun",
       "name": "Pokémon Ultra Sun",
       "args": ["--jogo=ultrasun"],
-      "inputs": ["rom-us"],
+      "inputs": ["rom-us", "upd-us"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5000/data"]
     },
     {
@@ -63,7 +87,7 @@
       "id": "moon",
       "name": "Pokémon Moon",
       "args": ["--jogo=moon"],
-      "inputs": ["rom-moon"],
+      "inputs": ["rom-moon", "upd-moon"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00175e00/data"]
     }
   ],

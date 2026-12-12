@@ -162,10 +162,18 @@ index 1430ca6..9fac6bb 100644
  
  long CubebSink::Impl::DataCallback(cubeb_stream* stream, void* user_data, const void* input_buffer,
 diff --git a/src/audio_core/dsp_interface.cpp b/src/audio_core/dsp_interface.cpp
-index e0ce087..695a74c 100644
+index e0ce087..d5d9292 100644
 --- a/src/audio_core/dsp_interface.cpp
 +++ b/src/audio_core/dsp_interface.cpp
-@@ -22,9 +22,10 @@ void DspInterface::SetSink(AudioCore::SinkType sink_type, std::string_view audio
+@@ -4,6 +4,7 @@
+ 
+ #include <cstddef>
+ #include "audio_core/dsp_interface.h"
++#include "common/porte_counters.h"
+ #include "audio_core/sink.h"
+ #include "audio_core/sink_details.h"
+ #include "common/assert.h"
+@@ -22,9 +23,10 @@ void DspInterface::SetSink(AudioCore::SinkType sink_type, std::string_view audio
      sink.reset();
  
      sink = AudioCore::GetSinkDetails(sink_type).create_sink(audio_device);
@@ -177,7 +185,7 @@ index e0ce087..695a74c 100644
  }
  
  Sink& DspInterface::GetSink() {
-@@ -44,7 +45,10 @@ void DspInterface::OutputFrame(StereoFrame16 frame) {
+@@ -44,7 +46,10 @@ void DspInterface::OutputFrame(StereoFrame16 frame) {
      if (sink->ImmediateSubmission()) {
          sink->PushSamples(frame.data(), frame.size());
      } else {
@@ -189,7 +197,7 @@ index e0ce087..695a74c 100644
      }
  
      auto video_dumper = system.GetVideoDumper();
-@@ -61,7 +65,9 @@ void DspInterface::OutputSample(std::array<s16, 2> sample) {
+@@ -61,7 +66,9 @@ void DspInterface::OutputSample(std::array<s16, 2> sample) {
      if (sink->ImmediateSubmission()) {
          sink->PushSamples(&sample, 1);
      } else {
@@ -200,19 +208,22 @@ index e0ce087..695a74c 100644
      }
  
      auto video_dumper = system.GetVideoDumper();
-@@ -82,9 +88,8 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
+@@ -82,9 +89,11 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
  
      std::size_t frames_written = 0;
      if (performing_time_stretching) {
 -        const std::vector<s16> in{fifo.Pop()};
 -        const std::size_t num_in{in.size() / 2};
 -        frames_written = time_stretcher.Process(in.data(), num_in, buffer, num_frames);
-+        const std::size_t num_in{fifo.Pop(pop_buffer.data(), pop_buffer.size() / 2)};
++        // (Alola PC v0.7, Astra áudio #3) a stretcher already holding more than 1 s took the FIFO's samples and threw
++        // them away uncounted: now they stay in the FIFO (a full FIFO refuses and counts them as porte_descartados)
++        const std::size_t num_in{(time_stretcher.Cheio() && !Common::g_porte_som_antigo) ? std::size_t{0}
++                                                        : fifo.Pop(pop_buffer.data(), pop_buffer.size() / 2)};
 +        frames_written = time_stretcher.Process(pop_buffer.data(), num_in, buffer, num_frames);
      } else {
          if (flushing_time_stretcher) {
              time_stretcher.Flush();
-@@ -95,13 +100,17 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
+@@ -95,13 +104,17 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
              // so that they do not bleed into the next time the stretcher is enabled.
              time_stretcher.Clear();
          }
@@ -231,7 +242,7 @@ index e0ce087..695a74c 100644
      // Hold last emitted frame; this prevents popping.
      for (std::size_t i = frames_written; i < num_frames; i++) {
          std::memcpy(buffer + 2 * i, &last_frame[0], 2 * sizeof(s16));
-@@ -109,7 +118,8 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
+@@ -109,7 +122,8 @@ void DspInterface::OutputCallback(s16* buffer, std::size_t num_frames) {
  
      // Implementation of the hardware volume slider
      // A cubic curve is used to approximate a linear change in human-perceived loudness
@@ -276,12 +287,62 @@ index 96877a9..4d54567 100644
      std::array<s16, 2> last_frame{};
      TimeStretcher time_stretcher;
      std::unique_ptr<Sink> sink;
+diff --git a/src/audio_core/time_stretch.cpp b/src/audio_core/time_stretch.cpp
+index 2cdccdd..047f524 100644
+--- a/src/audio_core/time_stretch.cpp
++++ b/src/audio_core/time_stretch.cpp
+@@ -15,6 +15,7 @@
+ #include "audio_core/time_stretch.h"
+ #include "common/assert.h"
+ #include "common/logging/log.h"
++#include "common/porte_counters.h"
+ 
+ namespace AudioCore {
+ 
+@@ -60,6 +61,12 @@ std::size_t TimeStretcher::Process(const s16* in, std::size_t num_in, s16* out,
+     // Place a lower limit of 5% speed. When a game boots up, there will be
+     // many silence samples. These do not need to be timestretched.
+     stretch_ratio = std::max(stretch_ratio, 0.05);
++    // (Alola PC v0.7, Astra áudio #1) with the backlog nearly empty it never plays faster than real time: after a
++    // fast-forward or a catch-up (the game running at 150-500 % for a moment) the low-pass filter kept the tempo
++    // high for seconds, the backlog ran dry and the output starved at 100 % speed with perfect frames
++    if (!Common::g_porte_som_antigo && backlog_fullness < 0.25 && stretch_ratio > 1.0) {
++        stretch_ratio = 1.0;
++    }
+     sound_touch->setTempo(stretch_ratio);
+ 
+     LOG_TRACE(Audio, "{:5}/{:5} ratio:{:0.6f} backlog:{:0.6f}", num_in, num_out, stretch_ratio,
+@@ -105,6 +112,10 @@ std::size_t TimeStretcher::Process(const s16* in, std::size_t num_in, s16* out,
+     }
+ }
+ 
++bool TimeStretcher::Cheio() const {
++    return sound_touch->numSamples() > native_sample_rate * 0.25 * 4.0;
++}
++
+ void TimeStretcher::Clear() {
+     sound_touch->clear();
+ }
+diff --git a/src/audio_core/time_stretch.h b/src/audio_core/time_stretch.h
+index f7a5827..c10a5ee 100644
+--- a/src/audio_core/time_stretch.h
++++ b/src/audio_core/time_stretch.h
+@@ -33,6 +33,9 @@ public:
+ 
+     void Flush();
+ 
++    // (Alola PC v0.7, Astra áudio #3) holding more than 1 s: no more input should be taken from the FIFO
++    bool Cheio() const;
++
+ private:
+     std::unique_ptr<soundtouch::SoundTouch> sound_touch;
+     double stretch_ratio = 1.0;
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
-index 0000000..d31e0d1
+index 0000000..1382a2b
 --- /dev/null
 +++ b/src/common/porte_counters.h
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,20 @@
 +#pragma once
 +// PORTE (22/11): counters read by the frontend's advanced log (Sistema > Log avançado)
 +#include <atomic>
@@ -296,6 +357,11 @@ index 0000000..d31e0d1
 +inline std::atomic<unsigned long long> g_porte_touch_calls{0}, g_porte_touch_visits{0};
 +inline std::atomic<unsigned long long> g_porte_rep_calls{0}, g_porte_rep_req{0}, g_porte_rep_used{0}, g_porte_rep_refused{0},
 +    g_porte_rep_tables{0};
++// (11/12, v0.7) the game's update (1.2) installed in the shared data folder is NOT loaded: this install has no native
++// code for it, so it runs the base game (1.0) - fast, and its 1.0 states load. Set by the frontend before the game loads
++inline bool g_porte_sem_atualizacao = false;
++// (v0.7, test aid) PORTE_SOM_ANTIGO=1: the audio fixes of 11/12 off (to compare)
++inline bool g_porte_som_antigo = false;
 +} // namespace Common
 diff --git a/src/common/slot_vector.h b/src/common/slot_vector.h
 index 204630a..dbd0cb8 100644
@@ -664,6 +730,28 @@ index dd1cefe..04fac2f 100644
  /// Orientation of the 3DS displays
  enum class DisplayOrientation {
      Landscape,        // Default orientation of the 3DS
+diff --git a/src/core/loader/ncch.cpp b/src/core/loader/ncch.cpp
+index 842453f..dffc3ac 100644
+--- a/src/core/loader/ncch.cpp
++++ b/src/core/loader/ncch.cpp
+@@ -11,6 +11,7 @@
+ #include "common/file_util.h"
+ #include "common/literals.h"
+ #include "common/logging/log.h"
++#include "common/porte_counters.h"
+ #include "common/settings.h"
+ #include "common/string_util.h"
+ #include "common/swap.h"
+@@ -301,7 +302,8 @@ ResultStatus AppLoader_NCCH::Load(std::shared_ptr<Kernel::Process>& process) {
+ 
+     bool is_dlp_child = (ncch_program_id & 0xFFFFFFFF00000000) == DLP_CHILD_TID_HIGH;
+ 
+-    if (!is_dlp_child) {
++    // PORTE (11/12, v0.7): this install runs the base game even with an update installed (no native code for it)
++    if (!is_dlp_child && !Common::g_porte_sem_atualizacao) {
+         u64 update_tid = (ncch_program_id & 0xFFFFFFFFULL) | UPDATE_TID_HIGH;
+         update_ncch.OpenFile(
+             Service::AM::GetTitleContentPath(Service::FS::MediaType::SDMC, update_tid));
 diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
 index 9cfca48..71e5bbf 100644
 --- a/src/core/perf_stats.cpp

@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <atomic>
 #include "fluent.h"
 #include <winhttp.h>
 #include "../atualiza.h"   // (v0.6) LinkNosso: only this project's release links
@@ -152,7 +153,34 @@ std::wstring ConfereRom(const std::wstring& p, std::wstring* nome = nullptr)
     if (!f) return T(L"Não consegui abrir esse arquivo.", L"Could not open that file.");
     unsigned char h[0x200] = {}, n[0x200] = {};
     std::wstring erro;
-    if (fread(h, 1, 0x200, f) != 0x200 || memcmp(h + 0x100, "NCSD", 4))
+    const bool leu = fread(h, 1, 0x200, f) == 0x200;
+    if (leu && memcmp(h + 0x100, "NCSD", 4) != 0)
+    {
+        // (v0.7) a .cia: a game update (the Ultra Moon 1.2, 0004000E001B5100, and - 11/12 - the Ultra Sun 1.2, 0004000E001B5000). Its NCCH comes after the header,
+        // the certificates, the ticket and the TMD, each aligned to 64 bytes
+        const unsigned* c = (const unsigned*)h;
+        auto al = [](unsigned long long x) { return (x + 63) & ~63ull; };
+        const unsigned long long off = al(c[0]) + al(c[2]) + al(c[3]) + al(c[4]);
+        _fseeki64(f, (long long)off, SEEK_SET);
+        if (c[0] != 0x2020 || fread(n, 1, 0x200, f) != 0x200 || memcmp(n + 0x100, "NCCH", 4))
+            erro = T(L"Esse arquivo não é uma ROM de 3DS (.3ds) nem uma atualização (.cia).", L"That file is not a 3DS ROM (.3ds) or an update (.cia).");
+        else if (*(unsigned long long*)(n + 0x118) != 0x0004000E001B5100ull && *(unsigned long long*)(n + 0x118) != 0x0004000E001B5000ull &&
+                 *(unsigned long long*)(n + 0x118) != 0x0004000E00175E00ull)
+            erro = T(L"Esse .cia não é uma atualização suportada. Por enquanto: a 1.2 do Pokémon Ultra Moon, Ultra Sun e Moon.",
+                     L"That .cia is not a supported update. For now: the Pokémon Ultra Moon, Ultra Sun and Moon 1.2.");
+        else if (!(n[0x18F] & 4))
+            erro = T(L"Essa atualização está criptografada. Use a sua cópia descriptografada.", L"That update is encrypted. Use your decrypted copy.");
+        else if (nome)
+        {
+            const unsigned long long up = *(unsigned long long*)(n + 0x118);
+            *nome = up == 0x0004000E001B5000ull   ? T(L"Atualização 1.2 do Pokémon Ultra Sun", L"Pokémon Ultra Sun 1.2 update")
+                    : up == 0x0004000E00175E00ull ? T(L"Atualização 1.2 do Pokémon Moon", L"Pokémon Moon 1.2 update")
+                                                  : T(L"Atualização 1.2 do Pokémon Ultra Moon", L"Pokémon Ultra Moon 1.2 update");
+        }
+        fclose(f);
+        return erro;
+    }
+    if (!leu)
         erro = T(L"Esse arquivo não é uma ROM de 3DS (.3ds).", L"That file is not a 3DS ROM (.3ds).");
     else
     {
@@ -179,6 +207,12 @@ std::wstring ConfereRom(const std::wstring& p, std::wstring* nome = nullptr)
 enum Estado { FORM, TRABALHO, PRONTO };
 Estado gEstado = FORM;
 std::wstring gRom, gRomNome, gDest, gErro, gEtapa;
+bool gModoCia = false;   // (v0.7) the work running is a game update (.cia)
+// (11/12, v0.7) the update has a field of its own: ROM + update in one go (the game, then its update), or the update
+// alone on an install that has the game
+std::wstring gCia, gCiaNome;
+bool gCiaDepois = false;   // the game is being installed now and the update comes right after
+bool gFase1Ok = false;     // the game's part ended well (the engine said OK) and the update is next
 Instalacao gInst;
 std::vector<int> gVerPac;
 float gProg = 0;
@@ -190,10 +224,18 @@ enum { WM_LINHA = WM_APP + 1, WM_FIM, WM_PACOTE_PROG, WM_PACOTE_FIM };
 // version's zip, opens it in a folder of its own and hands over to THAT version's installer (--auto-atualizar), which
 // updates the install folder. So nothing replaces itself while it runs, and the launcher downloads nothing.
 bool gBaixandoPacote = false, gIniciarSozinho = false;
-volatile bool gParaDown = false;
+std::atomic<bool> gParaDown { false };   // (v0.6.1, Astra J01: the stop asked by Cancel, final once set)
 std::wstring gUrlNova, gVersaoNova, gPacoteNovo;
 
-bool ModoAtualizar() { return gRom.empty() && gInst.existe; }
+bool ModoAtualizar() { return gRom.empty() && gCia.empty() && gInst.existe; }
+// (v0.7) the file chosen is a game update (.cia), not a ROM
+bool EhCia(const std::wstring& p) { return p.size() > 4 && _wcsicmp(p.c_str() + p.size() - 4, L".cia") == 0; }
+bool ModoCia() { return (!gRom.empty() && EhCia(gRom)) || (gRom.empty() && !gCia.empty()); }
+// the game a 1.2 update is for (from the name ConfereRom gives it)
+const wchar_t* JogoDaCia(const std::wstring& nome)
+{
+    return nome.find(L"Ultra Sun") != std::wstring::npos ? L"Ultra Sun" : nome.find(L"Ultra Moon") != std::wstring::npos ? L"Ultra Moon" : L"Moon";
+}
 void RefazEstado() { gInst = InstalacaoEm(gDest); }
 void Saida(const std::wstring& s)   // (test aid) INSTALADOR_SAIDA=<file>
 {
@@ -202,12 +244,17 @@ void Saida(const std::wstring& s)   // (test aid) INSTALADOR_SAIDA=<file>
 }
 
 // ---- the engine
-DWORD WINAPI Leitor(void* h)
+// (v0.7, Astra J03/J04) each attempt has its number and its own handles: a message of an older attempt never touches
+// the current one, and the reader exists (suspended) BEFORE the engine starts - no engine without someone reading it
+unsigned gGer = 0;
+struct CtxMotor { HANDLE out; HANDLE proc; unsigned ger; };
+DWORD WINAPI Leitor(void* a)
 {
+    CtxMotor* c = (CtxMotor*)a;
     std::string buf;
     char b[4096];
     DWORD n = 0;
-    while (ReadFile((HANDLE)h, b, sizeof(b), &n, nullptr) && n)
+    while (ReadFile(c->out, b, sizeof(b), &n, nullptr) && n)
     {
         buf.append(b, n);
         size_t p;
@@ -216,14 +263,16 @@ DWORD WINAPI Leitor(void* h)
             std::string l = buf.substr(0, p);
             buf.erase(0, p + 1);
             if (!l.empty() && l.back() == '\r') l.pop_back();
-            PostMessageW(gJan, WM_LINHA, 0, (LPARAM)new std::wstring(Wide(l)));
+            PostMessageW(gJan, WM_LINHA, c->ger, (LPARAM)new std::wstring(Wide(l)));
         }
     }
-    CloseHandle((HANDLE)h);
-    WaitForSingleObject(gProc, INFINITE);
+    CloseHandle(c->out);
+    if (!c->proc) { delete c; return 0; }   // (the engine never started: nothing to report)
+    WaitForSingleObject(c->proc, INFINITE);
     DWORD code = 1;
-    GetExitCodeProcess(gProc, &code);
-    PostMessageW(gJan, WM_FIM, code, 0);
+    GetExitCodeProcess(c->proc, &code);
+    PostMessageW(gJan, WM_FIM, code, c->ger);
+    delete c;
     return 0;
 }
 bool IniciaMotor()
@@ -236,10 +285,23 @@ bool IniciaMotor()
         return false;
     }
     std::wstring cmd = L"\"" + motor + L"\" --motor ";
-    cmd += gAtualizando ? L"atualizar \"" + SemBarra(gDest) + L"\"" : L"instalar \"" + gRom + L"\" \"" + SemBarra(gDest) + L"\"";
+    cmd += gAtualizando ? L"atualizar \"" + SemBarra(gDest) + L"\""
+         : gModoCia ? L"atualizacao \"" + gCia + L"\" \"" + SemBarra(gDest) + L"\""   // (v0.7) the 1.2 update
+                    : L"instalar \"" + gRom + L"\" \"" + SemBarra(gDest) + L"\"";
     SECURITY_ATTRIBUTES sa { sizeof(sa), nullptr, TRUE };
     HANDLE outR = nullptr, outW = nullptr, inR = nullptr, inW = nullptr;
-    if (!CreatePipe(&outR, &outW, &sa, 0) || !CreatePipe(&inR, &inW, &sa, 0)) return false;
+    if (!CreatePipe(&outR, &outW, &sa, 0))
+    {
+        gErro = T(L"Não consegui preparar a comunicação com o instalador_motor.exe.", L"Could not set up the link with instalador_motor.exe.");
+        return false;
+    }
+    if (!CreatePipe(&inR, &inW, &sa, 0))   // (Astra J03) the first pair is closed too
+    {
+        CloseHandle(outR);
+        CloseHandle(outW);
+        gErro = T(L"Não consegui preparar a comunicação com o instalador_motor.exe.", L"Could not set up the link with instalador_motor.exe.");
+        return false;
+    }
     SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOW si { sizeof(si) };
@@ -247,21 +309,35 @@ bool IniciaMotor()
     si.hStdOutput = outW;
     si.hStdError = outW;
     si.hStdInput = inR;
+    CtxMotor* ctx = new CtxMotor { outR, nullptr, gGer + 1 };
+    HANDLE leitor = CreateThread(nullptr, 0, Leitor, ctx, CREATE_SUSPENDED, nullptr);
+    if (!leitor)
+    {
+        delete ctx;
+        CloseHandle(outR); CloseHandle(outW); CloseHandle(inR); CloseHandle(inW);
+        gErro = T(L"Não consegui iniciar a leitura do instalador_motor.exe. Feche outros programas e tente de novo.",
+                  L"Could not start reading instalador_motor.exe. Close other programs and try again.");
+        return false;
+    }
     PROCESS_INFORMATION pi {};
     const BOOL ok = CreateProcessW(motor.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, gDirExe.c_str(), &si, &pi);
     CloseHandle(outW);
     CloseHandle(inR);
     if (!ok)
     {
-        CloseHandle(outR);
         CloseHandle(inW);
+        ResumeThread(leitor);   // (it finds the pipe closed at once, closes its end and goes, reporting nothing)
+        CloseHandle(leitor);
         gErro = T(L"Não consegui iniciar o instalador_motor.exe (o antivírus bloqueou?).", L"Could not start instalador_motor.exe (blocked by an antivirus?).");
         return false;
     }
     CloseHandle(pi.hThread);
+    ctx->proc = pi.hProcess;
+    gGer = ctx->ger;
     gProc = pi.hProcess;
     gEntrada = inW;
-    if (HANDLE t = CreateThread(nullptr, 0, Leitor, outR, 0, nullptr)) CloseHandle(t);
+    ResumeThread(leitor);
+    CloseHandle(leitor);
     return true;
 }
 struct Baixa { std::wstring url; };
@@ -314,7 +390,7 @@ DWORD WINAPI BaixaPacote(void* arg)
                                 if (total) { const int pc = (int)(got * 1000 / total); if (pc != last) { last = pc; PostMessageW(gJan, WM_PACOTE_PROG, pc, 0); } }
                             }
                             if (total && got != total) ok = false;
-                            fclose(f);
+                            if (fclose(f) != 0) ok = false;   // (v0.7, Astra J07) a zip not written whole is not opened
                         }
                         else if (st != 200) erro = std::wstring(T(L"O GitHub respondeu ", L"GitHub answered ")) + std::to_wstring(st) + L".";
                     }
@@ -343,7 +419,25 @@ DWORD WINAPI BaixaPacote(void* arg)
         }
         ok = code == 0 && Existe(pasta + L"Instalador.exe") && Existe(pasta + kMotor) && Existe(pasta + kExe) && Existe(pasta + kLauncher);
         if (!ok) erro = T(L"O pacote baixado veio incompleto. Tente de novo.", L"The downloaded package is incomplete. Try again.");
+        // (v0.7, Astra J07) the version inside must be the one offered (the tag "v0.7.0-alpha" vs the exe's 0.7.0.x)
+        if (ok && !gVersaoNova.empty())
+        {
+            std::vector<int> tag;
+            for (size_t i = 0; i < gVersaoNova.size() && tag.size() < 3;)
+                if (iswdigit(gVersaoNova[i])) { int v = 0; while (i < gVersaoNova.size() && iswdigit(gVersaoNova[i])) v = v * 10 + (gVersaoNova[i++] - L'0'); tag.push_back(v); }
+                else if (tag.empty() || gVersaoNova[i] == L'.') i++;
+                else break;
+            const std::vector<int> dentro = VersaoExe(pasta + kExe);
+            if (tag.size() == 3 && (dentro.size() < 3 || !std::equal(tag.begin(), tag.end(), dentro.begin())))
+            {
+                ok = false;
+                erro = std::wstring(T(L"O pacote baixado não é a versão ", L"The downloaded package is not version ")) + gVersaoNova +
+                       T(L" (veio ", L" (it is ") + VersaoTxt(dentro) + T(L"). Nada foi instalado.", L"). Nothing was installed.");
+            }
+        }
+        if (gParaDown) { ok = false; erro = T(L"Atualização cancelada.", L"Update cancelled."); }   // (asked during the unpacking)
     }
+    else if (gParaDown) erro = T(L"Atualização cancelada.", L"Update cancelled.");
     else if (erro.empty()) erro = T(L"O download falhou. Confira a internet e tente de novo.", L"The download failed. Check your connection and try again.");
     DeleteFileW(zip.c_str());
     if (!ok)
@@ -360,6 +454,7 @@ DWORD WINAPI BaixaPacote(void* arg)
 }
 void ComecaPacote()
 {
+    if (gEstado != FORM) return;   // (v0.7, Astra J08) something already started (a manual action before the timer)
     if (!Atualiza::LinkNosso(Utf8(gUrlNova)) && !getenv("INSTALADOR_TESTE_URL"))   // (only this project's releases)
     {
         gErro = T(L"Link de atualização desconhecido: nada foi baixado.", L"Unknown update link: nothing was downloaded.");
@@ -377,12 +472,62 @@ void Comecar()
 {
     gErro.clear();
     if (gEstado != FORM) return;
+    // (a .cia in the ROM field - the tests' INSTALADOR_ROM, or "All files" in the picker: it is the update)
+    if (!gRom.empty() && EhCia(gRom)) { gCia = gRom; gCiaNome = gRomNome; gRom.clear(); gRomNome.clear(); }
     gAtualizando = ModoAtualizar();
+    // (v0.7, Astra J05) the same rule as the greyed-out button: Enter / the timer reach here without the button
+    if (gAtualizando && gInst.versao.size() == 4 && gVerPac.size() == 4 && gInst.versao > gVerPac)
+    {
+        gErro = std::wstring(T(L"Esta pasta já tem uma versão mais nova (", L"This folder already has a newer version (")) + VersaoTxt(gInst.versao) +
+                T(L") que este pacote. Nada foi mudado.", L") than this package. Nothing was changed.");
+        return;
+    }
+    gModoCia = !gAtualizando && gRom.empty() && !gCia.empty();   // (v0.7) the update alone
+    gCiaDepois = !gAtualizando && !gRom.empty() && !gCia.empty();   // the game, then its update
+    gFase1Ok = false;
     if (!gAtualizando)
     {
-        if (gRom.empty()) { gErro = T(L"Escolha a ROM do jogo primeiro.", L"Choose the game's ROM first."); return; }
-        const std::wstring e = ConfereRom(gRom);
-        if (!e.empty()) { gErro = e; return; }
+        if (gRom.empty() && gCia.empty()) { gErro = T(L"Escolha a ROM do jogo primeiro.", L"Choose the game's ROM first."); return; }
+        if (!gRom.empty())
+        {
+            const std::wstring e = ConfereRom(gRom, &gRomNome);
+            if (!e.empty()) { gErro = e; return; }
+        }
+        if (!gCia.empty())
+        {
+            const std::wstring e = ConfereRom(gCia, &gCiaNome);
+            if (!e.empty()) { gErro = e; return; }
+            const wchar_t* jogoCia = JogoDaCia(gCiaNome);
+            if (!gRom.empty())
+            {
+                // (11/12) the update must be the chosen ROM's game
+                if (gRomNome != std::wstring(L"Pokémon ") + jogoCia)
+                {
+                    gErro = std::wstring(T(L"A atualização escolhida é do Pokémon ", L"The update chosen is for Pokémon ")) + jogoCia +
+                            T(L", mas a ROM é do ", L", but the ROM is ") + gRomNome + T(L". Escolha a atualização do mesmo jogo.", L". Choose the update of the same game.");
+                    return;
+                }
+            }
+            else
+            {
+                // (v0.7) the update's own game must be installed here (exact names: "Moon" is also inside "Ultra Moon")
+                bool temJogo = false;
+                for (size_t a = 0; a <= gInst.jogos.size();)
+                {
+                    size_t b = gInst.jogos.find(L", ", a);
+                    if (b == std::wstring::npos) b = gInst.jogos.size();
+                    if (gInst.jogos.compare(a, b - a, jogoCia) == 0) temJogo = true;
+                    a = b + 2;
+                }
+                if (!gInst.existe || !temJogo)
+                {
+                    gErro = std::wstring(T(L"Instale primeiro o Pokémon ", L"Install Pokémon ")) + jogoCia +
+                            T(L" nesta pasta, ou escolha também a ROM dele: o jogo e a atualização são instalados juntos.",
+                              L" in this folder first, or choose its ROM too: the game and the update are installed together.");
+                    return;
+                }
+            }
+        }
     }
     gLog.clear();
     gProg = 0;
@@ -396,10 +541,16 @@ void Cancelar()
 {
     if (gBaixandoPacote) { gParaDown = true; gCancelando = true; gEtapa = T(L"Cancelando…", L"Cancelling…"); return; }
     if (gEstado != TRABALHO || gCancelando) return;
+    // (v0.7, Astra J10) "Cancelling" only when the request reached the engine; otherwise it is said, and Cancel stays
+    DWORD n = 0;
+    if (!gEntrada || !WriteFile(gEntrada, "cancelar\n", 9, &n, nullptr) || n != 9)
+    {
+        gErro = T(L"Não consegui pedir ao instalador para parar: ele continua até terminar (nada fica pela metade).",
+                  L"Could not ask the installer to stop: it carries on until it ends (nothing is left half-done).");
+        return;
+    }
     gCancelando = true;
     gEtapa = T(L"Cancelando… (o que esta instalação copiou é apagado)", L"Cancelling… (what this installation copied is deleted)");
-    DWORD n = 0;
-    WriteFile(gEntrada, "cancelar\n", 9, &n, nullptr);
 }
 
 // ---- pickers
@@ -408,7 +559,8 @@ void EscolherRom(HWND w)
     wchar_t buf[MAX_PATH * 2] = L"";
     OPENFILENAMEW ofn { sizeof(ofn) };
     ofn.hwndOwner = w;
-    ofn.lpstrFilter = gEN ? L"3DS ROM (*.3ds; *.cci)\0*.3ds;*.cci\0All files\0*.*\0" : L"ROM de 3DS (*.3ds; *.cci)\0*.3ds;*.cci\0Todos os arquivos\0*.*\0";
+    ofn.lpstrFilter = gEN ? L"3DS ROM (*.3ds; *.cci)\0*.3ds;*.cci\0All files\0*.*\0"
+                          : L"ROM de 3DS (*.3ds; *.cci)\0*.3ds;*.cci\0Todos os arquivos\0*.*\0";
     ofn.lpstrFile = buf;
     ofn.nMaxFile = MAX_PATH * 2;
     ofn.lpstrTitle = T(L"Escolha a sua ROM de Pokémon Sun, Moon, Ultra Sun ou Ultra Moon (descriptografada)", L"Choose your Pokémon Sun, Moon, Ultra Sun or Ultra Moon ROM (decrypted)");
@@ -417,8 +569,27 @@ void EscolherRom(HWND w)
     std::wstring nome;
     const std::wstring e = ConfereRom(buf, &nome);
     if (!e.empty()) { gErro = e; return; }
-    gRom = buf;
-    gRomNome = nome;
+    if (EhCia(buf)) { gCia = buf; gCiaNome = nome; }   // (an update: to its own field)
+    else { gRom = buf; gRomNome = nome; }
+    gErro.clear();
+}
+void EscolherCia(HWND w)
+{
+    wchar_t buf[MAX_PATH * 2] = L"";
+    OPENFILENAMEW ofn { sizeof(ofn) };
+    ofn.hwndOwner = w;
+    ofn.lpstrFilter = gEN ? L"3DS update (*.cia)\0*.cia\0All files\0*.*\0" : L"Atualização de 3DS (*.cia)\0*.cia\0Todos os arquivos\0*.*\0";
+    ofn.lpstrFile = buf;
+    ofn.nMaxFile = MAX_PATH * 2;
+    ofn.lpstrTitle = T(L"Escolha a atualização 1.2 do jogo (.cia, descriptografada)", L"Choose the game's 1.2 update (.cia, decrypted)");
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return;
+    std::wstring nome;
+    const std::wstring e = ConfereRom(buf, &nome);
+    if (!e.empty()) { gErro = e; return; }
+    if (!EhCia(buf)) { gErro = T(L"Esse arquivo é uma ROM: escolha-o no campo de cima.", L"That file is a ROM: choose it in the field above."); return; }
+    gCia = buf;
+    gCiaNome = nome;
     gErro.clear();
 }
 void EscolherPasta(HWND w)
@@ -471,7 +642,9 @@ void Desenha(float W, float H)
     Grad(px, y, 48, 48, 10, C(0xAA7DFF), C(0xFFA032));
     Icone(0xE7FC, px, y, 20, C(0xFFFFFF), 48);
     const bool atu = gEstado == FORM ? ModoAtualizar() : gAtualizando;
-    Txt(atu ? T(L"Atualizar o Pokémon Alola PC", L"Update Pokémon Alola PC") : T(L"Instalar o Pokémon Alola PC", L"Install Pokémon Alola PC"),
+    const bool cia = gEstado == FORM ? ModoCia() : gModoCia;   // (the update alone, or its part of ROM + update)
+    Txt(cia ? T(L"Instalar a atualização 1.2", L"Install the 1.2 update")
+        : atu ? T(L"Atualizar o Pokémon Alola PC", L"Update Pokémon Alola PC") : T(L"Instalar o Pokémon Alola PC", L"Install Pokémon Alola PC"),
         px + 64, y - 2, pw - 64, 32, 20, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
     Txt(std::wstring(L"Sun · Moon · Ultra Sun · Ultra Moon  ·  ") + T(L"versão ", L"version ") + VersaoTxt(gVerPac) + L" alpha",
         px + 64, y + 28, pw - 64, 22, 13, NORMAL, TxSec());
@@ -495,7 +668,8 @@ void Desenha(float W, float H)
                                    : igual ? std::wstring(T(L"Esta pasta já está na versão ", L"This folder is already on version ")) + VersaoTxt(gInst.versao)
                                            : std::wstring(T(L"Encontrei o Alola PC ", L"Found Alola PC ")) + VersaoTxt(gInst.versao) + T(L" neste PC", L" on this PC");
             const std::wstring sub = std::wstring(T(L"Com ", L"With ")) + gInst.jogos + L". " +
-                (gRom.empty() ? (igual ? T(L"\"Atualizar\" confere e repara a instalação.", L"\"Update\" checks and repairs the install.")
+                (gRom.empty() && !gCia.empty() ? T(L"A atualização é instalada no jogo dela, nesta pasta. Os saves continuam.", L"The update goes into its game, in this folder. Your saves stay.")
+                 : gRom.empty() ? (igual ? T(L"\"Atualizar\" confere e repara a instalação.", L"\"Update\" checks and repairs the install.")
                                        : T(L"A ROM não é necessária e os seus saves continuam (é feito um backup antes).", L"No ROM needed and your saves stay (they are backed up first)."))
                               : T(L"Com a ROM escolhida, o jogo dela é adicionado.", L"With the ROM chosen, its game is added."));
             Ret(ix, yy, iw, 64, 4, InfoFundo(), BordaClara());
@@ -533,13 +707,25 @@ void Desenha(float W, float H)
             Icone(0xE711, xx, xy, 10, TxSec(), 30);
             Regiao(xx, xy, 30, 30, 52);
         }
+        // (11/12, v0.7) the 1.2 update: its own field, optional
+        linha(0xE777, T(L"Atualização 1.2 (opcional)", L"1.2 update (optional)"),
+              gCia.empty() ? std::wstring(T(L"O .cia do mesmo jogo, descriptografado. Sem ele, o jogo fica na 1.0.", L"The same game's .cia, decrypted. Without it the game stays 1.0."))
+                           : gCiaNome,
+              gCia.empty() ? std::wstring(T(L"Nenhuma escolhida", L"None chosen")) : gCia, gCia.empty(), 53);
+        if (!gCia.empty())
+        {
+            const float xx = ix + iw - 136 - 32, xy = yy - 80 + 22;
+            Ret(xx, xy, 30, 30, 4, gHover == 54 ? ControleHv() : (gEscuro ? C(0x2D2D2D) : C(0xFBFBFB)));
+            Icone(0xE711, xx, xy, 10, TxSec(), 30);
+            Regiao(xx, xy, 30, 30, 54);
+        }
         linha(0xE838, T(L"Instalar em", L"Install to"),
               gInst.existe ? T(L"A pasta que já tem o jogo", L"The folder that has the game") : T(L"Uma pasta nova ou que já tem o jogo", L"A new folder or one with the game"),
               gDest, false, 51);
         yy += 6;
         Icone(0xE946, ix - 6, yy, 12, TxSec(), 22);
-        Txt(ModoAtualizar() ? T(L"Leva alguns segundos (minutos, se o código nativo precisar ser recompilado). Precisa de uns 100 MB livres.",
-                                L"Takes a few seconds (minutes if the native code has to be rebuilt). Needs about 100 MB free.")
+        Txt(ModoAtualizar() ? T(L"Leva alguns segundos e precisa de uns 300 MB livres. Se o código nativo precisar ser recompilado: alguns minutos e uns 2 GB livres.",
+                                L"Takes a few seconds and needs about 300 MB free. If the native code has to be rebuilt: a few minutes and about 2 GB free.")
                             : T(L"Precisa de cerca de 6 GB livres durante a instalação (3,6 GB depois). Leva uns 8 minutos por jogo.",
                                 L"Needs about 6 GB free during the installation (3.6 GB afterwards). Takes about 8 minutes per game."),
             ix + 20, yy, iw - 20, 22, 12, NORMAL, TxSec());
@@ -719,6 +905,8 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (h == 50 && gEstado == FORM) EscolherRom(w);
         else if (h == 51 && gEstado == FORM) EscolherPasta(w);
         else if (h == 52) { gRom.clear(); gRomNome.clear(); }
+        else if (h == 53 && gEstado == FORM) EscolherCia(w);
+        else if (h == 54) { gCia.clear(); gCiaNome.clear(); }
         else if (h == 60) gDetalhes = !gDetalhes;
         else if (h == 70) Comecar();
         else if (h == 71) Fechar(w);
@@ -727,8 +915,14 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         {
             const std::wstring d = SemBarra(gDest) + L"\\";
             const std::wstring l = Existe(d + kLauncher) ? d + kLauncher : d + kExe;
-            ShellExecuteW(w, L"open", l.c_str(), nullptr, d.c_str(), SW_SHOWNORMAL);
-            DestroyWindow(w);
+            // (v0.7, Astra J09) closed only when it opened; otherwise the reason and the file, and the window stays
+            if ((INT_PTR)ShellExecuteW(w, L"open", l.c_str(), nullptr, d.c_str(), SW_SHOWNORMAL) > 32) DestroyWindow(w);
+            else
+            {
+                gErro = std::wstring(T(L"Não consegui abrir ", L"Could not open ")) + l +
+                        T(L" (sumiu, ou o antivírus bloqueou). Abra a pasta e tente de novo.", L" (missing, or blocked by an antivirus). Open the folder and try again.");
+                MessageBoxW(w, gErro.c_str(), T(L"Instalador", L"Installer"), MB_ICONERROR);
+            }
         }
         return 0;
     }
@@ -741,31 +935,59 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         std::wstring* l = (std::wstring*)lp;
         const std::wstring s = *l;
         delete l;
+        if ((unsigned)wp != gGer) return 0;   // (Astra J04) an older attempt
         Saida(s);
         if (s.rfind(L"P ", 0) == 0)
         {
             const size_t e = s.find(L' ', 2);
             gProg = std::clamp((float)_wtof(s.substr(2, e - 2).c_str()), 0.f, 1.f);
-            if (!gCancelando && e != std::wstring::npos) gEtapa = s.substr(e + 1);
+            // (11/12) ROM + update: the game is the first half of the bar, the update the second
+            if (gCiaDepois) gProg *= 0.5f;
+            else if (gFase1Ok) gProg = 0.5f + gProg * 0.5f;
+            if (!gCancelando && e != std::wstring::npos)
+                gEtapa = (gCiaDepois ? std::wstring(L"1/2 · ") : gFase1Ok ? std::wstring(L"2/2 · ") : std::wstring()) + s.substr(e + 1);
         }
         else if (s.rfind(L"L ", 0) == 0) gLog.push_back(s.substr(2));
+        else if (s.rfind(L"OK ", 0) == 0 && gCiaDepois) { gFase1Ok = true; gLog.push_back(T(L"Jogo instalado. Agora, a atualização 1.2.", L"Game installed. Now the 1.2 update.")); }
         else if (s.rfind(L"OK ", 0) == 0) { gEstado = PRONTO; gProg = 1; gEtapa = gAtualizando ? T(L"Pronto. Os saves continuam.", L"Done. Your saves stay.") : T(L"Pronto. A ROM original já pode ser guardada.", L"Done. The original ROM can now be stored away."); }
         else if (s.rfind(L"ERRO ", 0) == 0 || s.rfind(L"CANCELADO ", 0) == 0)
         {
-            std::wstring msg = s.substr(s.find(L' ') + 1);
-            for (size_t p; (p = msg.find(L"\\n")) != std::wstring::npos;) msg.replace(p, 2, L" ");
+            // (v0.7, Astra J11) the engine escapes "\" as "\\" and a line break as "\n": undone symmetrically, so a path
+            // like D:\novo\nativo.dll stays whole
+            const std::wstring cru = s.substr(s.find(L' ') + 1);
+            std::wstring msg;
+            for (size_t p = 0; p < cru.size(); p++)
+            {
+                if (cru[p] == L'\\' && p + 1 < cru.size() && cru[p + 1] == L'\\') { msg += L'\\'; p++; }
+                else if (cru[p] == L'\\' && p + 1 < cru.size() && cru[p + 1] == L'n') { msg += L' '; p++; }
+                else msg += cru[p];
+            }
             gErro = msg;
-            gEstado = FORM;
             gLog.push_back(msg);
+            // (Astra J04) the form comes back on WM_FIM, once the engine has really ended: no new attempt before that
         }
         else if (!s.empty()) gLog.push_back(s);   // (anything else the engine printed)
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
     case WM_FIM:   // the engine ended
+        if ((unsigned)lp != gGer) return 0;   // (Astra J04) an older attempt
         if (gEntrada) { CloseHandle(gEntrada); gEntrada = nullptr; }
         if (gProc) { CloseHandle(gProc); gProc = nullptr; }
-        if (gEstado == TRABALHO)   // it ended without saying how
+        // (11/12) ROM + update: the game ended well - now the update, on the same folder
+        if (gCiaDepois && gFase1Ok && gEstado == TRABALHO && !gCancelando && gErro.empty())
+        {
+            gCiaDepois = false;
+            gModoCia = true;
+            RefazEstado();
+            Saida(L"fase 2: atualizacao");
+            gEtapa = T(L"2/2 · Instalando a atualização 1.2…", L"2/2 · Installing the 1.2 update…");
+            if (IniciaMotor()) { InvalidateRect(w, nullptr, FALSE); return 0; }
+            gEstado = FORM;   // (could not start the engine: gErro says why)
+        }
+        gCiaDepois = false;
+        if (gEstado == TRABALHO && !gErro.empty()) gEstado = FORM;   // (it said ERRO / CANCELADO)
+        else if (gEstado == TRABALHO)   // it ended without saying how
         {
             gEstado = FORM;
             gErro = std::wstring(T(L"O instalador_motor.exe parou sem terminar (código ", L"instalador_motor.exe stopped before finishing (code ")) + std::to_wstring(wp) + L").";
@@ -789,6 +1011,22 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         gBaixandoPacote = false;
         gCancelando = false;
         Saida(wp ? L"pacote " + v : L"erro " + v);
+        if (wp && (gParaDown || gFecharDepois))   // (cancelled after all: the new installer is never opened, its folder goes)
+        {
+            SHFILEOPSTRUCTW op {};
+            std::wstring dup = SemBarra(v) + L'\0';
+            op.wFunc = FO_DELETE;
+            op.pFrom = dup.c_str();
+            op.fFlags = FOF_NO_UI;
+            SHFileOperationW(&op);
+            gErro = T(L"Atualização cancelada.", L"Update cancelled.");
+            gEstado = FORM;
+            gParaDown = false;
+            if (gFecharDepois || gAuto) { DestroyWindow(w); return 0; }
+            InvalidateRect(w, nullptr, FALSE);
+            return 0;
+        }
+        gParaDown = false;
         if (wp)   // the new version's installer updates the folder (this one may be in it, and must not be running)
         {
             const std::wstring args = L"--pasta \"" + SemBarra(gDest) + L"\" --auto-atualizar";
@@ -811,7 +1049,7 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         KillTimer(w, wp);
         if (wp == 1) { Comecar(); if (gEstado == FORM) { Saida(L"erro " + gErro); DestroyWindow(w); } }
-        else if (wp == 3) { if (gUrlNova.empty()) Comecar(); else ComecaPacote(); if (gEstado == FORM && gAuto) { Saida(L"erro " + gErro); DestroyWindow(w); } }
+        else if (wp == 3 && gEstado == FORM) { if (gUrlNova.empty()) Comecar(); else ComecaPacote(); if (gEstado == FORM && gAuto) { Saida(L"erro " + gErro); DestroyWindow(w); } }
         else if (wp == 2) Fechar(w);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -892,6 +1130,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (gDest.empty()) gDest = Padrao();
     RefazEstado();
     if (const char* r = getenv("INSTALADOR_ROM")) { gRom = Wide(r); ConfereRom(gRom, &gRomNome); }
+    if (const char* c = getenv("INSTALADOR_CIA")) { gCia = Wide(c); ConfereRom(gCia, &gCiaNome); }   // (test aid)
     gAuto = getenv("INSTALADOR_AUTO") != nullptr;
     // (v0.6) --atualizar-online --url <zip> --versao <tag> (from the launcher) / --auto-atualizar (the new version's
     // installer, handed over to): the work starts by itself
@@ -914,7 +1153,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     gDpi = (float)GetDpiForSystem();
     gJan = CreateWindowExW(0, wc.lpszClassName, T(L"Instalador — Pokémon Alola PC", L"Installer — Pokémon Alola PC"),
                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT,
-                           MulDiv(880, (int)gDpi, 96), MulDiv(620, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
+                           MulDiv(880, (int)gDpi, 96), MulDiv(700, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
     gDpi = (float)GetDpiForWindow(gJan);
     if (const char* foto = getenv("INSTALADOR_FOTO"))
     {

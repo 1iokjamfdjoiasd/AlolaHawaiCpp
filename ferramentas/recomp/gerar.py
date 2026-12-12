@@ -421,6 +421,12 @@ def main():
         f.write('__declspec(dllexport) const uint32_t recomp_t_addr[] = {' + (', '.join(f'0x{a:08X}u' for a, _ in Tt) or '0') + '};\n')
         f.write('__declspec(dllexport) void (*const recomp_t_fn[])(Cpu*) = {' + (', '.join(n for _, n in Tt) or '0') + '};\n')
         f.write(f'__declspec(dllexport) const uint32_t recomp_code_lo = 0x{lo:08X}u, recomp_code_hi = 0x{hi:08X}u;\n')
+        # (05/12, v0.7) fingerprint of the code this DLL was translated from (FNV-1a 64 over [lo, hi)): the exe compares it
+        # with the code in memory and uses the DLL of THAT version (1.0 / the 1.2 update); a DLL never patches another one
+        hsh = 0xCBF29CE484222325
+        for byte in code:
+            hsh = ((hsh ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+        f.write(f'__declspec(dllexport) const uint64_t recomp_code_hash = 0x{hsh:016X}ull;\n')
         # modules
         f.write(f'__declspec(dllexport) const int recomp_mod_count = {len(mods)};\n')
         f.write('__declspec(dllexport) uint32_t recomp_modbase[256];\n')
