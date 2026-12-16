@@ -1250,6 +1250,15 @@ static bool ModHasCode(const fs_m::path& dir)
     std::error_code ec;
     return fs_m::exists(dir / "exefs", ec) || fs_m::exists(dir / "code.ips", ec) || fs_m::exists(dir / "code.bin", ec);
 }
+// (16/12, v0.7.1, Astra issue #29) the LayeredFS only reads <mod>\romfs\ or <mod>\romfs_ext\: a mod folder without
+// either one (e.g. the zip's romfs folder itself put in the library) was "turned on" and the game stayed untouched
+static bool ModTemRomfs(const fs_m::path& dir)
+{
+    std::error_code ec;
+    return fs_m::is_directory(dir / "romfs", ec) || fs_m::is_directory(dir / "romfs_ext", ec);
+}
+static std::string gModErro;    // why the last ModSet refused (shown in the toast)
+static std::string gModNoBoot;  // the mod that was active when the game started (what the LayeredFS really mounted)
 static std::vector<std::string> ModListDisco();
 static std::vector<std::string> ModList()
 {
@@ -1288,6 +1297,26 @@ static bool ModSet(const std::string& name)
     // (04/12, v0.3, Astra 6ª #22) the chosen mod must exist before the active one is moved away
     const fs_m::path src = name.empty() ? fs_m::path() : lib / fs_m::path(Widen(name));
     if (!name.empty() && !fs_m::is_directory(src, ec)) { fprintf(stderr, "mods: %s não existe na biblioteca\n", name.c_str()); return false; }
+    // a mod without romfs\ is refused BEFORE the active one is moved away (the active one stays as it is)
+    gModErro.clear();
+    if (!name.empty() && !ModTemRomfs(src) && !ModHasCode(src))
+    {
+        std::string dica;   // one level below? (zips from GitHub often come with one more folder around)
+        for (const auto& e : fs_m::directory_iterator(src, ec))
+            if (e.is_directory() && ModTemRomfs(e.path())) { dica = Narrow(e.path().filename().wstring()); break; }
+        if (_wcsicmp(src.filename().c_str(), L"romfs") == 0)
+            gModErro = T("Esta pasta é o próprio romfs: crie uma pasta com o nome do mod e ponha o romfs dentro dela",
+                         "This folder is the romfs itself: make a folder with the mod's name and put the romfs inside it");
+        else if (!dica.empty())
+            gModErro = T("O romfs está um nível abaixo: mova a pasta \"", "The romfs is one level below: move the \"") + dica +
+                       T("\" para a pasta de mods", "\" folder into the mods folder");
+        else
+            gModErro = T("Falta a pasta romfs dentro do mod (mods\\<jogo>\\NomeDoMod\\romfs\\...)",
+                         "The mod has no romfs folder inside (mods\\<game>\\ModName\\romfs\\...)");
+        fprintf(stderr, "mods: %s recusado: sem romfs\\ nem romfs_ext\\ dentro%s%s\n", name.c_str(), dica.empty() ? "" : "; está em ",
+                dica.c_str());
+        return false;
+    }
     fs_m::path back;   // where the previously active mod went (empty: there was none)
     if (fs_m::exists(act, ec))
     {
@@ -1326,6 +1355,7 @@ static void ModReadme()
     if (fs_m::exists(r, ec)) return;
     std::ofstream f(r);
     f << "Mods / Mods\n\nCada mod fica numa pasta aqui dentro, com a pasta romfs\\ do mod (texturas, modelos, textos).\n"
+         "Exemplo / Example: NomeDoMod\\romfs\\a\\0\\3\\2  (NÃO / NOT: romfs\\a\\0\\3\\2 direto aqui / directly here)\n"
          "Ligue no menu do jogo (Esc > Jogo > Mods) e reinicie o jogo. Só um mod fica ativo por vez.\n"
          "Mods de código (pasta exefs\\ ou code.ips) NÃO funcionam: o código do jogo é recompilado.\n\n"
          "Each mod is a folder in here, with the mod's romfs\\ folder (textures, models, text).\n"
@@ -2924,7 +2954,7 @@ static void ApplyInterp()
 // (0.5, Astra F10) Tela > Tela dinâmica for the scene of now: the battle's layout (the player's kept aside in
 // gLayoutKeep) or the player's back. Called when the scene changes AND when the option changes in the menu (turning
 // it off in a battle used to leave the battle layout on; 1 -> 2 in a battle did nothing until the next battle)
-static void ReiniciaJogo() { Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); }
+static void ReiniciaJogo() { gModNoBoot = ModActiveNameDisco(); Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); }
 static void TelaDinamica()
 {
     if (gCfg.dualWindow || gPhoto.on) return;
@@ -3032,17 +3062,24 @@ static std::vector<MenuItem> BuildItems(int page)
             it.push_back(Titulo(T("MODS", "MODS")));
             const std::string active = ModActiveName();
             const std::vector<std::string> mods = ModList();   // (one list: begin / end of two different temporaries crashed)
-            it.push_back({ T("Jogo original (sem mod)", "Original game (no mod)"), active.empty() ? T("Ativo", "Active") : "", nullptr,
+            // (16/12) "Ativo" only when the game started with it; chosen but not restarted yet = "Ativo ao reiniciar"
+            const std::string rotAtivo = active == gModNoBoot ? T("Ativo", "Active") : T("Ativo ao reiniciar", "Active after restart");
+            it.push_back({ T("Jogo original (sem mod)", "Original game (no mod)"), active.empty() ? rotAtivo : "", nullptr,
                            [] { if (ModSet("")) Toast(T("Sem mod: reinicie o jogo (Início > Reiniciar)", "No mod: restart the game (Home > Restart)")); }, false,
                            T("Trocar de mod vale ao reiniciar o jogo.", "Changing the mod takes effect when the game restarts.") });
             if (!active.empty() && std::find(mods.begin(), mods.end(), active) == mods.end())
-                it.push_back({ active, T("Ativo", "Active"), nullptr, nullptr, false, T("O mod que está em uso agora", "The mod in use now") });
+                it.push_back({ active, ModTemRomfs(ModActiveDir()) ? rotAtivo : T("Ativo, mas sem romfs", "Active, but no romfs"), nullptr, nullptr, false,
+                               ModTemRomfs(ModActiveDir()) ? T("O mod que está em uso agora", "The mod in use now")
+                                                           : T("Este mod não tem a pasta romfs dentro: o jogo não muda", "This mod has no romfs folder inside: the game does not change") });
             for (const std::string& m : mods)
             {
-                const bool code = ModHasCode(ModLibDir() / fs_m::path(Widen(m)));
-                it.push_back({ m, code ? T("tem código: não funciona", "has code: will not work") : T("Ligar", "Turn on"), nullptr,
-                               [m] { if (ModSet(m)) Toast(T("Mod ligado: reinicie o jogo (Início > Reiniciar)", "Mod on: restart the game (Home > Restart)")); }, false,
-                               T("Liga este mod (o que estava ativo volta para a biblioteca)", "Turns this mod on (the active one goes back to the library)") });
+                const fs_m::path dir = ModLibDir() / fs_m::path(Widen(m));
+                const bool code = ModHasCode(dir), semRomfs = !code && !ModTemRomfs(dir);
+                it.push_back({ m, code ? T("tem código: não funciona", "has code: will not work") : semRomfs ? T("falta a pasta romfs", "romfs folder missing") : T("Ligar", "Turn on"), nullptr,
+                               [m] { if (ModSet(m)) Toast(T("Mod ligado: reinicie o jogo (Início > Reiniciar)", "Mod on: restart the game (Home > Restart)"));
+                                     else if (!gModErro.empty()) Toast(gModErro, 6000); }, false,
+                               semRomfs ? T("O jogo só lê o mod pela pasta romfs: NomeDoMod\\romfs\\...", "The game only reads the mod through its romfs folder: ModName\\romfs\\...")
+                                        : T("Liga este mod (o que estava ativo volta para a biblioteca)", "Turns this mod on (the active one goes back to the library)") });
             }
             it.push_back({ T("Abrir a pasta de mods", "Open the mods folder"), "", nullptr, [] { ModReadme(); OpenPath(Narrow(ModLibDir().wstring())); }, false,
                            T("Uma pasta por mod, com a pasta romfs do mod dentro. Mods de código (exefs) não funcionam aqui", "One folder per mod, with the mod's romfs folder inside. Code mods (exefs) do not work here") });
@@ -6138,6 +6175,10 @@ int main(int argc, char** argv)
     // main program while it runs, so a later reading differs inside the same version
     gAssinatura = AssinaturaCodigo();
     fprintf(stderr, "program_id=%016llX\n", (unsigned long long)gProgramId);
+    gModNoBoot = ModActiveNameDisco();
+    if (!gModNoBoot.empty())
+        fprintf(stderr, "mods: no início = %s (%s)\n", gModNoBoot.c_str(),
+                ModTemRomfs(ModActiveDir()) ? "com romfs" : "SEM romfs: o jogo não vai mudar");
 #ifdef PORTE_GAME_UM
     // the four Alola games: the window says which one is running
     if (const Jogos::Jogo* j = Jogos::Por(gProgramId))
