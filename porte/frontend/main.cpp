@@ -1271,6 +1271,15 @@ static bool ModHasCode(const fs_m::path& dir)
     std::error_code ec;
     return fs_m::exists(dir / "exefs", ec) || fs_m::exists(dir / "code.ips", ec) || fs_m::exists(dir / "code.bin", ec);
 }
+// (16/12, v0.7.1, Astra issue #29) the LayeredFS only reads <mod>\romfs\ or <mod>\romfs_ext\: a mod folder without
+// either one (e.g. the zip's romfs folder itself put in the library) was "turned on" and the game stayed untouched
+static bool ModTemRomfs(const fs_m::path& dir)
+{
+    std::error_code ec;
+    return fs_m::is_directory(dir / "romfs", ec) || fs_m::is_directory(dir / "romfs_ext", ec);
+}
+static std::string gModErro;    // why the last ModSet refused (shown in the toast)
+static std::string gModNoBoot;  // the mod that was active when the game started (what the LayeredFS really mounted)
 static std::vector<std::string> ModListDisco();
 static std::vector<std::string> ModList()
 {
@@ -1309,6 +1318,26 @@ static bool ModSet(const std::string& name)
     // (04/12, v0.3, Astra 6ª #22) the chosen mod must exist before the active one is moved away
     const fs_m::path src = name.empty() ? fs_m::path() : lib / fs_m::path(Widen(name));
     if (!name.empty() && !fs_m::is_directory(src, ec)) { fprintf(stderr, "mods: %s não existe na biblioteca\n", name.c_str()); return false; }
+    // a mod without romfs\ is refused BEFORE the active one is moved away (the active one stays as it is)
+    gModErro.clear();
+    if (!name.empty() && !ModTemRomfs(src) && !ModHasCode(src))
+    {
+        std::string dica;   // one level below? (zips from GitHub often come with one more folder around)
+        for (const auto& e : fs_m::directory_iterator(src, ec))
+            if (e.is_directory() && ModTemRomfs(e.path())) { dica = Narrow(e.path().filename().wstring()); break; }
+        if (_wcsicmp(src.filename().c_str(), L"romfs") == 0)
+            gModErro = T("Esta pasta é o próprio romfs: crie uma pasta com o nome do mod e ponha o romfs dentro dela",
+                         "This folder is the romfs itself: make a folder with the mod's name and put the romfs inside it");
+        else if (!dica.empty())
+            gModErro = T("O romfs está um nível abaixo: mova a pasta \"", "The romfs is one level below: move the \"") + dica +
+                       T("\" para a pasta de mods", "\" folder into the mods folder");
+        else
+            gModErro = T("Falta a pasta romfs dentro do mod (mods\\<jogo>\\NomeDoMod\\romfs\\...)",
+                         "The mod has no romfs folder inside (mods\\<game>\\ModName\\romfs\\...)");
+        fprintf(stderr, "mods: %s recusado: sem romfs\\ nem romfs_ext\\ dentro%s%s\n", name.c_str(), dica.empty() ? "" : "; está em ",
+                dica.c_str());
+        return false;
+    }
     fs_m::path back;   // where the previously active mod went (empty: there was none)
     if (fs_m::exists(act, ec))
     {
@@ -1347,6 +1376,7 @@ static void ModReadme()
     if (fs_m::exists(r, ec)) return;
     std::ofstream f(r);
     f << "Mods / Mods\n\nCada mod fica numa pasta aqui dentro, com a pasta romfs\\ do mod (texturas, modelos, textos).\n"
+         "Exemplo / Example: NomeDoMod\\romfs\\a\\0\\3\\2  (NÃO / NOT: romfs\\a\\0\\3\\2 direto aqui / directly here)\n"
          "Ligue no menu do jogo (Esc > Jogo > Mods) e reinicie o jogo. Só um mod fica ativo por vez.\n"
          "Mods de código (pasta exefs\\ ou code.ips) NÃO funcionam: o código do jogo é recompilado.\n\n"
          "Each mod is a folder in here, with the mod's romfs\\ folder (textures, models, text).\n"
@@ -1401,7 +1431,10 @@ struct MenuItem
     std::string secao;       // a title over it on the first view ("VELOCIDADE"...), shown when it changes
     int estilo = 0;          // buttons: 1 = main (accent), 2 = danger (red); cards: 1 = the chosen one
     int slot = -1;           // state cards: the slot; layout cards: the layout; presets: the preset
+    int selo = 0;            // (16/12) a tag next to the name: S_Beta, S_Instavel... (0 = none)
 };
+// (16/12) the tags of features still being finished (drawn as a small pill next to the name, explained in the description)
+enum { S_Nenhum = 0, S_Beta, S_Instavel, S_Experimental, S_Novo };
 // (0.5) the kinds of things on a tab
 enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress, K_Slider };
 static double NowSec();   // (defined with the presentation code)
@@ -3007,7 +3040,7 @@ static void ApplyInterp()
 // (0.5, Astra F10) Tela > Tela dinâmica for the scene of now: the battle's layout (the player's kept aside in
 // gLayoutKeep) or the player's back. Called when the scene changes AND when the option changes in the menu (turning
 // it off in a battle used to leave the battle layout on; 1 -> 2 in a battle did nothing until the next battle)
-static void ReiniciaJogo() { Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); }
+static void ReiniciaJogo() { gModNoBoot = ModActiveNameDisco(); Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); }
 static void TelaDinamica()
 {
     if (gCfg.dualWindow || gPhoto.on || gCfg.telaUnica) return;   // (v0.8: the Tela única decides the layout then)
@@ -3327,19 +3360,27 @@ static std::vector<MenuItem> BuildItems(int page)
         }
         {
             it.push_back(Titulo(T("MODS", "MODS")));
+            it.back().selo = S_Instavel;   // (16/12) the mods manager: unstable (user, 16/12)
             const std::string active = ModActiveName();
             const std::vector<std::string> mods = ModList();   // (one list: begin / end of two different temporaries crashed)
-            it.push_back({ T("Jogo original (sem mod)", "Original game (no mod)"), active.empty() ? T("Ativo", "Active") : "", nullptr,
+            // (16/12) "Ativo" only when the game started with it; chosen but not restarted yet = "Ativo ao reiniciar"
+            const std::string rotAtivo = active == gModNoBoot ? T("Ativo", "Active") : T("Ativo ao reiniciar", "Active after restart");
+            it.push_back({ T("Jogo original (sem mod)", "Original game (no mod)"), active.empty() ? rotAtivo : "", nullptr,
                            [] { if (ModSet("")) Toast(T("Sem mod: reinicie o jogo (Início > Reiniciar)", "No mod: restart the game (Home > Restart)")); }, false,
                            T("Trocar de mod vale ao reiniciar o jogo.", "Changing the mod takes effect when the game restarts.") });
             if (!active.empty() && std::find(mods.begin(), mods.end(), active) == mods.end())
-                it.push_back({ active, T("Ativo", "Active"), nullptr, nullptr, false, T("O mod que está em uso agora", "The mod in use now") });
+                it.push_back({ active, ModTemRomfs(ModActiveDir()) ? rotAtivo : T("Ativo, mas sem romfs", "Active, but no romfs"), nullptr, nullptr, false,
+                               ModTemRomfs(ModActiveDir()) ? T("O mod que está em uso agora", "The mod in use now")
+                                                           : T("Este mod não tem a pasta romfs dentro: o jogo não muda", "This mod has no romfs folder inside: the game does not change") });
             for (const std::string& m : mods)
             {
-                const bool code = ModHasCode(ModLibDir() / fs_m::path(Widen(m)));
-                it.push_back({ m, code ? T("tem código: não funciona", "has code: will not work") : T("Ligar", "Turn on"), nullptr,
-                               [m] { if (ModSet(m)) Toast(T("Mod ligado: reinicie o jogo (Início > Reiniciar)", "Mod on: restart the game (Home > Restart)")); }, false,
-                               T("Liga este mod (o que estava ativo volta para a biblioteca)", "Turns this mod on (the active one goes back to the library)") });
+                const fs_m::path dir = ModLibDir() / fs_m::path(Widen(m));
+                const bool code = ModHasCode(dir), semRomfs = !code && !ModTemRomfs(dir);
+                it.push_back({ m, code ? T("tem código: não funciona", "has code: will not work") : semRomfs ? T("falta a pasta romfs", "romfs folder missing") : T("Ligar", "Turn on"), nullptr,
+                               [m] { if (ModSet(m)) Toast(T("Mod ligado: reinicie o jogo (Início > Reiniciar)", "Mod on: restart the game (Home > Restart)"));
+                                     else if (!gModErro.empty()) Toast(gModErro, 6000); }, false,
+                               semRomfs ? T("O jogo só lê o mod pela pasta romfs: NomeDoMod\\romfs\\...", "The game only reads the mod through its romfs folder: ModName\\romfs\\...")
+                                        : T("Liga este mod (o que estava ativo volta para a biblioteca)", "Turns this mod on (the active one goes back to the library)") });
             }
             it.push_back({ T("Abrir a pasta de mods", "Open the mods folder"), "", nullptr, [] { ModReadme(); OpenPath(Narrow(ModLibDir().wstring())); }, false,
                            T("Uma pasta por mod, com a pasta romfs do mod dentro. Mods de código (exefs) não funcionam aqui", "One folder per mod, with the mod's romfs folder inside. Code mods (exefs) do not work here") });
@@ -3492,6 +3533,7 @@ static std::vector<MenuItem> BuildItems(int page)
                              "Extra frames between the game's pictures (it stays at 30). 200 = our default. Takes effect on restart or state load") });
             { std::vector<std::string> o; for (int rr : rates) o.push_back(rateName(rr)); if (cur == NR) o.push_back(val); it.back().opts = o; it.back().optIdx = cur; }
             it.back().def = "200 FPS";
+            it.back().selo = S_Beta;   // (16/12) the interpolation: beta (user)
             const int fine = gCfg.interpFps > 0 ? gCfg.interpFps : gCfg.interpFps < 0 ? std::max(60, MonitorHz()) : 0;
             it.push_back({ T("FPS personalizado", "Custom FPS"), fine ? std::to_string(fine) + " FPS" : T("(interpolação desligada)", "(interpolation off)"),
                            [](int d) {
@@ -3502,6 +3544,7 @@ static std::vector<MenuItem> BuildItems(int page)
                            T("Ajuste fino de 5 em 5 FPS (60 a 400), para casar com o seu monitor (ex.: 75, 100, 180). Vale ao reiniciar ou ao carregar um estado",
                              "Fine adjustment in steps of 5 FPS (60 to 400), to match your monitor (e.g. 75, 100, 180). Takes effect on restart or state load") });
             it.back().bar = fine ? (fine - 60) / 340.f : 0.f;
+            it.back().selo = S_Beta;
             it.push_back({ T("Ajuste automático do FPS", "Automatic FPS adjustment"), OnOff(gCfg.autoBudget), [](int) { gCfg.autoBudget = !gCfg.autoBudget; }, nullptr, false,
                            T("Ligado: quando o PC não dá conta, a interpolação gera menos quadros para o jogo não ficar lento. Desligado: sempre o FPS escolhido",
                              "On: when the PC cannot keep up, the interpolation makes fewer frames so the game does not slow down. Off: always the chosen FPS") });
@@ -3673,10 +3716,12 @@ static std::vector<MenuItem> BuildItems(int page)
                        [](int) { gCfg.telaUnica = !gCfg.telaUnica; if (gCfg.telaUnica) TelaUnicaAplica(true); else TelaUnicaRestaura(); }, nullptr, false,
                        T("A tela de baixo aparece quando o jogo precisa dela (batalha, menus) e some quando é só o mapa. Segure E para espiar",
                          "The bottom screen shows when the game needs it (battles, menus) and hides when it is just the map. Hold E to peek") });
+        it.back().selo = S_Experimental;   // (16/12, v0.8) Tela única: experimental (user)
         it.push_back({ T("Rotom minimap", "Rotom minimap"), OnOff(gCfg.rotomMinimapa),
                        [](int) { gCfg.rotomMinimapa = !gCfg.rotomMinimapa; TelaUnicaAplica(true); }, nullptr, false,
                        T("Com a Tela única: andando, a tela do Rotom (mapa, falas e perguntas) fica pequena no canto de cima; dá para clicar nela",
                          "With Single screen: while walking, the Rotom's screen (map, talk and questions) stays small in the top corner; it can be clicked") });
+        it.back().selo = S_Instavel;   // Rotom minimap: unstable (user)
         if (gCfg.telaUnica)
         {
             const std::string cena = gCenaAtual.empty() ? T("nenhuma", "none") : gCenaAtual;
@@ -3694,6 +3739,7 @@ static std::vector<MenuItem> BuildItems(int page)
                            }, false,
                            T("Arrume as duas telas do seu jeito para a cena de agora; a Tela única passa a usar isso sempre que ela aparecer",
                              "Arrange both screens your way for the scene now; Single screen uses it whenever that scene shows") });
+            it.back().selo = S_Experimental;   // part of the Tela única
             // (v0.8) the layer and the hidden screen straight from the menu; a scene not customized yet starts from
             // what is on the screen now
             static auto cenaAtualOuNova = []() -> std::array<int, 11>& {
@@ -4675,6 +4721,22 @@ static void DrawMenu(int w, int h)
     gMenu.barRects.assign(n, Rect { 0, 0, 0, 0 });
     for (int i = 0; i < n; i++) if (L[i].w > 0) gMenu.navRects[i] = { V.x + L[i].x, V.y + L[i].y, L[i].w, L[i].h };
 
+    // (16/12) the tag pill: its name, its colour; SeloW = how wide it is (0 = no tag), SeloDraw = draws it at (x, centre y)
+    auto seloNome = [](int t) -> std::string {
+        switch (t) { case S_Beta: return "BETA"; case S_Instavel: return T("INSTÁVEL", "UNSTABLE");
+                     case S_Experimental: return T("EXPERIMENTAL", "EXPERIMENTAL"); case S_Novo: return T("NOVO", "NEW"); default: return ""; }
+    };
+    auto seloCor = [&](int t) -> Color {
+        switch (t) { case S_Beta: return Hex(0xd08a1e); case S_Instavel: return pal.danger; case S_Experimental: return Hex(0x7a5cc8); default: return pal.accent; }
+    };
+    const float seloFs = 11 * s;
+    auto seloW = [&](int t) -> float { return t ? TextWidth(seloNome(t), seloFs, F_Bold) + 14 * s : 0.f; };
+    auto seloDraw = [&](int t, float x, float cy) {
+        if (!t) return;
+        const float w = seloW(t), h = seloFs + 8 * s;
+        RoundRect({ x, cy - h / 2, w, h }, h / 2, seloCor(t));
+        Text(seloNome(t), x + 7 * s, cy - seloFs * 0.62f, seloFs, Hex(0xffffff), 0, F_Bold);
+    };
     // ---- drawing each thing
     const Color ring = pal.accent;
     for (int i = 0; i < n; i++)
@@ -4689,6 +4751,7 @@ static void DrawMenu(int w, int h)
         {
         case K_Title:
             Text(it.label, r.x, r.y + 2 * s, 15 * s, pal.h2, 0, F_Bold);
+            seloDraw(it.selo, r.x + TextWidth(it.label, 15 * s, F_Bold) + 10 * s, r.y + 2 * s + 15 * s * 0.55f);
             break;
         case K_Text:
         {
@@ -4865,7 +4928,9 @@ static void DrawMenu(int w, int h)
             else if (it.activate)
                 Text("›", valueX, cy - fs * 0.6f, fs * 1.1f, sel ? pal.accent : pal.dim, 2, F_Bold);
             const std::string lbl = it.label;
-            Text(lbl, r.x + 18 * s, cy - fs * 0.58f, Fit(lbl, fs, std::max(40 * s, labelMax)), interactive ? pal.text : pal.dim, 0, F_Text);
+            const float sw = seloW(it.selo), lfs = Fit(lbl, fs, std::max(40 * s, labelMax - (sw ? sw + 10 * s : 0)));
+            Text(lbl, r.x + 18 * s, cy - fs * 0.58f, lfs, interactive ? pal.text : pal.dim, 0, F_Text);
+            seloDraw(it.selo, r.x + 18 * s + TextWidth(lbl, lfs, F_Text) + 10 * s, cy);
             if (!it.sub.empty()) Text(it.sub, r.x + 18 * s, r.y + 40 * s, Fit(it.sub, 12 * s, std::max(40 * s, labelMax)), pal.h2, 0, F_Bold);
             if (it.bar >= 0)
             {
@@ -4910,6 +4975,14 @@ static void DrawMenu(int w, int h)
         if (body.empty())
             body = "";   // (no generic button hints: the user's rule for the new menu)
         if (it.kind == K_Chip) body = T("Nesta parte: ", "In here: ") + it.hint;
+        // (16/12) what the tag means, after the description
+        static const char* seloTxtPt[] = { "", "Beta: funciona, mas ainda está sendo terminado; pode ter defeitos.",
+                                           "Instável: pode travar ou dar defeito; salve o jogo antes de usar.",
+                                           "Experimental: teste; pode mudar ou sair numa próxima versão.", "Novo nesta versão." };
+        static const char* seloTxtEn[] = { "", "Beta: works, but is still being finished; it may have bugs.",
+                                           "Unstable: may crash or misbehave; save the game before using it.",
+                                           "Experimental: a test; it may change or go away in a later version.", "New in this version." };
+        if (it.selo > 0 && it.selo <= S_Novo) body += (body.empty() ? "" : "\n\n") + std::string((EN() ? seloTxtEn : seloTxtPt)[it.selo]);
         for (const std::string& l : Wrap(body, 14 * s, pw))
         {
             if (yy > A.y + A.h - 60 * s) break;
@@ -6526,6 +6599,10 @@ int main(int argc, char** argv)
     // main program while it runs, so a later reading differs inside the same version
     gAssinatura = AssinaturaCodigo();
     fprintf(stderr, "program_id=%016llX\n", (unsigned long long)gProgramId);
+    gModNoBoot = ModActiveNameDisco();
+    if (!gModNoBoot.empty())
+        fprintf(stderr, "mods: no início = %s (%s)\n", gModNoBoot.c_str(),
+                ModTemRomfs(ModActiveDir()) ? "com romfs" : "SEM romfs: o jogo não vai mudar");
 #ifdef PORTE_GAME_UM
     // the four Alola games: the window says which one is running
     if (const Jogos::Jogo* j = Jogos::Por(gProgramId))

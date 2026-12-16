@@ -7,31 +7,31 @@
     {
       "id": "rom-um",
       "label": "Your Pokémon Ultra Moon ROM (.3ds, decrypted)",
-      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "help": "A decrypted dump (.3ds or .cci) of your own cartridge or digital copy. Pick the base game here, not the update.",
       "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
     },
     {
       "id": "rom-us",
       "label": "Your Pokémon Ultra Sun ROM (.3ds, decrypted)",
-      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "help": "A decrypted dump (.3ds or .cci) of your own cartridge or digital copy. Pick the base game here, not the update.",
       "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
     },
     {
       "id": "rom-sun",
       "label": "Your Pokémon Sun ROM (.3ds, decrypted)",
-      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "help": "A decrypted dump (.3ds or .cci) of your own cartridge or digital copy. Pick the base game here, not the update.",
       "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
     },
     {
       "id": "rom-moon",
       "label": "Your Pokémon Moon ROM (.3ds, decrypted)",
-      "help": "A decrypted dump of your own cartridge or digital copy (base game, no update).",
+      "help": "A decrypted dump (.3ds or .cci) of your own cartridge or digital copy. Pick the base game here, not the update.",
       "formats": [{ "type": "file", "extensions": ["3ds", "cci"] }]
     },
     {
       "id": "upd-um",
       "label": "Optional: your Pokémon Ultra Moon 1.2 update (.cia, decrypted)",
-      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "help": "You can skip this. The 1.2 update dumped from your own console (decrypted .cia). Without it the game runs as 1.0. To add it later: ⋯ > Setup Options > Add-ons > Set Up. Your in-game save is kept.",
       "role": "update",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["cia"] }]
@@ -39,7 +39,7 @@
     {
       "id": "upd-us",
       "label": "Optional: your Pokémon Ultra Sun 1.2 update (.cia, decrypted)",
-      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "help": "You can skip this. The 1.2 update dumped from your own console (decrypted .cia). Without it the game runs as 1.0. To add it later: ⋯ > Setup Options > Add-ons > Set Up. Your in-game save is kept.",
       "role": "update",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["cia"] }]
@@ -47,7 +47,7 @@
     {
       "id": "upd-moon",
       "label": "Optional: your Pokémon Moon 1.2 update (.cia, decrypted)",
-      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "help": "You can skip this. The 1.2 update dumped from your own console (decrypted .cia). Without it the game runs as 1.0. To add it later: ⋯ > Setup Options > Add-ons > Set Up. Your in-game save is kept.",
       "role": "update",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["cia"] }]
@@ -55,7 +55,7 @@
     {
       "id": "upd-sun",
       "label": "Optional: your Pokémon Sun 1.2 update (.cia, decrypted)",
-      "help": "The 1.2 update dumped from your own console. Without it the game runs as 1.0.",
+      "help": "You can skip this. The 1.2 update dumped from your own console (decrypted .cia). Without it the game runs as 1.0. To add it later: ⋯ > Setup Options > Add-ons > Set Up. Your in-game save is kept.",
       "role": "update",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["cia"] }]
