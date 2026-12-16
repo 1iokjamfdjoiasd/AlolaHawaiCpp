@@ -1,86 +1,74 @@
-# AlolaHawaiCpp
+# Alola PC · AlolaHawaiCpp
+
+Play **Pokémon Sun, Moon, Ultra Sun and Ultra Moon** on Windows using your own decrypted US game dumps. The installer recompiles the game's ARM code on your PC. All four games share one launcher.
+
+**[Download the latest release](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases/latest)** · [Installation](#installation) · [Translation mods](#translation-mods) · [How it works](#how-it-works) · [Report a bug](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/issues)
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-A static recompilation toolkit and PC frontend for a family of Nintendo 3DS titles released in 2016–2017
-(the "Alola" generation: Sun, Moon, Ultra Sun and Ultra Moon, USA versions).
+> **Alpha software.** Back up your saves before trying a new version. You may still see visual glitches or hear occasional audio stutters.
+>
+> This repository includes no game code, assets, ROMs, updates or keys. Please use your own dumps. Requests for game files or keys will be closed.
 
-The game's ARM code is translated to C **on your own PC, from your own game dump**, compiled into a native
-library, and run inside a modified [Azahar](https://github.com/azahar-emu/azahar) core with a custom frontend.
+## Installation
 
-> **This repository contains no game code, no game assets, no ROMs and no keys.**
-> You must own the game and dump it yourself from your own console (decrypted `.3ds`).
-> Requests for ROMs, keys or download links will be closed without reply.
+You'll need 64-bit Windows 10 or 11, a CPU with SSE4.2, a Vulkan-capable GPU with an up-to-date driver, and about 6 GB of free space during installation.
 
-> **This is a personal project.** It is developed in my free time, mainly so my friends and I can play.
-> There is no schedule and no guarantee of support: **once I decide it is good enough, updates may stop
-> without notice.** The code stays available under the GPL, so anyone is free to fork it and continue.
+1. Download and extract the **Windows install-or-update ZIP** from [Releases](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases/latest).
+2. Run `Instalador.exe`. Choose your decrypted base game, select an installation folder and click **Install**. The installer builds the native game library locally, which can take several minutes.
+3. Open `Pokemon Alola PC.exe`, select your game and press **Play**. Press **Esc** in the game to open the PC menu.
+
+### Official game update 1.2
+
+Starting with **Alola PC v0.7.0-alpha**, all four games support their respective 1.2 updates. In `Instalador.exe`, choose your own decrypted update `.cia` under **1.2 update (optional)**. Make sure it matches the game you selected. You can add it during installation or run the installer again later. The base game runs as 1.0 without it.
+
+**On RecompLauncher**, the setup step asks for each game's 1.2 update on its **Add-ons** page (you can skip it). If the game is already installed, open its page and choose **⋯ → Setup Options → Add-ons → Set Up**, then pick your update. Your in-game save is kept.
+
+### Updating Alola PC
+
+The launcher checks GitHub for releases and offers an **Update** button. It backs up your saves before replacing files. To update manually, extract the latest ZIP and run `Instalador.exe`. It detects your installation and offers **Update**. You can reuse the installed game without selecting the ROM again.
+
+## Playing on PC
+
+- **Graphics** — Choose a higher internal resolution, 16:9 widescreen and FXAA. Frame interpolation smooths motion while preserving the game's timing at 100% speed. The number of extra frames varies by scene and hardware.
+- **Controls** — Use a keyboard or controller, with Xbox or PlayStation prompts in the game's menus. For motion controls such as Poké Finder, use a supported controller's gyroscope or the right stick.
+- **Photo mode** — Press **F9** with interpolation enabled to pause and explore the current frame with a free camera. Hide the interface and press **F12** to take a screenshot.
+- **PC menu** — Press **Esc** or the controller's Guide button for screen layouts, audio, controls, save states and achievements. The menu is available in English and Portuguese.
+- **Discord Rich Presence** — Turn it off under **System** if you prefer.
+
+## Translation mods
+
+Alola PC supports **RomFS file replacements**, including compatible fan translations. The PC menu language and the game's dialogue language are separate settings.
+
+1. Launch the game you want to mod. Press **Esc → Home** and scroll past the save states to **Mods**.
+2. Click **Open the mods folder**. Extract the mod there so its folder contains `romfs` directly. For example, `My Translation/romfs/a/...`. Do not put the `romfs` folder by itself in the mods folder: since v0.7.1 the menu shows **romfs folder missing** for it and explains what to move.
+3. Select the mod in **Home → Mods**, turn it on and choose **Home → Restart**.
+
+Only one mod can be active per game. To turn it off, choose **Original game (no mod)** and restart. Check that the translation matches your game and update version. Mods that require executable patches such as `exefs`, `code.ips` or `code.bin` are unsupported.
+
+## How it works
+
+The installer translates ARM11 game code from your dump into C and compiles it into a native x86-64 library. A modified [Azahar](https://github.com/azahar-emu/azahar) core runs that library and provides Vulkan graphics, DSP audio emulation and 3DS system services. Alola PC adds its own launcher, menus, controls, frame interpolation and presentation code.
+
+Almost all game code runs from the recompiled library. The interpreter handles the rest, so code the translator misses still works. Reaching 100% native code is not a goal: what matters is how the game plays on PC. Replacing Azahar is outside the current plan.
+
+## Project direction
+
+I'm focusing on the PC experience: near-perfect frame interpolation, fewer bugs, stability, and making both 3DS screens comfortable to use on PC. A single-screen layout is in development. The goal is to keep the information and touch controls you need within reach during exploration and battles.
+
+I work on this project in my free time, mainly so my friends and I can play. Once the four games are stable and the features I set out to build are complete, I plan to end active maintenance. There is no fixed schedule. The source will remain available under the GPL for anyone who wants to continue development.
+
+### Bug reports
+
+Please [open an issue](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/issues) with your game, game update version, Alola PC version, and steps to reproduce the issue. For performance problems, include the scene, speed limit, CPU clock setting and interpolation target. If you use a mod, mention which one.
 
 > **This project was made with AI.** The code, tools and research in this repository were written by an AI
 > (Claude, by Anthropic, through Claude Code), directed and play-tested by me. Expect rough edges, and please
 > report what you find in the issues.
 
-## Goal: a 100% native PC port
-
-The long-term goal is a **complete native PC port that does not depend on an emulator at all**. We are working to
-move as much as possible out of the emulator, step by step:
-
-| Part | Today | Goal |
-|---|---|---|
-| Game CPU code (ARM11) | ✅ Recompiled to native x86-64 C: ~98–99% of executed code runs natively, the rest falls back to an interpreter | 100% native, no interpreter |
-| Graphics (PICA200 GPU) | Azahar's Vulkan renderer (with our own frame interpolation, 16:9 and presenter) | Direct native renderer driven by the recompiled code |
-| Sound (DSP) | Azahar's DSP emulation | Native audio output |
-| 3DS OS services (files, saves, input, time) | Azahar's high-level emulation (HLE) | Thin native replacements |
-| Frontend (menu, launcher, controls, installer) | ✅ Our own code | — |
-
-In short: the game logic already runs as native code; the remaining emulator pieces are the hardware and
-operating-system layers around it, and replacing them is the main work ahead. Contributions are welcome.
-
-## Beyond the original hardware
-
-We don't just want to match the 3DS — we plan to add **many features the original hardware never supported**.
-Some are already here:
-
-- **Photo mode** (Game > Photo mode, or F9): the game pauses and the scene is redrawn with a **free camera** —
-  move, turn and zoom anywhere around the frozen moment, hide the interface and take the shot. Impossible on the
-  original console: it is made possible by re-running the game's own draw calls from a new viewpoint.
-- **High frame rate**: in-game frame interpolation up to 240 FPS, while the game logic keeps its original 30 FPS timing.
-- **True widescreen (16:9)** and **higher internal resolutions** instead of the original 400×240.
-- **Achievements**, **save states** and an **advanced log** for bug reports.
-- **Modern controllers** with Xbox / PlayStation button icons shown inside the game's own menus.
-
-More is planned as the port becomes fully native.
-
-## Features
-
-- Game code recompiled to native from your dump at install time (no JIT; ~98–99% native, interpreter fallback for the rest)
-- In-game frame interpolation up to 240 FPS (battles, Z-Moves and cutscenes included)
-- Vulkan renderer, true 16:9 layout, upscaling, FXAA
-- Full in-game menu (Esc / Guide button): graphics, screen layouts, sound, controls, save states, achievements
-- Controller support with Xbox / PlayStation button icons inside the game's own menus
-- Gyroscope: the 3DS motion sensor (e.g. the Poké Finder) from a PS4 / PS5 / Switch controller's own gyro, or the right stick
-- One launcher for the four supported titles, with one-click updates, save backup restore, installation check and crash reports
-- Discord Rich Presence (shows what you are playing; can be turned off in System)
-- English by default (Portuguese available in the menu)
-
-## Using it (Windows 10/11, 64-bit)
-
-1. Download the package from the [Releases](../../releases) page and extract it.
-2. Run `Instalador.exe` (the installer), choose **your** decrypted game dump and an install folder, click **Install**.
-   The installer extracts the game, translates its code to C and compiles it with the bundled GCC (≈8 minutes, ≈6 GB free space needed during install).
-3. Open the launcher (`Pokemon Alola PC.exe` / desktop shortcut) and press **Play**.
-
-Requirements: a GPU with Vulkan support and an up-to-date driver; a CPU with SSE4.2.
-
 ### Anonymous data (optional)
 
 The launcher asks once whether you want to send anonymous data, and nothing is sent unless you answer **Yes**. With Yes, starting a game sends only the port's version and which of the four games, at most once a day. No ID, name, hardware details, ROM or save data are ever sent. You can change your answer at the top right of the launcher.
-
-### Updates
-
-From v0.2 on, the launcher and the game check this project's GitHub releases when they open, only to see whether a newer version exists (nothing about you is sent). When one does, the launcher shows an **update** button: it downloads the update, backs up your saves, replaces the files and opens again. The game shows a notice and an **Update** item in System that closes it and opens the launcher.
-
-From v0.6 on, each release has **one zip** that both installs and updates. To update by hand, extract the new zip and run its `Instalador.exe`: it finds your install by itself and shows an **Update** button (no ROM needed, saves are backed up first). The game's native code is rebuilt from the installed game only when a release changes the translator.
 
 ## Building from source
 
