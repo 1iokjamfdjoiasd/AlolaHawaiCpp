@@ -14,6 +14,8 @@ Play **Pokémon Sun, Moon, Ultra Sun and Ultra Moon** on Windows using your own 
 
 > **This is a personal project.** I work on it in my free time, mainly so my friends and I can play. There is no schedule and no guarantee of support: **updates may stop at any time, without notice.** The source stays available under the GPL, so anyone is free to fork it and continue.
 
+> **Sun and Moon are less tested.** The focus is **Ultra Sun and Ultra Moon**: new features are built and tested there first. Sun and Moon work and share the same code, but some features may reach them later and their bugs may take longer to fix. Saves and reports from Sun and Moon players help a lot.
+
 ## Installation
 
 You'll need 64-bit Windows 10 or 11, a CPU with SSE4.2, a Vulkan-capable GPU with an up-to-date driver, and about 6 GB of free space during installation.
