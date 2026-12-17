@@ -1154,6 +1154,10 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
         if (!chosen[i]) continue;
         const OpDraw& p = *chosen[i];
         L.pairP[i] = &p;
+        // (17/12, revisão) only for the PORTE_INTERP_SALTO_VEL rule (off by default): 96 subtractions per paired draw
+        // every picture otherwise for nothing
+        static const bool passoOn = getenv("PORTE_INTERP_SALTO_VEL") && atoi(getenv("PORTE_INTERP_SALTO_VEL")) != 0;
+        if (passoOn)
         {   // (16/12) this draw's step from its pair, kept for the next picture's teleport / fast-move check
             OpDraw& dm = *L.draws[i];
             for (int r = 0; r < 96; r++) dm.wStep[r] = std::isfinite(d.uf[r][3]) && std::isfinite(p.uf[r][3]) ? d.uf[r][3] - p.uf[r][3] : 0.0f;

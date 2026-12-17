@@ -2775,6 +2775,7 @@ struct LayoutEdit
     int drag = -1;              // 0 = top screen, 1 = bottom, -1 = none
     float grabX = 0, grabY = 0; // where it was grabbed, inside the screen
     u16 saved[8] = {};          // the custom rectangles before (Esc)
+    u16 opacSalva = 100;        // (17/12, revisão) the opacity before (Esc; the [ ] keys change it)
     int layoutBefore = 0;
     std::string cena;           // (v0.8) editing the layout of this Tela única scene (empty = the normal custom layout)
     int camada = 0, ocultar = 0; // (v0.8) that scene's layer (C) and hidden screen (O)
@@ -2805,6 +2806,7 @@ static void StartLayoutEdit()
     auto& lo = Settings::values.layout_option;
     gEdit.layoutBefore = (int)lo.GetValue();
     EditGet(gEdit.saved);
+    gEdit.opacSalva = Settings::values.custom_second_layer_opacity.GetValue();
     if (lo.GetValue() != Settings::LayoutOption::CustomLayout)
     {
         // start from what is on the screen now
@@ -2856,6 +2858,7 @@ static void StopLayoutEdit(bool keep)
     if (!keep)
     {
         EditSet(gEdit.saved);
+        Settings::values.custom_second_layer_opacity.SetValue(gEdit.opacSalva);
         Settings::values.layout_option.SetValue((Settings::LayoutOption)gEdit.layoutBefore);
     }
     ApplyLive();   // (saves config.ini)
@@ -2869,13 +2872,15 @@ static void IniciaEditorCena()
     gMenu.open = false;
     StartLayoutEdit();
     gEdit.cena = gCenaAtual;
-    const auto ja = gCenas.find(gCenaAtual);
-    gEdit.camada = ja != gCenas.end() ? ja->second[9] : 0;
-    gEdit.ocultar = ja != gCenas.end() ? ja->second[10] : 0;
-    // (16/12) the scene's crop, shown live while editing (whole screen when it has none)
+    const std::array<int, 15>* const ja = CenaDe(gCenaAtual);   // (17/12, revisão) the player's or the default one
+    gEdit.camada = ja ? (*ja)[9] : 0;
+    gEdit.ocultar = ja ? (*ja)[10] : 0;
+    // (16/12) the scene's crop, shown live while editing (whole screen when it has none; the walking scene with the
+    // minimap: the minimap's part, as the game shows it)
     gEdit.crop[0] = 0; gEdit.crop[1] = 0; gEdit.crop[2] = 1; gEdit.crop[3] = 1;
-    if (ja != gCenas.end() && ja->second[13] > ja->second[11] + 20 && ja->second[14] > ja->second[12] + 20)
-        for (int i = 0; i < 4; i++) gEdit.crop[i] = std::clamp(ja->second[11 + i] / 1000.f, 0.f, 1.f);
+    if (ja && (*ja)[13] > (*ja)[11] + 20 && (*ja)[14] > (*ja)[12] + 20 && !((*ja)[11] <= 0 && (*ja)[12] <= 0 && (*ja)[13] >= 1000 && (*ja)[14] >= 1000))
+        for (int i = 0; i < 4; i++) gEdit.crop[i] = std::clamp((*ja)[11 + i] / 1000.f, 0.f, 1.f);
+    else if (gMomento == TelaUnica::Momento::Campo && gCfg.rotomMinimapa) gEdit.crop[1] = 0.30f;
     std::copy(gEdit.crop, gEdit.crop + 4, Layout::g_porte_recorte);
     Layout::g_porte_recorte_baixo = true;
     Layout::g_porte_ocultar = 0;
@@ -3236,7 +3241,10 @@ static void TelaUnicaRestaura()
 {
     if (!gTelaUnicaAtiva) return;
     auto& v = Settings::values;
-    v.layout_option.SetValue((Settings::LayoutOption)gTelaAntes.layout);
+    // (17/12, revisão) with two windows the layout must stay "separate windows": the player's goes where two windows
+    // keep the one to go back to
+    if (gCfg.dualWindow) gCfg.layoutBeforeDual = gTelaAntes.layout;
+    else v.layout_option.SetValue((Settings::LayoutOption)gTelaAntes.layout);
     v.swap_screen.SetValue(gTelaAntes.swap);
     v.custom_top_x.SetValue(gTelaAntes.c[0]); v.custom_top_y.SetValue(gTelaAntes.c[1]); v.custom_top_width.SetValue(gTelaAntes.c[2]);
     v.custom_top_height.SetValue(gTelaAntes.c[3]); v.custom_bottom_x.SetValue(gTelaAntes.c[4]); v.custom_bottom_y.SetValue(gTelaAntes.c[5]);
@@ -3949,10 +3957,15 @@ static std::vector<MenuItem> BuildItems(int page)
                 it.back().slot = i;
                 it.back().estilo = i == cur ? 1 : 0;
             }
-            it.push_back({ T("Opacidade da tela de baixo", "Bottom screen opacity"), std::to_string(v.custom_second_layer_opacity.GetValue()) + "%",
-                           [&](int d) { v.custom_second_layer_opacity.SetValue((u16)std::clamp((int)v.custom_second_layer_opacity.GetValue() + d * 10, 10, 100)); }, nullptr, false,
+            // (17/12, revisão) with the Tela única on, the player's own value (the Tela única sets its own per scene)
+            static auto opacAtual = [] { return gTelaUnicaAtiva ? (int)gTelaAntes.opac : (int)Settings::values.custom_second_layer_opacity.GetValue(); };
+            it.push_back({ T("Opacidade da tela de baixo", "Bottom screen opacity"), std::to_string(opacAtual()) + "%",
+                           [](int d) {
+                               const u16 o = (u16)std::clamp(opacAtual() + d * 10, 10, 100);
+                               if (gTelaUnicaAtiva) gTelaAntes.opac = o; else Settings::values.custom_second_layer_opacity.SetValue(o);
+                           }, nullptr, false,
                            T("Na disposição personalizada, quando a tela de baixo fica por cima da de cima", "In the custom layout, when the bottom screen sits over the top one") });
-            it.back().bar = v.custom_second_layer_opacity.GetValue() / 100.f; it.back().def = "100%";
+            it.back().bar = opacAtual() / 100.f; it.back().def = "100%";
         }
         it.push_back({ T("Tela única (Alola PC)", "Single screen (Alola PC)"), OnOff(gCfg.telaUnica),
                        [](int) {
@@ -3990,6 +4003,8 @@ static std::vector<MenuItem> BuildItems(int page)
             static auto cenaAtualOuNova = []() -> std::array<int, 15>& {
                 auto it2 = gCenas.find(gCenaAtual);
                 if (it2 != gCenas.end()) return it2->second;
+                // (17/12, revisão) a scene that comes with the game starts from its own numbers (opacity, crop)
+                if (const auto pad = kCenasPadrao.find(gCenaAtual); pad != kCenasPadrao.end()) return gCenas[gCenaAtual] = pad->second;
                 const auto& L = gWindow.GetFramebufferLayout();
                 const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
                 std::array<int, 15> a {};
@@ -6040,7 +6055,9 @@ template <class W> static void ToqueSobe(W& win, int k)
 static bool CursorPadTick(bool, bool rtNow, bool rtNew, float dz)
 {
     const auto& bs = gWindow.GetFramebufferLayout().bottom_screen;
-    const bool podeTocar = gPad && gCfg.gyro != 1 && !gToqueBloqueado && Layout::g_porte_ocultar != 1 &&
+    // (17/12, revisão) only with the Tela única on and outside the photo mode: before, with it off, the right stick showed
+    // the cursor and RT stopped being ZR for 4 s
+    const bool podeTocar = gCfg.telaUnica && gTelaUnicaAtiva && !gPhoto.on && gPad && gCfg.gyro != 1 && !gToqueBloqueado && Layout::g_porte_ocultar != 1 &&
                            bs.right > bs.left + 8 && bs.bottom > bs.top + 8;
     const Uint64 agora = SDL_GetTicks64();
     static Uint64 ultimo = agora;
@@ -7225,7 +7242,9 @@ int main(int argc, char** argv)
         if (gTelaAnimando) TelaUnicaAplica();   // (v0.8: the slide between two layouts, every frame)
         // (v0.8) Tela única: what the game's UI says the player is looking at (tela_unica.h). Every 100 ms; a new
         // moment counts after two equal readings (no flicker). PORTE_DIAG_UI=1 also logs the whole view tree
-        if (system.IsPoweredOn())
+        // (17/12, revisão) only with the Tela única on: it reads the game's views every 100 ms and, while the manager
+        // is not found, scans the code every 3 s - nothing else uses it
+        if (system.IsPoweredOn() && gCfg.telaUnica)
         {
             static Uint64 proxima = 0, proximaProcura = 0;
             static u64 jogoDoDetector = 0;
@@ -7284,7 +7303,7 @@ int main(int argc, char** argv)
                                           : escolha ? (1 | (sunMoon ? 0x100 : 0)) : gFormaBatalha;
 
                             gSelecaoBatalha = btl && (golpes || escolha);
-                            gOutraTelaBatalha = false;
+                            bool outra = false;   // (17/12, revisão) counts after 2 readings: one that flashes does not blink the panel
                             if (btl)
                                 for (const auto& vw : views)
                                 {
@@ -7293,8 +7312,11 @@ int main(int argc, char** argv)
                                     if (c.rfind("app::bag::", 0) == 0 || c.find("PokeList") != std::string::npos || c == "app::tool::MenuWindow" ||
                                         (vw.entrada && c.rfind("btl::", 0) == 0 && c.find("Lower") != std::string::npos && c.find("BG") == std::string::npos &&
                                          c.find("BattleUIActSelect") == std::string::npos && c.find("BattleUISkillSelect") == std::string::npos))
-                                    { gOutraTelaBatalha = true; break; }
+                                    { outra = true; break; }
                                 }
+                            static int outraN = 0;
+                            outraN = outra ? std::min(outraN + 1, 9) : 0;
+                            gOutraTelaBatalha = outraN >= 2;
                             // (testing aid) PORTE_DIAG_DUMPVIEW=<part of a class>: the view object's first 0x800 bytes
                             // (u32 words), once every 2 s, to compare two states of the same view
                             if (static const char* dv = getenv("PORTE_DIAG_DUMPVIEW"); dv)
