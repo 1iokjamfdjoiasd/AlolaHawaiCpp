@@ -54,7 +54,7 @@ Almost all game code runs from the recompiled library. The interpreter handles t
 
 ## Project direction
 
-I'm focusing on the PC experience: near-perfect frame interpolation, fewer bugs, stability, and making both 3DS screens comfortable to use on PC. A single-screen layout is in development. The goal is to keep the information and touch controls you need within reach during exploration and battles.
+I'm focusing on the PC experience: near-perfect frame interpolation, fewer bugs, stability, and making both 3DS screens comfortable to use on PC. Since v0.8, an experimental **Single screen** mode (Screen > Single screen) shows the top screen and brings in the bottom one only when the game needs it: the battle buttons cut to their shapes, the Rotom minimap while walking, and layouts you can customize per scene. The goal is to keep the information and touch controls you need within reach during exploration and battles.
 
 I work on this project in my free time, mainly so my friends and I can play. Once the four games are stable and the features I set out to build are complete, I plan to end active maintenance. There is no fixed schedule. The source will remain available under the GPL for anyone who wants to continue development.
 

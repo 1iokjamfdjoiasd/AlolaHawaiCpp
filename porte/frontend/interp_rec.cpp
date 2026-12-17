@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -241,6 +242,15 @@ struct OpDraw
     bool lyt = false;                   // (22/11) a menu / layout piece (its quad mesh is shared by many small draws)
     float uf[96][4];                    // the uniforms as floats (converted once, when recorded)
     float sig[3];                       // where it is placed (sums of the matrix rows): to tell identical objects apart
+    // (16/12, estudo do quadro do meio) the step of each texture row's offset (c1-c9 .w) from ITS previous picture: a
+    // scroll moves the same amount every picture, a cell swap jumps once (PORTE_INTERP_ROLAGEM_CONSTANTE)
+    float texStep[10] = {};
+    bool texStepOk[10] = {};
+    // (16/12, estudo do quadro do meio) the step of every row's .w (translations) from ITS previous picture: a teleport is a
+    // step much bigger than the one before (the Hydro Pump jet: still, then 420 units at once), a fast move keeps the same
+    // step (the Charizard flight) - PORTE_INTERP_SALTO_VEL
+    float wStep[96] = {};
+    bool wStepOk = false;
 };
 enum OpType { OP_DRAW, OP_FILL, OP_TEXCOPY, OP_DT, OP_SWDRAW };
 // (22/11) a draw the Azahar did on the CPU (geometry shader: the particles of a Z move's arrow volley): its finished
@@ -397,6 +407,8 @@ static double sPeriod = 1.0 / 30, sLastPicTime = 0;   // real time between game 
 static double sPeriodEmu = 1.0 / 30;                   // emulated time between them (VBlanks / 60: for K)
 static u64 sVbCount = 0, sLastPicVb = 0;
 static double sShowAtPending = 0, sTimedUntil = 0;
+static u64 sSeqLate = 0, sSeqLeadN = 0;          // (16/12) sequences whose first picture was already due; sequences counted
+static double sSeqLateMs = 0, sSeqLeadMs = 0;    // how late (ms) / where the timeline started against "now" (ms)
 static float sShowTPending = 1.0f;   // (02/12) the t of the timed picture being sent
 static int sLastK = 0;
 static double sSeqEnd = 0;          // where the current sequence of timed pictures ends
@@ -436,6 +448,8 @@ static void RecordDraw(bool indexed)
     d.fixedAttr = pica.input_default_attributes;
     d.mesh = MeshId(d.regs);
     d.nmr = d.ntr = 0;
+    for (int r = 0; r < 10; r++) { d.texStep[r] = 0; d.texStepOk[r] = false; }   // (a reused draw: no step known yet)
+    d.wStepOk = false;
     if (sMemCheck)
     {
         d.nmr = DrawRanges(d.regs, indexed, d.mr);
@@ -518,6 +532,9 @@ static constexpr float kTurnAround = 0.7071f;
 static u64 sTurnArounds = 0;
 static u64 sIndexStepped = 0;
 static u64 sParticles = 0;   // (22/11) particle draws not mixed
+static u64 sPartMixed = 0;   // (16/12) particles mixed anyway: their pair was clear (PORTE_INTERP_PARTMIX)
+static u64 sTexConst = 0;    // (16/12) texture scrolls over 0.02 mixed because their step is steady (PORTE_INTERP_ROLAGEM_CONSTANTE)
+static u64 sVelJump = 0, sVelMove = 0;   // (16/12) bones taken as a teleport / as a steady big move by their step (PORTE_INTERP_SALTO_VEL)
 static u64 sSmallOwner = 0;   // (11/12) contact-shadow groups that changed owner: they change in the middle
 static u64 sShadowRepaired = 0;   // (11/12) contact-shadow groups paired again with the same person's old group
 static u64 sSwReplayed = 0;   // (22/11) CPU draws sent again in the redraws
@@ -764,7 +781,31 @@ static bool RotGroups(const OpDraw& p, const OpDraw& d, std::vector<RotGroup>& o
         static const bool noScrewJ = getenv("PORTE_INTERP_SEMPARAFUSO") != nullptr;
         float slideNoGuard = -1.0f;
         const float slide = (noScrewJ || violent) ? -1.0f : ScrewSlide(g, far, &slideNoGuard);   // (small draws that may step whole - the beach shadows - keep the raw test)
-        if (slide >= 0 && slide <= kMoveJump + farRoom * far) {}   // (explained by the turn: no teleport)
+        // (16/12, estudo do quadro do meio) PORTE_INTERP_SALTO_VEL=1: when this bone's step one picture before is known,
+        // compare with it instead of fixed limits. Much bigger than before (x4, over kMoveJump) = a teleport, even if a turn
+        // "explains" it (the Hydro Pump jet turned AND jumped 420 units: mixed, a ghost crossed the screen); about the same
+        // as before (up to x2.5) = a steady move, mixed even if big (the Charizard flight was cut by the fixed limit)
+        static const bool velOn = getenv("PORTE_INTERP_SALTO_VEL") && atoi(getenv("PORTE_INTERP_SALTO_VEL")) != 0;
+        int vel = 0;   // 0 = the old rules, 1 = teleport, 2 = steady move
+        if (velOn && p.wStepOk)
+        {
+            float mv = 0, prev = 0;
+            for (int i = 0; i < 3; i++) { mv = std::max(mv, std::fabs(g.t1[i] - g.t0[i])); prev = std::max(prev, std::fabs(p.wStep[r + i])); }
+            // (a teleport only from (nearly) STILL: in the Charizard flight the step changes size from one picture to the
+            // next - 1475 false teleports with "x4" alone, the flight 50 -> 40)
+            static const float paradoMax = getenv("PORTE_INTERP_SALTO_PARADO") ? (float)atof(getenv("PORTE_INTERP_SALTO_PARADO")) : 10.0f;
+            if (mv > kMoveJump && mv > 4.0f * prev + 1.0f && prev < paradoMax) vel = 1;
+            else if (mv <= 2.5f * prev + 1.0f) vel = 2;
+            if (vel == 1) sVelJump++; else if (vel == 2 && mv > kMoveJump) sVelMove++;
+        }
+        if (vel == 1)
+        {
+            sCutMove++;
+            if (violent) v = true;
+            else { boneStep = true; g.moveCut = true; }
+        }
+        else if (vel == 2) {}   // (a steady move: mixed)
+        else if (slide >= 0 && slide <= kMoveJump + farRoom * far) {}   // (explained by the turn: no teleport)
         else
         for (int i = 0; i < 3 && !v; i++)
         {
@@ -1083,6 +1124,27 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
             if (v) grpViolent[grp[i]] = 1;
         }
     }
+    // (16/12, poeira das montarias) PORTE_INTERP_DIAGSEMPAR=<from s>,<to s>: every 3D draw left WITHOUT a pair (drawn as
+    // it is: 30 per second), with how many of its kind there are in this picture (L) and in the one before (W)
+    static double spA = -1, spB = -1;
+    if (spA < 0) { spA = 0; if (const char* e = getenv("PORTE_INTERP_DIAGSEMPAR")) sscanf(e, "%lf,%lf", &spA, &spB); }
+    const double spEl = std::chrono::duration<double>(std::chrono::steady_clock::now() - sT0).count();
+    const bool spOn = spB > 0 && spEl >= spA && spEl <= spB;
+    if (spOn)
+    {
+        static std::unordered_map<u64, int> inL;
+        inL.clear();
+        for (size_t i = 0; i < n; i++) inL[DrawKey(*L.draws[i])]++;
+        for (size_t i = 0; i < n; i++)
+        {
+            const OpDraw& d = *L.draws[i];
+            if (d.hud || chosen[i]) continue;
+            auto it = byKey.find(DrawKey(d));
+            fprintf(stderr, "SEMPAR t=%.3f g%u d%zu mesh %08X nv %u prog %llX tex %08X L%d W%d pos (%.0f %.0f %.0f)\n", spEl, (u32)L.gen, i, d.mesh,
+                    (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.prog, d.regs.texturing.texture0.GetPhysicalAddress(), inL[DrawKey(d)],
+                    it == byKey.end() ? 0 : (int)it->second.size(), d.uf[10][3], d.uf[11][3], d.uf[12][3]);
+        }
+    }
     for (size_t i = 0; i < n; i++)
     {
         const OpDraw& d = *L.draws[i];
@@ -1092,6 +1154,11 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
         if (!chosen[i]) continue;
         const OpDraw& p = *chosen[i];
         L.pairP[i] = &p;
+        {   // (16/12) this draw's step from its pair, kept for the next picture's teleport / fast-move check
+            OpDraw& dm = *L.draws[i];
+            for (int r = 0; r < 96; r++) dm.wStep[r] = std::isfinite(d.uf[r][3]) && std::isfinite(p.uf[r][3]) ? d.uf[r][3] - p.uf[r][3] : 0.0f;
+            dm.wStepOk = true;
+        }
         u8 isRot[96];
         bool violent = false;
         // (22/11) the 21/11 "pose step" (state 3: a draw with a violent bone stepped from the old pose to the new one in the
@@ -1241,12 +1308,36 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 const bool same3 = p.uf[r][0] == d.uf[r][0] && p.uf[r][1] == d.uf[r][1] && p.uf[r][2] == d.uf[r][2] &&
                                    std::isfinite(p.uf[r][3]) && std::isfinite(d.uf[r][3]);
                 bool scroll = same3 && std::fabs(d.uf[r][3] - p.uf[r][3]) < 0.02f;
+                // (16/12, estudo do quadro do meio: the Mantine foam runs 0.083 per picture, the Z move's aura up to 0.9;
+                // the real middle picture had them EXACTLY in the middle in 120 of 120 and 40 of 44 tests) a step bigger
+                // than 0.02 that is the SAME as this row's step one picture before (to 10%) is a steady scroll, not a
+                // cell swap (a swap jumps once). PORTE_INTERP_ROLAGEM_CONSTANTE=1 (test)
+                {
+                    static const bool constOn = getenv("PORTE_INTERP_ROLAGEM_CONSTANTE") && atoi(getenv("PORTE_INTERP_ROLAGEM_CONSTANTE")) != 0;
+                    const float stp = d.uf[r][3] - p.uf[r][3];
+                    OpDraw& dm = *L.draws[i];   // (the step is kept for the next picture's check)
+                    if (same3 && std::isfinite(stp)) { dm.texStep[r] = stp; dm.texStepOk[r] = true; }
+                    if (constOn && !scroll && same3 && std::isfinite(stp) && p.texStepOk[r] && std::fabs(stp) < 2.0f &&
+                        std::fabs(stp - p.texStep[r]) <= 0.1f * std::fabs(stp) + 1e-4f)
+                    {
+                        scroll = true;
+                        sTexConst++;
+                    }
+                }
                 // (02/12, revisão do Astra) a scroll that wraps around (0.992 -> 0.008: a short step across the edge of a
                 // repeating texture); both ends inside 0..1, mixed by the short way (MixUniforms). PORTE_INTERP_SEMVOLTA=1: off
                 static const bool noWrap = getenv("PORTE_INTERP_SEMVOLTA") != nullptr;
                 if (!scroll && same3 && !noWrap && ScrollWraps(p.uf[r][3], d.uf[r][3]) && AllRepeat(d.regs)) { scroll = true; sTexWrap++; }
                 static const bool noScroll = getenv("PORTE_INTERP_SEMROLAGEM") != nullptr;   // (test) the old rule
-                if (!scroll || noScroll) { sTexSnaps++; continue; }
+                if (!scroll || noScroll)
+                {
+                    sTexSnaps++;
+                    if (spOn)   // (16/12) with PORTE_INTERP_DIAGSEMPAR: the texture rows that jumped, with their values
+                        fprintf(stderr, "TEXSALTO t=%.3f g%u d%zu mesh %08X nv %u c%d (%.4f %.4f %.4f %.4f) -> (%.4f %.4f %.4f %.4f) passo_ant %s %.4f\n", spEl,
+                                (u32)L.gen, i, d.mesh, (u32)d.regs.pipeline.num_vertices, r, p.uf[r][0], p.uf[r][1], p.uf[r][2], p.uf[r][3],
+                                d.uf[r][0], d.uf[r][1], d.uf[r][2], d.uf[r][3], p.texStepOk[r] ? "sim" : "não", p.texStep[r]);
+                    continue;
+                }
                 sTexScroll++;
                 L.pairDiff[i].push_back((u16)(r * 4 + 3));
                 continue;
@@ -1364,6 +1455,22 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 if (nv < 24 || nv > 64 || d.hud || (L.pairState[i] != 1 && L.pairState[i] != 3)) continue;
                 const auto it = cnt.find(DrawKey(d));
                 if (it == cnt.end() || it->second < partMin) continue;
+                // (16/12, teste do quadro do meio: as partículas dos golpes e das montarias andavam a 30 por segundo)
+                // PORTE_INTERP_PARTMIX=1: a particle whose pair is CLEAR keeps being mixed - its partner is much closer
+                // than any other particle of its kind in N-1 (d1 < d2 * PORTE_INTERP_PARTRAZAO, 0.5); a doubtful one
+                // still steps (the streaks of 22/11 came from particles paired with another one)
+                static const bool partMix = getenv("PORTE_INTERP_PARTMIX") && atoi(getenv("PORTE_INTERP_PARTMIX")) != 0;
+                static const float partRazao = getenv("PORTE_INTERP_PARTRAZAO") ? (float)atof(getenv("PORTE_INTERP_PARTRAZAO")) : 0.5f;
+                if (partMix && L.pairP[i])
+                {
+                    const float d1 = Distance(*L.pairP[i], d);
+                    float d2 = std::numeric_limits<float>::infinity();
+                    const auto ck = byKey.find(DrawKey(d));
+                    if (ck != byKey.end())
+                        for (const Cand& c : ck->second)
+                            if (c.d != L.pairP[i]) d2 = std::min(d2, Distance(*c.d, d));
+                    if (std::isfinite(d1) && d1 < d2 * partRazao) { sPartMixed++; continue; }
+                }
                 L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear();
                 sPartMark[i] = 1;
                 sParticles++;
@@ -1378,6 +1485,32 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 }
             }
         }
+    }
+    // (16/12, teste dos culpados) PORTE_INTERP_PASSOPROG="D75FC7F66C744A9D,A5B4C5ECB09D621C": draws of these vertex
+    // shader programs are not mixed (they step in the middle) - to check whether an effect shader's mix is the fault
+    {
+        static std::vector<u64> passo;
+        static bool lido = false;
+        if (!lido)
+        {
+            lido = true;
+            if (const char* e = getenv("PORTE_INTERP_PASSOPROG"))
+                for (const char* q = e; *q;)
+                {
+                    char* f = nullptr;
+                    const u64 v = strtoull(q, &f, 16);
+                    if (f == q) break;
+                    passo.push_back(v);
+                    q = f;
+                    while (*q == ',' || *q == ' ') q++;
+                }
+        }
+        if (!passo.empty())
+            for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
+                if ((L.pairState[i] == 1 || L.pairState[i] == 3) && std::find(passo.begin(), passo.end(), L.draws[i]->prog) != passo.end())
+                {
+                    L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear();
+                }
     }
     CheckCut(L);
     // (diagnosis) PORTE_INTERP_DUMPU=a,b: for the pictures a..b, the first 3D draws and their pairs
@@ -1557,10 +1690,12 @@ static void CheckCut(FrameList& L)
 }
 
 // the uniforms draw i of L gets at t (mixed with its previous version in "with"; with == nullptr: as recorded)
+static long sAbcForce = -1;   // (16/12, B1 culpados) this draw of the picture keeps its own values (not mixed) - test only
 static void MixUniforms(const FrameList& L, const FrameList* with, float t, size_t i, Pica::Uniforms& out, bool count)
 {
     const OpDraw& d = *L.draws[i];
     out = d.uni;
+    if ((long)i == sAbcForce) return;
     if (!with || i >= L.pairState.size()) return;
     const u8 st = L.pairState[i];
     // (22/11) paired with a draw of ANOTHER shader program (the Charizard flight's flash: the character's light effect
@@ -2871,19 +3006,94 @@ static double AbcMean(const u8* a, const u8* b, u32 w, u32 h, u32 stride, u32 fm
         }
     return sum / (3.0 * ((w + 1) / 2) * ((h + 1) / 2));
 }
-// PORTE_INTERP_ABC_SALVAR=<folder>: the worst test so far as a picture (A | B real | rebuilt B | C), turned like the LCD
-static void AbcSave(u32 w, u32 h, u32 stride, u32 fmt)
+// (16/12, B1 "teste do quadro do meio") a pixel is "bad" when |rebuilt - real| summed over r, g, b passes this
+static constexpr int kAbcBad = 48;
+// the share of bad pixels (0..1) between two pictures, and the box where they are (screen coordinates: x = 0..h-1
+// across, y = 0..w-1 down - the LCD framebuffer is stored turned); box[0] < 0 = none
+static double AbcBadShare(const u8* a, const u8* b, u32 w, u32 h, u32 stride, u32 fmt, int box[4])
 {
-    const char* dir = getenv("PORTE_INTERP_ABC_SALVAR");
-    if (!dir) return;
-    const std::string path = std::string(dir) + "/abc_pior.ppm";
+    const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+    u64 bad = 0, all = 0;
+    box[0] = box[1] = 1 << 30; box[2] = box[3] = -1;
+    for (u32 fy = 0; fy < h; fy += 2)
+        for (u32 fx = 0; fx < w; fx += 2)
+        {
+            int r1, g1, b1, r2, g2, b2;
+            AvPixel(a + fy * stride + fx * bpp, fmt, r1, g1, b1);
+            AvPixel(b + fy * stride + fx * bpp, fmt, r2, g2, b2);
+            all++;
+            if (std::abs(r1 - r2) + std::abs(g1 - g2) + std::abs(b1 - b2) <= kAbcBad) continue;
+            bad++;
+            const int sx = (int)fy, sy = (int)(w - 1 - fx);
+            box[0] = std::min(box[0], sx); box[1] = std::min(box[1], sy);
+            box[2] = std::max(box[2], sx); box[3] = std::max(box[3], sy);
+        }
+    if (!bad) box[0] = box[1] = box[2] = box[3] = -1;
+    return all ? (double)bad / all : 0.0;
+}
+// (16/12) "impossible" pixels: the rebuilt colour is outside the range between A and C (in some channel, by more than
+// kAbcBad/3) AND far from the real B - something in neither real picture (a black character, a missing shadow, a
+// ghost). A particle or water shown as in C is not counted: it was there. This is what a player can notice.
+// one framebuffer pixel (fx, fy): impossible or not
+static bool AbcPixImpossible(const u8* a, const u8* bReal, const u8* c, const u8* m, u32 w, u32 h, u32 stride, u32 fmt, u32 fx, u32 fy)
+{
+    const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+    const int tol = kAbcBad / 3;
+    const u32 o = fy * stride + fx * bpp;
+    int pb[3], pm[3];
+    AvPixel(bReal + o, fmt, pb[0], pb[1], pb[2]);
+    AvPixel(m + o, fmt, pm[0], pm[1], pm[2]);
+    int dB = 0;
+    for (int k = 0; k < 3; k++) dB += std::abs(pm[k] - pb[k]);
+    if (dB <= kAbcBad) return false;
+    // (16/12) the range of A and C in a small neighbourhood (+-2 pixels): an edge 1-2 pixels away (the real camera
+    // eases, the rebuilt one moves in a line) is not a fault anybody sees
+    int lo[3] = { 255, 255, 255 }, hi[3] = { 0, 0, 0 };
+    for (int dy = -2; dy <= 2; dy += 2)
+        for (int dx = -2; dx <= 2; dx += 2)
+        {
+            const int yy = (int)fy + dy, xx = (int)fx + dx;
+            if (yy < 0 || xx < 0 || yy >= (int)h || xx >= (int)w) continue;
+            const u32 o2 = yy * stride + xx * bpp;
+            int q[3];
+            for (const u8* src : { a, c })
+            {
+                AvPixel(src + o2, fmt, q[0], q[1], q[2]);
+                for (int k = 0; k < 3; k++) { lo[k] = std::min(lo[k], q[k]); hi[k] = std::max(hi[k], q[k]); }
+            }
+        }
+    for (int k = 0; k < 3; k++)
+        if (pm[k] < lo[k] - tol || pm[k] > hi[k] + tol) return true;
+    return false;
+}
+static double AbcImpossible(const u8* a, const u8* bReal, const u8* c, const u8* m, u32 w, u32 h, u32 stride, u32 fmt, int box[4])
+{
+    u64 bad = 0, all = 0;
+    box[0] = box[1] = 1 << 30; box[2] = box[3] = -1;
+    for (u32 fy = 0; fy < h; fy += 2)
+        for (u32 fx = 0; fx < w; fx += 2)
+        {
+            all++;
+            if (!AbcPixImpossible(a, bReal, c, m, w, h, stride, fmt, fx, fy)) continue;
+            bad++;
+            const int sx = (int)fy, sy = (int)(w - 1 - fx);
+            box[0] = std::min(box[0], sx); box[1] = std::min(box[1], sy);
+            box[2] = std::max(box[2], sx); box[3] = std::max(box[3], sy);
+        }
+    if (!bad) box[0] = box[1] = box[2] = box[3] = -1;
+    return all ? (double)bad / all : 0.0;
+}
+// PORTE_INTERP_ABC_SALVAR=<folder>: the worst tests as pictures (A | B real | rebuilt B | C | where they differ, red =
+// rebuilt B far from the real B), turned like the LCD; abc_<picture>.ppm, only the PORTE_INTERP_ABC_PIORES worst (5)
+static void AbcSave(u32 w, u32 h, u32 stride, u32 fmt, const std::string& path)
+{
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) return;
     const u32 bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
     // the LCD framebuffer is stored turned: x = 0..w-1 is the screen's height, y = 0..h-1 its width
     const std::vector<u8>* pics[4] = { &sAbcA, &sAbcB, &sAbcM, &sAbcC };
-    fprintf(f, "P6\n%u %u\n255\n", h * 4, w);
-    std::vector<u8> row(h * 4 * 3);
+    fprintf(f, "P6\n%u %u\n255\n", h * 5, w);
+    std::vector<u8> row(h * 5 * 3);
     for (u32 sy = 0; sy < w; sy++)
     {
         for (int k = 0; k < 4; k++)
@@ -2894,9 +3104,54 @@ static void AbcSave(u32 w, u32 h, u32 stride, u32 fmt)
                 u8* o = &row[(k * h + sx) * 3];
                 o[0] = (u8)r; o[1] = (u8)g; o[2] = (u8)b;
             }
+        for (u32 sx = 0; sx < h; sx++)   // the 5th: the real B in grey, the IMPOSSIBLE pixels (what counts) in red
+        {
+            int r1, g1, b1;
+            AvPixel(sAbcB.data() + sx * stride + (w - 1 - sy) * bpp, fmt, r1, g1, b1);
+            const int grey = (r1 + g1 + b1) / 9;
+            const bool imp = AbcPixImpossible(sAbcA.data(), sAbcB.data(), sAbcC.data(), sAbcM.data(), w, h, stride, fmt, w - 1 - sy, sx);
+            u8* o = &row[(4 * h + sx) * 3];
+            o[0] = imp ? 255 : (u8)grey; o[1] = imp ? 40 : (u8)grey; o[2] = imp ? 40 : (u8)grey;
+        }
         fwrite(row.data(), 1, row.size(), f);
     }
     fclose(f);
+}
+// the worst ones kept on disk: (score, file)
+static std::vector<std::pair<double, std::string>> sAbcKept;
+static void AbcKeepWorst(double score, u64 gen, u32 w, u32 h, u32 stride, u32 fmt)
+{
+    const char* dir = getenv("PORTE_INTERP_ABC_SALVAR");
+    if (!dir) return;
+    static const size_t keep = getenv("PORTE_INTERP_ABC_PIORES") ? (size_t)std::max(1, atoi(getenv("PORTE_INTERP_ABC_PIORES"))) : 5;
+    if (sAbcKept.size() >= keep)
+    {
+        auto lo = std::min_element(sAbcKept.begin(), sAbcKept.end());
+        if (score <= lo->first) return;
+        remove(lo->second.c_str());
+        sAbcKept.erase(lo);
+    }
+    const std::string path = std::string(dir) + "/abc_" + std::to_string(gen) + ".ppm";
+    AbcSave(w, h, stride, fmt, path);
+    sAbcKept.push_back({ score, path });
+}
+// one line per test in <folder>/abc.tsv (the battery script reads it)
+// eMC = rebuilt B against C: with B ~ A (erro_segurar small) and the rebuilt ~ C, the scene cut between A and C and the
+// rebuilt one just showed the cut early (not a visible fault: the script counts those apart)
+static void AbcLine(u64 gen, double eI, double eHold, double eMC, double badI, double badHold, double imp, int veto, const int box[4])
+{
+    const char* dir = getenv("PORTE_INTERP_ABC_SALVAR");
+    if (!dir) return;
+    static FILE* f = nullptr;
+    if (!f)
+    {
+        f = fopen((std::string(dir) + "/abc.tsv").c_str(), "w");
+        if (!f) return;
+        fprintf(f, "imagem\tt\terro_interp\terro_segurar\terro_refeito_c\truins_interp\truins_segurar\timpossiveis\tvetado\tx0\ty0\tx1\ty1\n");
+    }
+    fprintf(f, "%llu\t%.3f\t%.3f\t%.3f\t%.3f\t%.5f\t%.5f\t%.5f\t%d\t%d\t%d\t%d\t%d\n", (unsigned long long)gen, NowS(), eI, eHold, eMC, badI, badHold, imp, veto,
+            box[0], box[1], box[2], box[3]);
+    fflush(f);
 }
 static void AbcTest(VideoCore::RasterizerInterface* in, FrameList* real)
 {
@@ -2959,7 +3214,144 @@ static void AbcTest(VideoCore::RasterizerInterface* in, FrameList* real)
     {
         sAbcWorst = eI - eHold;
         sAbcWorstGen = sPrev->gen;
-        AbcSave(w, h, stride, fmt);
+    }
+    // (16/12, B1) per test: the share of bad pixels and where they are; the worst rebuilt pictures as files
+    {
+        int box[4], boxHold[4];
+        const double badI = veto ? AbcBadShare(sAbcA.data(), sAbcB.data(), w, h, stride, fmt, box)
+                                 : AbcBadShare(sAbcM.data(), sAbcB.data(), w, h, stride, fmt, box);
+        const double badHold = AbcBadShare(sAbcA.data(), sAbcB.data(), w, h, stride, fmt, boxHold);
+        const double eMC = veto ? -1.0 : AbcMean(sAbcM.data(), sAbcC.data(), w, h, stride, fmt);
+        int boxImp[4];
+        const double imp = veto ? 0.0 : AbcImpossible(sAbcA.data(), sAbcB.data(), sAbcC.data(), sAbcM.data(), w, h, stride, fmt, boxImp);
+        AbcLine(sPrev->gen, eI, eHold, eMC, badI, badHold, imp, veto ? 1 : 0, veto ? box : boxImp);
+        const bool earlyCut = !veto && eHold < 1.0 && eMC < 1.0 && eI > 3.0;   // (the script's rule too)
+        if (!veto && !earlyCut) AbcKeepWorst(imp, sPrev->gen, w, h, stride, fmt);
+        // (16/12, ESTUDO) PORTE_INTERP_ESTUDO="3BA6C770,38E527F0": for draws of these meshes, every uniform that changes
+        // between A and C, with the REAL middle value (B) and what the mix gives (the straight middle), and how the porte
+        // treats that row (L = mixed in a line, R = mixed as a rotation, - = not mixed). Shows what the game really does
+        // with an effect instead of guessing. -> <folder>/estudo.txt (up to PORTE_INTERP_ESTUDO_N pictures, 60)
+        {
+            static std::vector<u32> meshes;
+            static bool lido = false;
+            static int left = getenv("PORTE_INTERP_ESTUDO_N") ? atoi(getenv("PORTE_INTERP_ESTUDO_N")) : 60;
+            if (!lido)
+            {
+                lido = true;
+                if (const char* e = getenv("PORTE_INTERP_ESTUDO"); e && e[0] == '*') meshes.push_back(0xFFFFFFFFu);   // "*" = every 3D draw
+                else if (e)
+                    for (const char* q = e; *q;)
+                    {
+                        char* f = nullptr;
+                        const u32 v = (u32)strtoul(q, &f, 16);
+                        if (f == q) break;
+                        meshes.push_back(v);
+                        q = f;
+                        while (*q == ',' || *q == ' ') q++;
+                    }
+            }
+            static FILE* ef = nullptr;
+            const char* dir = getenv("PORTE_INTERP_ABC_SALVAR");
+            // (16/12) only pictures that went wrong: PORTE_INTERP_ESTUDO_MIN = share of impossible pixels (0.005)
+            static const double estMin = getenv("PORTE_INTERP_ESTUDO_MIN") ? atof(getenv("PORTE_INTERP_ESTUDO_MIN")) : 0.005;
+            if (!meshes.empty() && dir && left > 0 && !veto && imp >= estMin)
+            {
+                if (!ef) ef = fopen((std::string(dir) + "/estudo.txt").c_str(), "w");
+                bool any = false;
+                for (size_t i = 0; ef && i < sCur->drawsUsed && i < sCur->pairState.size(); i++)
+                {
+                    const OpDraw& c = *sCur->draws[i];
+                    const bool all3d = meshes[0] == 0xFFFFFFFFu;
+                    if (all3d ? c.hud : std::find(meshes.begin(), meshes.end(), c.mesh) == meshes.end()) continue;
+                    const OpDraw* a = sCur->pairP[i];
+                    // B: the draw of the real middle picture with the same key, closest to C
+                    const OpDraw* b = nullptr;
+                    float best = std::numeric_limits<float>::infinity();
+                    for (size_t j = 0; j < sPrev->drawsUsed; j++)
+                    {
+                        const OpDraw& q = *sPrev->draws[j];
+                        if (DrawKey(q) != DrawKey(c)) continue;
+                        const float dd = Distance(q, c);
+                        if (dd < best) { best = dd; b = &q; }
+                    }
+                    any = true;
+                    fprintf(ef, "== imagem %llu (impossíveis %.4f) desenho %zu malha %08X vértices %u programa %llX estado %d partícula %d  A:%s B:%s\n",
+                            (unsigned long long)sPrev->gen, imp, i, c.mesh, (u32)c.regs.pipeline.num_vertices, (unsigned long long)c.prog,
+                            (int)sCur->pairState[i], i < sPartMark.size() ? (int)sPartMark[i] : 0, a ? "sim" : "NÃO", b ? "sim" : "NÃO");
+                    if (!a || !b) continue;
+                    std::vector<char> how(96 * 4, '-');
+                    for (const u16 x : sCur->pairDiff[i]) how[x] = 'L';
+                    for (const RotGroup& g : sCur->pairRot[i])
+                        for (int rr = 0; rr < 3; rr++)
+                            for (int k = 0; k < 4; k++) how[(g.r + rr) * 4 + k] = 'R';
+                    for (int r = 0; r < 96; r++)
+                        for (int k = 0; k < 4; k++)
+                        {
+                            const float va = a->uf[r][k], vb = b->uf[r][k], vc = c.uf[r][k], mid = (va + vc) * 0.5f;
+                            if (!std::isfinite(va) || !std::isfinite(vb) || !std::isfinite(vc)) continue;
+                            if (std::fabs(va - vc) < 1e-4f && std::fabs(vb - va) < 1e-4f) continue;
+                            fprintf(ef, "  c%02d.%c %c  A %12.5f  B(real) %12.5f  C %12.5f  meio %12.5f  erro %10.5f\n", r, "xyzw"[k],
+                                    how[r * 4 + k], va, vb, vc, mid, vb - mid);
+                        }
+                }
+                if (any) { left--; fflush(ef); }
+            }
+        }
+        // (16/12, B1 culpados) in the worst tests (>= 1% of the screen impossible; PORTE_INTERP_ABC_CULPADOS tests per
+        // run, default 3): the middle picture again once per MIXED draw, that draw keeping its own values; how many
+        // impossible pixels go away = how much of the fault is that draw's mix. Top 5 -> <folder>/abc_culpados.tsv.
+        // Nothing explains it = the fault is a draw that is not drawn / not redrawn right (an effect layer), not a mix.
+        static int culpLeft = getenv("PORTE_INTERP_ABC_CULPADOS") ? atoi(getenv("PORTE_INTERP_ABC_CULPADOS")) : 3;
+        const char* dir = getenv("PORTE_INTERP_ABC_SALVAR");
+        if (dir && !veto && !earlyCut && imp >= 0.01 && culpLeft > 0)
+        {
+            culpLeft--;
+            static std::vector<u8> mm;
+            int bx[4];
+            auto redo = [&](long force) -> double {
+                sAbcForce = force;
+                AvBuildMode(0);
+                Replay(in, *sCur, sPrev2, 0.5f, 0);
+                sAbcForce = -1;
+                Pica::DisplayTransferConfig dt2 = sCur->dt;
+                dt2.output_address = sPrev->dt.output_address;
+                if (sReplayBad || !XferOk(in, dt2) || !AvRead(in, bAddr, size, mm)) return -1.0;
+                return AbcImpossible(sAbcA.data(), sAbcB.data(), sAbcC.data(), mm.data(), w, h, stride, fmt, bx);
+            };
+            const double base = redo(-1);
+            struct Culp { double gain; size_t i; };
+            std::vector<Culp> cs;
+            if (base > 0)
+                for (size_t i = 0; i < sCur->drawsUsed && i < sCur->pairState.size(); i++)
+                {
+                    const u8 st = sCur->pairState[i];
+                    if (sCur->draws[i]->hud || !sCur->pairP[i] || (st != 1 && st != 3)) continue;   // only what is mixed
+                    const double v = redo((long)i);
+                    if (v >= 0 && base - v > 0) cs.push_back({ base - v, i });
+                }
+            std::sort(cs.begin(), cs.end(), [](const Culp& x, const Culp& y) { return x.gain > y.gain; });
+            static FILE* cf = nullptr;
+            if (!cf && (cf = fopen((std::string(dir) + "/abc_culpados.tsv").c_str(), "w")))
+                fprintf(cf, "imagem\timpossiveis\tdesenho\texplica\tmalha\tvertices\tprograma\ttextura\testado\tparticula\n");
+            if (cf)
+            {
+                if (cs.empty()) fprintf(cf, "%llu\t%.5f\t-\t0\tnenhum desenho misturado explica\t\t\t\t\t\n", (unsigned long long)sPrev->gen, base);
+                for (size_t k = 0; k < cs.size() && k < 5; k++)
+                {
+                    const OpDraw& d = *sCur->draws[cs[k].i];
+                    fprintf(cf, "%llu\t%.5f\t%zu\t%.2f\t%08X\t%u\t%llX\t%08X\t%d\t%d\n", (unsigned long long)sPrev->gen, base, cs[k].i,
+                            base > 0 ? cs[k].gain / base : 0.0, d.mesh, (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.prog,
+                            d.regs.texturing.texture0.GetPhysicalAddress(), (int)sCur->pairState[cs[k].i],
+                            cs[k].i < sPartMark.size() ? (int)sPartMark[cs[k].i] : 0);
+                }
+                fflush(cf);
+            }
+            // B put back exactly (as after the normal test)
+            Replay(in, *sPrev, nullptr, 1.0f, 0);
+            sReplaying = true;
+            in->AccelerateDisplayTransfer(sPrev->dt);
+            sReplaying = false;
+        }
     }
     keepB();
 }
@@ -2974,6 +3366,15 @@ static void AbcReport()
                 sAbcN ? sAbcErrI / sAbcN : 0.0, sAbcN ? sAbcErrHold / sAbcN : 0.0, (unsigned long long)sAbcWorse, sAbcWorst, (unsigned long long)sAbcWorstGen);
     sAbcN = sAbcStill = sAbcSkip = sAbcVeto = sAbcWorse = sAbcLost = sAbcFrozen = sAbcFzRefused = 0;
     sAbcErrI = sAbcErrHold = 0;
+    if (sParticles || sPartMixed)
+        fprintf(stderr, "abc: partículas %llu puladas (30 por segundo), %llu misturadas (par claro)\n", (unsigned long long)sParticles,
+                (unsigned long long)sPartMixed);
+    if (sTexConst) fprintf(stderr, "abc: rolagens de textura constantes misturadas %llu\n", (unsigned long long)sTexConst);
+    if (sVelJump || sVelMove)
+        fprintf(stderr, "abc: ossos pelo passo anterior: %llu teletransportes, %llu movimentos grandes e constantes\n", (unsigned long long)sVelJump,
+                (unsigned long long)sVelMove);
+    sTexConst = sVelJump = sVelMove = 0;
+    sParticles = sPartMixed = 0;
 }
 // (22/11) a draw into a buffer OFF the screen that the picture never clears / fills / copies into before (the Charizard
 // flight's flash: the character drawn into a separate buffer for its glow, then laid over the scene): every redraw adds
@@ -3210,6 +3611,17 @@ static void BeforeSwapMix()
         const double P = sPeriod;
         double T0 = now + 0.004;   // (a little room: the first ones are drawn right now)
         if (sSeqEnd > 0 && std::fabs(T0 - sSeqEnd) < P * 0.5) T0 = sSeqEnd;   // continue where the last one ended
+        // (16/12, cadência a 60: medido na Rota 2) the timeline drifts slowly against the game's pictures (its period is an
+        // estimate) and could keep going up to half a game picture IN THE PAST: the first picture of every sequence was
+        // then already due - out late, the next on time = 26 / 7 ms at 60 (16 of 30 sequences late in the bad seconds,
+        // 0-1 in the good ones). It continues, but never starts before now + 2 ms. LIGADO por padrão (16/12, usuário): monitor
+        // de 60 Hz 0,71 -> 0,38 intervalos > 20 ms por segundo, 4 -> 0 segundos ruins, 183 -> 0 imagens atrasadas; 200 Hz igual;
+        // custo ~3 ms de atraso médio. PORTE_INTERP_LINHA_MIN=0: o jeito antigo
+        static const bool linhaMin = !(getenv("PORTE_INTERP_LINHA_MIN") && atoi(getenv("PORTE_INTERP_LINHA_MIN")) == 0);
+        if (linhaMin && T0 < now + 0.002) T0 = now + 0.002;
+        // (medido a 60 Hz: só empurrar deixava a linha 11 ms à frente em média - ela ficava no pico da variação de chegada
+        // dos quadros do jogo = +9 ms de atraso) passing 6 ms ahead it comes back slowly, 0.3 ms per game picture
+        else if (linhaMin && T0 > now + 0.006) T0 -= std::min(0.0003, T0 - (now + 0.006));
         sSeqEnd = T0 + P;
         // (test) PORTE_INTERP_VARRER=<s>: once, after <s> seconds, this pair is redrawn at t = 0, 0.05 .. 1 and
         // each one saved (seq_*.raw, kind 4) - to see if the mixing itself moves things back and forth
@@ -3276,6 +3688,10 @@ static void BeforeSwapMix()
             sLastG = g0;
             for (double g = g0; g <= T0 + P + 1e-6; g += step) sLastG = g;
         }
+        // (16/12, cadência a 60: só medida) the first picture of this sequence already due (its time before "now" plus a
+        // little room to draw it): it goes out late, the next one on time -> 26 / 7 ms at 60
+        if (g0 < now + 0.002) { sSeqLate++; sSeqLateMs += (now + 0.002 - g0) * 1000.0; }
+        sSeqLeadMs += (T0 - now) * 1000.0; sSeqLeadN++;
         int made = 0, drawn = 0;
         for (double g = g0; g <= T0 + P + 1e-6 && made < 16; g += step, made++)
         {
@@ -3526,6 +3942,10 @@ void OnFrameEnd(bool newImage)
                 (unsigned long long)sSkippedSeg, (unsigned long long)sAt60, (unsigned long long)sUnsafe, sLastK, sPeriod * 1000, sReplays ? sInnerMs / sReplays : 0.0, sBudget, (unsigned long long)sStill, (unsigned long long)sRotMixed);
         sRotMixed = 0;
         if (sTargetFps > 60) fprintf(stderr, "interp: velocidade %.1f%%, orçamento %.0f FPS, cadência de fato %.0f FPS%s\n", sSpeed * 100, sBudget, sEffFps, sLow60 ? " (modo leve 60)" : "");
+        if (sSeqLeadN)
+            fprintf(stderr, "interp: linha do tempo: início médio %+.1f ms do agora; %llu de %llu sequências com a 1ª imagem vencida (atraso médio %.1f ms)\n",
+                    sSeqLeadMs / sSeqLeadN, (unsigned long long)sSeqLate, (unsigned long long)sSeqLeadN, sSeqLate ? sSeqLateMs / sSeqLate : 0.0);
+        sSeqLate = sSeqLeadN = 0; sSeqLateMs = sSeqLeadMs = 0;
         if (sMemChangedPairs) fprintf(stderr, "interp: memória dos vértices mudou antes de redesenhar: %llu pares sem imagens do meio (%llu desenhos, %llu por textura)\n",
                                       (unsigned long long)sMemChangedPairs, (unsigned long long)sMemChangedDraws, (unsigned long long)sTexChangedDraws);
         sMemChangedPairs = sMemChangedDraws = sTexChangedDraws = 0;

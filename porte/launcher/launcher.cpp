@@ -1114,6 +1114,16 @@ void PaginaJogos(float px, float pw, float y, float H)
         y += 64;
     }
 
+    // (17/12, v0.8, usuário) Sun and Moon are tested less than Ultra Sun / Ultra Moon: an amber tag next to their name
+    auto menosTestado = [](uint32_t tid) { return tid == 0x00164800 || tid == 0x00175E00; };
+    auto selo = [](float sx, float sy, float sh, float pt) {
+        const std::wstring t = T(L"MENOS TESTADO", L"LESS TESTED");
+        const float sw = Fluent::Largura(t, pt, Fluent::SEMI) + 14;
+        Ret(sx, sy, sw, sh, sh / 2, Fluent::C(0xF2A33A, 0.22f), Fluent::C(0xF2A33A, 0.85f));
+        Txt(t, sx, sy, sw, sh, pt, Fluent::SEMI, Fluent::C(0xC77A12, 1.f), DWRITE_TEXT_ALIGNMENT_CENTER);
+    };
+    const bool selMenos = menosTestado((uint32_t)(sel.jogo ? sel.jogo->tidLow : 0));
+
     // the chosen game
     const float hh = 196;
     Ret(px, y, pw, hh, 8, Fluent::Cartao(), Fluent::Borda());
@@ -1124,7 +1134,9 @@ void PaginaJogos(float px, float pw, float y, float H)
     Icone(0xE7FC, px + 1 + (iw - (hh - 2)) / 2, y + 1, 54, Fluent::C(0xFFFFFF, 0.9f), hh - 2);
     const float tx = px + iw + 28, tw = pw - iw - 44;
     Txt(sel.nome, tx, y + 20, tw, 40, 26, Fluent::SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &Fluent::gFonteD);
-    Txt(sel.regiao, tx, y + 60, tw, 22, 14, Fluent::NORMAL, TxSec());
+    if (selMenos) selo(tx + Fluent::Largura(sel.nome, 26, Fluent::SEMI, &Fluent::gFonteD) + 14, y + 29, 22, 11);
+    Txt(selMenos ? std::wstring(sel.regiao) + T(L"  ·  menos testado: o foco é o Ultra Sun e o Ultra Moon", L"  ·  less tested: the focus is Ultra Sun and Ultra Moon")
+                 : std::wstring(sel.regiao), tx, y + 60, tw, 22, 14, Fluent::NORMAL, TxSec());
     Cor stc;
     wchar_t stic;
     const std::wstring st = EstadoJogo(sel, stc, stic);
@@ -1170,6 +1182,7 @@ void PaginaJogos(float px, float pw, float y, float H)
         Ret(px + 18, y + (rh - 36) / 2, 36, 36, 6, Fluent::CRef(c.cor, tem ? 1.f : 0.35f));
         Icone(0xE7FC, px + 18, y + (rh - 36) / 2, 15, Fluent::C(0xFFFFFF, tem ? 1.f : 0.7f), 36);
         Txt(c.nome, px + 70, y + rh / 2 - 21, pw - 380, 22, 14, Fluent::NORMAL, TxPri());
+        if (menosTestado((uint32_t)(c.jogo ? c.jogo->tidLow : 0))) selo(px + 70 + Fluent::Largura(c.nome, 14) + 10, y + rh / 2 - 19, 18, 9);
         Txt(c.regiao, px + 70, y + rh / 2 + 1, pw - 380, 20, 12, Fluent::NORMAL, TxSec());
         Cor cc;
         wchar_t ic;

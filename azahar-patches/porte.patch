@@ -96,10 +96,28 @@ index bc92b0c..565a4ef 100644
      impl->sample_queue.Push(samples);
  
 diff --git a/src/audio_core/cubeb_sink.cpp b/src/audio_core/cubeb_sink.cpp
-index 1430ca6..9fac6bb 100644
+index 1430ca6..021e4a2 100644
 --- a/src/audio_core/cubeb_sink.cpp
 +++ b/src/audio_core/cubeb_sink.cpp
-@@ -18,6 +18,7 @@ struct CubebSink::Impl {
+@@ -2,6 +2,7 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the license.txt file included.
+ 
++#include <atomic>
+ #include <cstdarg>
+ #include <cstring>
+ #include <mutex>
+@@ -13,11 +14,17 @@
+ 
+ namespace AudioCore {
+ 
++// (Alola PC, 16/12, revisão de áudio do Astra nº 4) the output failed AFTER it opened (Bluetooth / USB headset gone, the
++// stream errored or would not start): counted here, the frontend reopens the output on its control thread - never from
++// these callbacks (the sound card's own thread)
++std::atomic<int> g_porte_audio_falhas{0};
++
+ struct CubebSink::Impl {
+     cubeb* ctx = nullptr;
      cubeb_stream* stream = nullptr;
  
      std::function<void(s16*, std::size_t)> cb;
@@ -107,7 +125,7 @@ index 1430ca6..9fac6bb 100644
  
      static long DataCallback(cubeb_stream* stream, void* user_data, const void* input_buffer,
                               void* output_buffer, long num_frames);
-@@ -72,6 +73,15 @@ CubebSink::CubebSink(std::string_view target_device_name) : impl(std::make_uniqu
+@@ -72,6 +79,15 @@ CubebSink::CubebSink(std::string_view target_device_name) : impl(std::make_uniqu
      auto stream_err = cubeb_stream_init(impl->ctx, &impl->stream, "AzaharAudio", nullptr, nullptr,
                                          output_device, &params, std::max(512u, minimum_latency),
                                          &Impl::DataCallback, &Impl::StateCallback, impl.get());
@@ -123,7 +141,7 @@ index 1430ca6..9fac6bb 100644
      if (stream_err != CUBEB_OK) {
          switch (stream_err) {
          case CUBEB_ERROR:
-@@ -88,15 +98,13 @@ CubebSink::CubebSink(std::string_view target_device_name) : impl(std::make_uniqu
+@@ -88,15 +104,13 @@ CubebSink::CubebSink(std::string_view target_device_name) : impl(std::make_uniqu
          return;
      }
  
@@ -142,7 +160,7 @@ index 1430ca6..9fac6bb 100644
              LOG_ERROR(Audio_Sink, "Error stopping cubeb stream.");
          }
          cubeb_stream_destroy(impl->stream);
-@@ -112,7 +120,18 @@ unsigned int CubebSink::GetNativeSampleRate() const {
+@@ -112,7 +126,19 @@ unsigned int CubebSink::GetNativeSampleRate() const {
  }
  
  void CubebSink::SetCallback(std::function<void(s16*, std::size_t)> cb) {
@@ -154,6 +172,7 @@ index 1430ca6..9fac6bb 100644
 +    if (impl->stream && !impl->started) {
 +        if (cubeb_stream_start(impl->stream) != CUBEB_OK) {
 +            LOG_CRITICAL(Audio_Sink, "Error starting cubeb stream");
++            g_porte_audio_falhas++;
 +            return;
 +        }
 +        impl->started = true;
@@ -161,6 +180,14 @@ index 1430ca6..9fac6bb 100644
  }
  
  long CubebSink::Impl::DataCallback(cubeb_stream* stream, void* user_data, const void* input_buffer,
+@@ -143,6 +169,7 @@ void CubebSink::Impl::StateCallback(cubeb_stream* stream, void* user_data, cubeb
+         break;
+     case CUBEB_STATE_ERROR:
+         LOG_CRITICAL(Audio_Sink, "Cubeb Audio Stream Errored");
++        g_porte_audio_falhas++;
+         break;
+     }
+ }
 diff --git a/src/audio_core/dsp_interface.cpp b/src/audio_core/dsp_interface.cpp
 index e0ce087..d5d9292 100644
 --- a/src/audio_core/dsp_interface.cpp
@@ -599,10 +626,10 @@ index 5920595..6e8054d 100644
  
      /// Applies any changes to settings to this core instance.
 diff --git a/src/core/frontend/framebuffer_layout.cpp b/src/core/frontend/framebuffer_layout.cpp
-index 3a31142..a9cf66f 100644
+index 3a31142..28b32d8 100644
 --- a/src/core/frontend/framebuffer_layout.cpp
 +++ b/src/core/frontend/framebuffer_layout.cpp
-@@ -11,6 +11,17 @@
+@@ -11,6 +11,18 @@
  
  namespace Layout {
  
@@ -612,6 +639,7 @@ index 3a31142..a9cf66f 100644
 +bool g_porte_recorte_baixo = false;
 +float g_porte_recorte[4] = {0.0f, 0.0f, 1.0f, 1.0f};
 +bool g_porte_circulo_baixo = false;
++int g_porte_forma_baixo = 0;
 +int g_porte_ocultar = 0;
 +static u32 PorteTopW() {
 +    return static_cast<u32>(Core::kScreenTopWidth * g_porte_top_wide + 0.5f);
@@ -620,7 +648,7 @@ index 3a31142..a9cf66f 100644
  static constexpr float TOP_SCREEN_ASPECT_RATIO =
      static_cast<float>(Core::kScreenTopHeight) / Core::kScreenTopWidth;
  static constexpr float BOT_SCREEN_ASPECT_RATIO =
-@@ -18,7 +29,7 @@ static constexpr float BOT_SCREEN_ASPECT_RATIO =
+@@ -18,7 +30,7 @@ static constexpr float BOT_SCREEN_ASPECT_RATIO =
  
  u32 FramebufferLayout::GetScalingRatio() const {
      if (is_rotated) {
@@ -629,7 +657,7 @@ index 3a31142..a9cf66f 100644
      } else {
          return static_cast<u32>(((top_screen.GetWidth() - 1) / Core::kScreenTopHeight) + 1);
      }
-@@ -94,7 +105,7 @@ FramebufferLayout SingleFrameLayout(u32 width, u32 height, bool swapped, bool up
+@@ -94,7 +106,7 @@ FramebufferLayout SingleFrameLayout(u32 width, u32 height, bool swapped, bool up
      FramebufferLayout res{width, height, !swapped, swapped, {}, {}, !upright};
  
      Common::Rectangle<u32> screen_window_area{0, 0, width, height};
@@ -638,7 +666,7 @@ index 3a31142..a9cf66f 100644
      Common::Rectangle<u32> bot_screen{0, 0, Core::kScreenBottomWidth, Core::kScreenBottomHeight};
  
      const float window_aspect_ratio = static_cast<float>(height) / static_cast<float>(width);
-@@ -164,8 +175,8 @@ FramebufferLayout LargeFrameLayout(u32 width, u32 height, bool swapped, bool upr
+@@ -164,8 +176,8 @@ FramebufferLayout LargeFrameLayout(u32 width, u32 height, bool swapped, bool upr
      u32 large_height = swapped ? Core::kScreenBottomHeight : Core::kScreenTopHeight;
      u32 small_height = static_cast<u32>(swapped ? Core::kScreenTopHeight / scale_factor
                                                  : Core::kScreenBottomHeight / scale_factor);
@@ -649,7 +677,7 @@ index 3a31142..a9cf66f 100644
                                                 : Core::kScreenBottomWidth / scale_factor);
  
      u32 emulation_width;
-@@ -379,6 +390,12 @@ FramebufferLayout CustomFrameLayout(u32 width, u32 height, bool is_swapped, bool
+@@ -379,6 +391,12 @@ FramebufferLayout CustomFrameLayout(u32 width, u32 height, bool is_swapped, bool
          res.top_screen = top_screen;
          res.bottom_screen = bot_screen;
      }
@@ -662,7 +690,7 @@ index 3a31142..a9cf66f 100644
      if (upright) {
          return reverseLayout(res);
      } else {
-@@ -409,7 +426,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -409,7 +427,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
  
              break;
          case Settings::PortraitLayoutOption::PortraitTopFullWidth:
@@ -671,7 +699,7 @@ index 3a31142..a9cf66f 100644
              // clang-format off
              height = (static_cast<int>(Core::kScreenTopHeight + Core::kScreenBottomHeight * 1.25) *
                       res_scale) + gap;
-@@ -419,7 +436,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -419,7 +437,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
                                             Settings::values.upright_screen.GetValue());
              break;
          case Settings::PortraitLayoutOption::PortraitOriginal:
@@ -680,7 +708,7 @@ index 3a31142..a9cf66f 100644
              height = (Core::kScreenTopHeight + Core::kScreenBottomHeight) * res_scale;
              layout = PortraitOriginalLayout(width, height, Settings::values.swap_screen.GetValue());
              break;
-@@ -445,7 +462,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -445,7 +463,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
                  width = Core::kScreenBottomWidth * res_scale;
                  height = Core::kScreenBottomHeight * res_scale;
              } else {
@@ -689,7 +717,7 @@ index 3a31142..a9cf66f 100644
                  height = Core::kScreenTopHeight * res_scale;
              }
              if (Settings::values.upright_screen.GetValue()) {
-@@ -459,10 +476,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -459,10 +477,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
  
          case Settings::LayoutOption::LargeScreen: {
              const bool swapped = Settings::values.swap_screen.GetValue();
@@ -702,7 +730,7 @@ index 3a31142..a9cf66f 100644
                                   Settings::values.large_screen_proportion.GetValue());
              const int smallHeight =
                  static_cast<int>((swapped ? Core::kScreenTopHeight : Core::kScreenBottomHeight) /
-@@ -490,7 +507,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -490,7 +508,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
              break;
          }
          case Settings::LayoutOption::SideScreen:
@@ -711,7 +739,7 @@ index 3a31142..a9cf66f 100644
              height = Core::kScreenTopHeight * res_scale;
  
              if (Settings::values.upright_screen.GetValue()) {
-@@ -506,10 +523,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -506,10 +524,10 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
              if (Settings::values.swap_screen.GetValue()) {
                  width = Core::kScreenBottomWidth;
              } else {
@@ -724,7 +752,7 @@ index 3a31142..a9cf66f 100644
  
              if (Settings::values.upright_screen.GetValue()) {
                  std::swap(width, height);
-@@ -520,7 +537,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
+@@ -520,7 +538,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
              break;
          case Settings::LayoutOption::Default:
          default:
@@ -733,7 +761,7 @@ index 3a31142..a9cf66f 100644
              height = (Core::kScreenTopHeight + Core::kScreenBottomHeight) * res_scale + gap;
  
              if (Settings::values.upright_screen.GetValue()) {
-@@ -657,7 +674,7 @@ FramebufferLayout reverseLayout(FramebufferLayout layout) {
+@@ -657,7 +675,7 @@ FramebufferLayout reverseLayout(FramebufferLayout layout) {
  }
  
  std::pair<unsigned, unsigned> GetMinimumSizeFromPortraitLayout() {
@@ -742,7 +770,7 @@ index 3a31142..a9cf66f 100644
      const u32 min_height = Core::kScreenTopHeight + Core::kScreenBottomHeight;
      return std::make_pair(min_width, min_height);
  }
-@@ -671,14 +688,14 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
+@@ -671,14 +689,14 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
  #ifndef ANDROID
      case Settings::LayoutOption::SeparateWindows:
  #endif
@@ -760,7 +788,7 @@ index 3a31142..a9cf66f 100644
          int smallHeight = swapped ? Core::kScreenTopHeight : Core::kScreenBottomHeight;
          smallWidth =
              static_cast<int>(smallWidth / Settings::values.large_screen_proportion.GetValue());
-@@ -699,12 +716,12 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
+@@ -699,12 +717,12 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
          break;
      }
      case Settings::LayoutOption::SideScreen:
@@ -776,10 +804,10 @@ index 3a31142..a9cf66f 100644
          break;
      }
 diff --git a/src/core/frontend/framebuffer_layout.h b/src/core/frontend/framebuffer_layout.h
-index dd1cefe..7fef113 100644
+index dd1cefe..c418198 100644
 --- a/src/core/frontend/framebuffer_layout.h
 +++ b/src/core/frontend/framebuffer_layout.h
-@@ -9,6 +9,16 @@
+@@ -9,6 +9,19 @@
  
  namespace Layout {
  
@@ -790,6 +818,9 @@ index dd1cefe..7fef113 100644
 +extern float g_porte_recorte[4];
 +// (porte v0.8) that part drawn as a circle (the largest one inside the bottom screen's rectangle)
 +extern bool g_porte_circulo_baixo;
++// (porte v0.8, 16/12) the bottom screen drawn as only some shapes of itself (the battle's buttons): 0 = whole,
++// 1 = the battle choice (FIGHT / POKÉMON / BAG / RUN), 2 = the move list, 3 = the move list with the Z move chosen; + the moves that exist << 4, + 0x100 = Sun / Moon (renderer_vulkan.cpp has the shapes)
++extern int g_porte_forma_baixo;
 +// (porte v0.8, Personalizar esta cena) the custom layout without one screen: 1 = the bottom one hidden, 2 = the top one
 +extern int g_porte_ocultar;   // (porte) 16:9: 427/400, else 1
 +
@@ -1650,7 +1681,7 @@ index 0000000..4c5d4ed
 +
 +} // namespace Vulkan
 diff --git a/src/video_core/renderer_vulkan/renderer_vulkan.cpp b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
-index 5221fdf..161cfb1 100644
+index 5221fdf..cdb4e10 100644
 --- a/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 +++ b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 @@ -3,6 +3,8 @@
@@ -1690,7 +1721,7 @@ index 5221fdf..161cfb1 100644
  
      device.destroyShaderModule(present_vertex_shader);
      for (u32 i = 0; i < PRESENT_PIPELINES; i++) {
-@@ -747,7 +761,57 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
+@@ -747,7 +761,180 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
  void RendererVulkan::DrawSingleScreen(u32 screen_id, float x, float y, float w, float h,
                                        Layout::DisplayOrientation orientation) {
      const ScreenInfo& screen_info = screen_infos[screen_id];
@@ -1704,6 +1735,129 @@ index 5221fdf..161cfb1 100644
 +        texcoords.right = t.left + (t.right - t.left) * Layout::g_porte_recorte[2];
 +        texcoords.bottom = t.bottom + (t.top - t.bottom) * Layout::g_porte_recorte[1];
 +        texcoords.top = t.bottom + (t.top - t.bottom) * Layout::g_porte_recorte[3];
++    }
++    // (porte v0.8, 16/12) the battle's buttons only (1 = choice, 2 = moves, 3 = Z move chosen): each button is a convex polygon in the bottom screen's own pixels
++    // (320x240, measured on Ultra Moon), drawn like the circle below (a zig-zag triangle strip per polygon); what is
++    // between the buttons is not drawn, so the top screen shows there
++    if (screen_id == 2 && Layout::g_porte_forma_baixo > 0 &&
++        orientation == Layout::DisplayOrientation::Landscape) {
++        // (measured at 3x on Ultra Moon 16/12: the outer rim of each button; convex, clockwise, up to 8 points)
++        // golpe = 1..4: the bar of that move (drawn only when the move exists - bits 4..7 of g_porte_forma_baixo);
++        // golpe = 9: the Z-POWER button (only when a move has a Z move - bit 9; gone once the Z move is chosen)
++        struct Forma { int n; float p[8][2]; int golpe; };
++#define PORTE_GOLPE(t, k) {7, {{146, (t) - 1}, {320, (t) + 1}, {320, (t) + 55}, {240, (t) + 55}, {160, (t) + 46}, {141, (t) + 25}, {141, (t) + 8}}, (k)}
++#define PORTE_GOLPE_SM(t, k) {8, {{147, (t) + 2}, {152, (t) - 1}, {320, (t) + 1}, {320, (t) + 55}, {240, (t) + 55}, {161, (t) + 49}, {145, (t) + 28}, {145, (t) + 6}}, (k)}
++        static const Forma kEscolha[] = {
++            {7, {{0, 0}, {36, 0}, {40, 8}, {43, 20}, {40, 30}, {32, 33}, {0, 30}}},     // the Poké Ball (Y)
++            {6, {{0, 26}, {24, 26}, {71, 61}, {90, 116}, {87, 121}, {0, 121}}},        // POKÉMON
++            {6, {{0, 123}, {85, 123}, {74, 178}, {38, 208}, {8, 230}, {0, 232}}},      // BAG
++            {6, {{84, 240}, {106, 206}, {158, 191}, {166, 192}, {214, 206}, {236, 240}}}, // RUN
++            {6, {{250, 61}, {320, 19}, {320, 223}, {250, 179}, {235, 131}, {234, 116}}}, // FIGHT
++        };
++        static const Forma kGolpes[] = {
++            {7, {{0, 0}, {36, 0}, {40, 8}, {43, 20}, {40, 30}, {32, 33}, {0, 30}}},     // the Poké Ball (Y)
++            {5, {{0, 16}, {81, 48}, {130, 119}, {88, 210}, {0, 210}}, 9},              // Z-POWER
++            {6, {{0, 207}, {36, 207}, {41, 212}, {42, 226}, {37, 240}, {0, 240}}},     // back (B)
++            PORTE_GOLPE(23, 1), PORTE_GOLPE(73, 2), PORTE_GOLPE(123, 3), PORTE_GOLPE(173, 4), // the four moves
++            {4, {{229, 2}, {316, 2}, {316, 18}, {229, 18}}},                           // L+A Move info
++        };
++        // (17/12) Sun and Moon (bit 8): other buttons (measured at 3x on Sun, the user's battle states)
++        static const Forma kEscolhaSM[] = {
++            {6, {{0, 0}, {40, 0}, {40, 27}, {37, 30}, {19, 32}, {0, 32}}},                                      // the Poké Ball (Y)
++            {8, {{0, 38}, {66, 38}, {72, 41}, {78, 51}, {80, 79}, {70, 114}, {64, 118}, {0, 118}}},             // POKÉMON
++            {8, {{0, 122}, {66, 122}, {72, 125}, {78, 132}, {80, 163}, {70, 198}, {64, 202}, {0, 202}}},        // BAG
++            {7, {{82, 240}, {90, 202}, {92, 198}, {98, 194}, {222, 194}, {232, 200}, {240, 240}}},              // RUN
++            {8, {{259, 39}, {266, 34}, {320, 34}, {320, 205}, {269, 205}, {258, 196}, {233, 129}, {234, 106}}}, // FIGHT
++        };
++        static const Forma kGolpesSM[] = {
++            {6, {{0, 0}, {40, 0}, {40, 27}, {37, 30}, {19, 32}, {0, 32}}},                                      // the Poké Ball (Y)
++            {6, {{0, 23}, {101, 23}, {124, 84}, {124, 110}, {80, 182}, {0, 182}}, 9},                                      // Z-POWER
++            {7, {{0, 208}, {18, 208}, {36, 209}, {40, 213}, {40, 221}, {36, 240}, {0, 240}}},                   // back (B)
++            PORTE_GOLPE_SM(23, 1), PORTE_GOLPE_SM(73, 2), PORTE_GOLPE_SM(123, 3), PORTE_GOLPE_SM(173, 4),       // the four moves
++            {4, {{225, 2}, {317, 2}, {317, 19}, {225, 19}}},                                                    // L+A Move info
++        };
++#undef PORTE_GOLPE
++#undef PORTE_GOLPE_SM
++        // the value: 1 choice / 2 moves / 3 Z move chosen; bits 4..7 the moves that exist; 8 Sun / Moon; 9 a Z move
++        // exists; 12..14 = 1 + the move whose Z move it is (its bar becomes the Z move's, as wide as the screen)
++        const int valor = Layout::g_porte_forma_baixo, qual = valor & 0xF, golpes = (valor >> 4) & 0xF;
++        const int zslot = ((valor >> 12) & 0x7) - 1;
++        const bool sm = (valor & 0x100) != 0, temZ = (valor & 0x200) != 0;
++        const Forma* base = qual == 1 ? (sm ? kEscolhaSM : kEscolha) : (sm ? kGolpesSM : kGolpes);
++        const int nb = qual == 1 ? (sm ? static_cast<int>(std::size(kEscolhaSM)) : static_cast<int>(std::size(kEscolha)))
++                                 : (sm ? static_cast<int>(std::size(kGolpesSM)) : static_cast<int>(std::size(kGolpes)));
++        std::array<Forma, 10> lista{};
++        int nf = 0;
++        for (int i = 0; i < nb && nf < 10; i++) {
++            const Forma& f = base[i];
++            if (f.golpe == 9 && (qual == 3 || !temZ)) {
++                continue;
++            }
++            if (f.golpe >= 1 && f.golpe <= 4) {
++                if (golpes != 0 && !(golpes & (1 << (f.golpe - 1)))) {
++                    continue;   // (a Pokémon with fewer than four moves: no bar there)
++                }
++                if (qual == 3 && f.golpe - 1 == zslot) {
++                    continue;   // (that bar is the Z move's now, added below)
++                }
++            }
++            lista[nf++] = f;
++        }
++        if (qual == 3 && zslot >= 0 && nf < 10) {
++            const float t = 23.0f + 50.0f * static_cast<float>(zslot);
++            lista[nf++] = Forma{4, {{50, t - 2}, {320, t - 2}, {320, t + 57}, {50, t + 57}}, 0};
++        }
++        const Forma* formas = lista.data();
++        // the crop (g_porte_recorte) still applies: a point of the whole screen -> the part shown in x, y, w, h
++        const float c0 = Layout::g_porte_recorte_baixo ? Layout::g_porte_recorte[0] : 0.0f;
++        const float c1 = Layout::g_porte_recorte_baixo ? Layout::g_porte_recorte[1] : 0.0f;
++        const float c2 = Layout::g_porte_recorte_baixo ? Layout::g_porte_recorte[2] : 1.0f;
++        const float c3 = Layout::g_porte_recorte_baixo ? Layout::g_porte_recorte[3] : 1.0f;
++        std::array<ScreenRectVertex, 8 * 10> faixas;
++        std::array<u32, 10> conta{};
++        int total = 0;
++        for (int f = 0; f < nf; f++) {
++            std::array<ScreenRectVertex, 8> ponto;
++            for (int i = 0; i < formas[f].n; i++) {
++                const float fx = std::clamp((formas[f].p[i][0] / 320.0f - c0) / std::max(0.01f, c2 - c0), 0.0f, 1.0f);
++                const float fy = std::clamp((formas[f].p[i][1] / 240.0f - c1) / std::max(0.01f, c3 - c1), 0.0f, 1.0f);
++                ponto[i] = ScreenRectVertex(x + w * fx, y + h * fy,
++                                            texcoords.bottom + (texcoords.top - texcoords.bottom) * fy,
++                                            texcoords.left + (texcoords.right - texcoords.left) * fx);
++            }
++            const int n = formas[f].n;
++            faixas[total] = ponto[0];
++            for (int k = 1, a = 1, b = n - 1; k < n; k++) {
++                faixas[total + k] = (k % 2) ? ponto[a++] : ponto[b--];
++            }
++            conta[f] = static_cast<u32>(n);
++            total += n;
++        }
++        const u64 size = sizeof(ScreenRectVertex) * static_cast<u64>(total);
++        auto [data, offset, invalidate] = vertex_buffer.Map(size, 16);
++        std::memcpy(data, faixas.data(), size);
++        vertex_buffer.Commit(size);
++        const u32 scale_factor = GetResolutionScaleFactor();
++        draw_info.i_resolution =
++            Common::MakeVec(static_cast<f32>(screen_info.texture.width * scale_factor),
++                            static_cast<f32>(screen_info.texture.height * scale_factor),
++                            1.0f / static_cast<f32>(screen_info.texture.width * scale_factor),
++                            1.0f / static_cast<f32>(screen_info.texture.height * scale_factor));
++        draw_info.o_resolution = Common::MakeVec(h, w, 1.0f / h, 1.0f / w);
++        draw_info.screen_id_l = screen_id;
++        scheduler.Record([this, offset = offset, info = draw_info, conta, nf](vk::CommandBuffer cmdbuf) {
++            u32 first_vertex = static_cast<u32>(offset) / sizeof(ScreenRectVertex);
++            cmdbuf.pushConstants(*present_pipeline_layout,
++                                 vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eVertex,
++                                 0, sizeof(info), &info);
++            cmdbuf.bindVertexBuffers(0, vertex_buffer.Handle(), {0});
++            for (int f = 0; f < nf; f++) {
++                if (conta[f] == 0) continue;
++                cmdbuf.draw(conta[f], 1, first_vertex, 0);
++                first_vertex += conta[f];
++            }
++        });
++        return;
 +    }
 +    // (porte v0.8, Rotom minimap) the part as a circle: a 64-sided polygon (a triangle strip zig-zagging across it, fine
 +    // for a convex shape), each point with its own texture coordinate - no shader change
@@ -1749,7 +1903,7 @@ index 5221fdf..161cfb1 100644
  
      std::array<ScreenRectVertex, 4> vertices;
      switch (orientation) {
-@@ -1027,6 +1091,10 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout&
+@@ -1027,6 +1214,10 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout&
      const auto& top_screen = layout.top_screen;
      const auto& bottom_screen = layout.bottom_screen;
      draw_info.modelview = MakeOrthographicMatrix(layout.width, layout.height);
@@ -1760,7 +1914,7 @@ index 5221fdf..161cfb1 100644
  
      draw_info.layer = 0;
  
-@@ -1147,7 +1215,36 @@ void RendererVulkan::SwapBuffers() {
+@@ -1147,7 +1338,36 @@ void RendererVulkan::SwapBuffers() {
      PrepareRendertarget();
      RenderScreenshot();
      isSecondaryWindow = false;
@@ -1798,7 +1952,7 @@ index 5221fdf..161cfb1 100644
  #ifndef ANDROID
      if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
          ASSERT(secondary_window);
-@@ -1183,6 +1280,22 @@ void RendererVulkan::SwapBuffers() {
+@@ -1183,6 +1403,22 @@ void RendererVulkan::SwapBuffers() {
      EndFrame();
  }
  
