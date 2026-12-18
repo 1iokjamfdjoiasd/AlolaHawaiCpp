@@ -10,6 +10,12 @@ Play **Pokémon Sun, Moon, Ultra Sun and Ultra Moon** on Windows using your own 
 >
 > This repository includes no game code, assets, ROMs, updates or keys. Please use your own dumps. Requests for game files or keys will be closed.
 
+> **This project was made with AI.** The code, tools and research in this repository were written by an AI (Claude, by Anthropic, through Claude Code), directed and play-tested by me. Expect rough edges, and please report what you find in the issues.
+
+> **This is a personal project.** I work on it in my free time, mainly so my friends and I can play. There is no schedule and no guarantee of support: **updates may stop at any time, without notice.** The source stays available under the GPL, so anyone is free to fork it and continue.
+
+> **Sun and Moon are less tested.** The focus is **Ultra Sun and Ultra Moon**: new features are built and tested there first. Sun and Moon work and share the same code, but some features may reach them later and their bugs may take longer to fix. Saves and reports from Sun and Moon players help a lot.
+
 ## Installation
 
 You'll need 64-bit Windows 10 or 11, a CPU with SSE4.2, a Vulkan-capable GPU with an up-to-date driver, and about 6 GB of free space during installation.
@@ -61,10 +67,6 @@ I work on this project in my free time, mainly so my friends and I can play. Onc
 ### Bug reports
 
 Please [open an issue](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/issues) with your game, game update version, Alola PC version, and steps to reproduce the issue. For performance problems, include the scene, speed limit, CPU clock setting and interpolation target. If you use a mod, mention which one.
-
-> **This project was made with AI.** The code, tools and research in this repository were written by an AI
-> (Claude, by Anthropic, through Claude Code), directed and play-tested by me. Expect rough edges, and please
-> report what you find in the issues.
 
 ### Anonymous data (optional)
 
