@@ -714,6 +714,8 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
             os.path.join(RAIZ, 'ferramentas', 'recomp', nome + '.py')
         return py + [script] + list(args)
     sem_janela = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    # (0.8, issue #32) the tools talk UTF-8 both ways (a Chinese Windows defaults to GBK and the report has 'ç')
+    utf8 = dict(creationflags=sem_janela, env=dict(os.environ, PYTHONIOENCODING='utf-8:replace'), encoding='utf-8', errors='replace')
 
     # what the translator needs: the exheader, the code and the modules (.cro)
     comp = os.path.join(dest, 'compilacao_' + RUN)
@@ -722,7 +724,7 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
         f.write(RUN + '\n')
     ext = os.path.join(comp, 'extraido')
     prog(0.0, T('Lendo o código do jogo...', 'Reading the game code...'))
-    r = rodar(ferramenta('extrair', fonte, ext), creationflags=sem_janela)
+    r = rodar(ferramenta('extrair', fonte, ext), **utf8)
     if r.returncode:
         raise Erro(T(f'A leitura do código falhou (código {r.returncode:#x}):', f'Reading the code failed (code {r.returncode:#x}):') + f'\n{(r.stdout + r.stderr)[-2000:]}')
 
@@ -732,7 +734,7 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
     # extra entry points found by playing (instalador\extras): what takes the game from ~96% to 98-99% native
     extras = os.path.join(AQUI, 'extras', info['extras'])
     opc = ['--generoso'] + (['--extras', extras] if os.path.exists(extras) else [])
-    r = rodar(ferramenta('gerar', ext, out_c, *opc), creationflags=sem_janela)
+    r = rodar(ferramenta('gerar', ext, out_c, *opc), **utf8)
     if r.returncode:
         raise Erro(T(f'A tradução falhou (código {r.returncode:#x}):', f'The translation failed (code {r.returncode:#x}):') + f'\n{(r.stdout + r.stderr)[-2000:]}')
     fontes = sorted(f for f in os.listdir(out_c) if f.endswith('.c') and (f.startswith('funcoes_') or f in ('tabela.c', 'runtime_host.c')))
@@ -1796,6 +1798,11 @@ def rodar_ferramenta():
         sys.stdout = open(os.devnull, 'w')
     if sys.stderr is None:
         sys.stderr = sys.stdout
+    for fluxo in (sys.stdout, sys.stderr):   # (0.8, issue #32) report in UTF-8 whatever the code page (GBK died on 'ç')
+        try:
+            fluxo.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
     nome = sys.argv[2]
     sys.argv = [nome + '.py'] + sys.argv[3:]
     runpy.run_module(nome, run_name='__main__', alter_sys=True)
@@ -1817,6 +1824,7 @@ if __name__ == '__main__':
             print(T('Erro inesperado na preparação.', 'Unexpected error during the setup.'), flush=True)
             sys.exit(1)
     if (len(sys.argv) >= 4 and sys.argv[1] == '--auto') or (len(sys.argv) >= 3 and sys.argv[1] == '--atualizar'):
+        _saida_utf8()   # (0.8, issue #32) Portuguese/accented text must not depend on the code page (GBK, ...)
         ult = [0.0]
 
         def prog(p, t):

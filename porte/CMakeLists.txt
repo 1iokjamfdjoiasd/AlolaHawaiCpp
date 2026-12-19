@@ -19,7 +19,7 @@ set_source_files_properties("${UM_RES}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATE
 set(UM_COPY "${CMAKE_CURRENT_BINARY_DIR}/porte_um")
 # the Ultra Moon has its own copy of the frontend (porte_recomp/frontend): nothing of the X / Y port
 # folder is used or changed
-foreach(f main.cpp geocap.cpp geocap.h interp_rec.cpp interp_rec.h framegen_vk.cpp framegen_vk.h vk_present_window.cpp porte_bridge.h font_atlas.h porte_log.h discord_rpc.h)
+foreach(f main.cpp geocap.cpp geocap.h interp_rec.cpp interp_rec.h framegen_vk.cpp framegen_vk.h vk_present_window.cpp porte_bridge.h font_atlas.h porte_log.h discord_rpc.h tela_unica.h)
     configure_file("${PORTE_UM_DIR}/frontend/${f}" "${UM_COPY}/frontend/${f}" COPYONLY)
 endforeach()
 foreach(f arm_dynarmic_recomp.cpp arm_dyncom_recomp.cpp arm_dyncom_interpreter_recomp.cpp ldr_ro_recomp.cpp recomp_host.cpp recomp_host.h jogos.h versao.h atualiza.h)

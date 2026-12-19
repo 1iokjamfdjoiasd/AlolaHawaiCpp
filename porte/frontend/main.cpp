@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <array>
 #include <set>
 #include <sstream>
 #include <string>
@@ -33,7 +34,9 @@
 #include <SDL_syswm.h>
 
 #include "audio_core/sink_details.h"
+#include "audio_core/sink.h"
 #include "audio_core/input_details.h"
+namespace AudioCore { extern std::atomic<int> g_porte_audio_falhas; }   // (16/12, cubeb_sink.cpp: the output failed after opening)
 #include "audio_core/dsp_interface.h"
 #include "common/file_util.h"
 #include "common/logging/backend.h"
@@ -89,6 +92,7 @@ static const int kDefaultTheme = 6;                  // the "Ultra Moon" theme
 #include "versao.h"     // (03/12) the port's version (shared with the launcher)
 #include "common/quaternion.h"
 #include "core/frontend/input.h"
+#include "tela_unica.h"   // (v0.8) Tela única: what the game's UI waits for
 #include "atualiza.h"   // (03/12) a newer release on GitHub?
 #include <winhttp.h>
 #elif defined(PORTE_GAME_Y)
@@ -166,10 +170,10 @@ enum Btn { B_A, B_B, B_X, B_Y, B_Up, B_Down, B_Left, B_Right, B_L, B_R, B_ZL, B_
 #ifndef PORTE_REWIND_HABILITADO
 #define PORTE_REWIND_HABILITADO 0
 #endif
-enum Hot { H_Save, H_Load, H_Layout, H_Swap, H_Fps, H_Full, H_Shot, H_Turbo, H_Photo, H_Rewind, H_Count };
+enum Hot { H_Save, H_Load, H_Layout, H_Swap, H_Fps, H_Full, H_Shot, H_Turbo, H_Photo, H_Rewind, H_Espiar, H_Count };
 static const int kDefaultHot[H_Count] = { SDL_SCANCODE_F5, SDL_SCANCODE_F8, SDL_SCANCODE_F6, SDL_SCANCODE_F7,
                                           SDL_SCANCODE_F10, SDL_SCANCODE_F11, SDL_SCANCODE_F12, SDL_SCANCODE_TAB, SDL_SCANCODE_F9,
-                                          SDL_SCANCODE_BACKSPACE };
+                                          SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_E };
 static const char* kBtnName[B_Count] = { "A", "B", "X", "Y", "↑", "↓", "←", "→", "L", "R", "ZL", "ZR", "Start", "Select", "Home",
                                          "Circle Pad ↑", "Circle Pad ↓", "Circle Pad ←", "Circle Pad →", "Circle Pad devagar" };
 static const int kDefaultKeys[B_Count] = {
@@ -224,7 +228,8 @@ struct Config
     bool shotHiRes = false;      // screenshots: the top screen at the internal resolution
     bool padTouch = true;        // the PS4 / PS5 controller's touchpad touches the bottom screen
     int gyro = 0;                // (03/12) Controles > Giroscópio: 0 sensor of the controller (when it has one), 1 right stick, 2 off
-    int dynScreen = 0;           // Tela dinâmica: 0 off, 1 battles with the top screen large, 2 battles with the top screen only
+    bool telaUnica = false;
+    bool rotomMinimapa = true;   // (v0.8) with Tela única: walking shows the Rotom map as a minimap in a corner      // (v0.8) Tela única: the layout follows what the game waits for (tela_unica.h)
     bool discord = true;         // Sistema > Discord: shows the game / scene on the Discord profile
     std::string discordId;       // config.ini "discord_id" (Application ID of the Discord developer portal)
     bool logAdv = true;          // Sistema > Log avançado (vale ao reiniciar). (12/12) LIGADO por padrão: os relatórios do
@@ -260,7 +265,11 @@ static bool EN() { return gCfg.lang == 1; }
 static std::string BtnName(int b) { return b == B_Count - 1 && EN() ? std::string("Circle Pad slow") : std::string(kBtnName[b]); }
 static float gMuteSaved = -1;      // the player's volume while a "mute" option silences the game (-1 = not muted)
 static int gResBeforeTurbo = -1;
-static int gLayoutKeep = -1;       // the player's layout while a temporary one is shown (modo foto / tela dinâmica)   // the player's resolution while fast-forward lowers it (-1 = not lowered)
+// (v0.8) Tela única active: the player's own layout is kept in gTelaAntes (config.ini saves THAT one, never the
+// Tela única's rectangles, and "Inverter telas" changes that one)
+static bool gTelaUnicaAtiva = false;
+static struct { int layout; bool swap; u16 c[8]; u16 opac; } gTelaAntes {};
+static int gLayoutKeep = -1;       // the player's layout while a temporary one is shown (modo foto)   // the player's resolution while fast-forward lowers it (-1 = not lowered)
 static std::string T(const char* pt, const char* en) { return EN() ? en : pt; }
 
 // Azahar settings stored as numbers: name, read, write
@@ -284,18 +293,18 @@ static std::vector<NumSetting> AzaharSettings()
         { "texturas_custom", [&] { return (int)v.custom_textures.GetValue(); }, [&](int x) { v.custom_textures.SetValue(x != 0); } },
         { "precarregar_texturas", [&] { return (int)v.preload_textures.GetValue(); }, [&](int x) { v.preload_textures.SetValue(x != 0); } },
         // (with two windows the file keeps the layout to go back to, never "separate windows")
-        { "layout", [&] { return gCfg.dualWindow ? gCfg.layoutBeforeDual : gLayoutKeep >= 0 ? gLayoutKeep : (int)v.layout_option.GetValue(); },
+        { "layout", [&] { return gCfg.dualWindow ? gCfg.layoutBeforeDual : gTelaUnicaAtiva ? gTelaAntes.layout : gLayoutKeep >= 0 ? gLayoutKeep : (int)v.layout_option.GetValue(); },
           [&](int x) { v.layout_option.SetValue(x == (int)LayoutOption::SeparateWindows ? LayoutOption::Default : (LayoutOption)x); } },
-        { "tela_cima_x", [&] { return (int)v.custom_top_x.GetValue(); }, [&](int x) { v.custom_top_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_cima_y", [&] { return (int)v.custom_top_y.GetValue(); }, [&](int x) { v.custom_top_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_cima_largura", [&] { return (int)v.custom_top_width.GetValue(); }, [&](int x) { v.custom_top_width.SetValue((u16)std::clamp(x, 40, 16000)); } },
-        { "tela_cima_altura", [&] { return (int)v.custom_top_height.GetValue(); }, [&](int x) { v.custom_top_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
-        { "tela_baixo_x", [&] { return (int)v.custom_bottom_x.GetValue(); }, [&](int x) { v.custom_bottom_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_baixo_y", [&] { return (int)v.custom_bottom_y.GetValue(); }, [&](int x) { v.custom_bottom_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_baixo_largura", [&] { return (int)v.custom_bottom_width.GetValue(); }, [&](int x) { v.custom_bottom_width.SetValue((u16)std::clamp(x, 32, 16000)); } },
-        { "tela_baixo_altura", [&] { return (int)v.custom_bottom_height.GetValue(); }, [&](int x) { v.custom_bottom_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
-        { "tela_baixo_opacidade", [&] { return (int)v.custom_second_layer_opacity.GetValue(); }, [&](int x) { v.custom_second_layer_opacity.SetValue((u16)std::clamp(x, 10, 100)); } },
-        { "inverter_telas", [&] { return (int)v.swap_screen.GetValue(); }, [&](int x) { v.swap_screen.SetValue(x != 0); } },
+        { "tela_cima_x", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[0] : (int)v.custom_top_x.GetValue(); }, [&](int x) { v.custom_top_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_cima_y", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[1] : (int)v.custom_top_y.GetValue(); }, [&](int x) { v.custom_top_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_cima_largura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[2] : (int)v.custom_top_width.GetValue(); }, [&](int x) { v.custom_top_width.SetValue((u16)std::clamp(x, 40, 16000)); } },
+        { "tela_cima_altura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[3] : (int)v.custom_top_height.GetValue(); }, [&](int x) { v.custom_top_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
+        { "tela_baixo_x", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[4] : (int)v.custom_bottom_x.GetValue(); }, [&](int x) { v.custom_bottom_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_baixo_y", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[5] : (int)v.custom_bottom_y.GetValue(); }, [&](int x) { v.custom_bottom_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_baixo_largura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[6] : (int)v.custom_bottom_width.GetValue(); }, [&](int x) { v.custom_bottom_width.SetValue((u16)std::clamp(x, 32, 16000)); } },
+        { "tela_baixo_altura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[7] : (int)v.custom_bottom_height.GetValue(); }, [&](int x) { v.custom_bottom_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
+        { "tela_baixo_opacidade", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.opac : (int)v.custom_second_layer_opacity.GetValue(); }, [&](int x) { v.custom_second_layer_opacity.SetValue((u16)std::clamp(x, 10, 100)); } },
+        { "inverter_telas", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.swap : (int)v.swap_screen.GetValue(); }, [&](int x) { v.swap_screen.SetValue(x != 0); } },
         { "tela_em_pe", [&] { return (int)v.upright_screen.GetValue(); }, [&](int x) { v.upright_screen.SetValue(x != 0); } },
         { "proporcao", [&] { return (int)v.aspect_ratio.GetValue(); }, [&](int x) { v.aspect_ratio.SetValue((AspectRatio)std::clamp(x, 0, 5)); } },
         { "tela_grande_x10", [&] { return (int)std::lround(v.large_screen_proportion.GetValue() * 10); }, [&](int x) { v.large_screen_proportion.SetValue(std::clamp(x, 10, 160) / 10.f); } },
@@ -314,7 +323,42 @@ static std::vector<NumSetting> AzaharSettings()
 
 static std::string ConfigPath() { return gDataDir + "config.ini"; }
 
-static int gIdiomaDisco = -1;   // (v0.7, Astra L05) the language as last read from / written to config.ini
+static int gIdiomaDisco = -1;
+// (v0.8) Tela única > Personalizar esta cena: the player's layout per scene key (top x y w h, bottom x y w h in 1/1000
+// of the window, then the bottom screen's opacity in %, the layer - 1 = the top screen over the bottom one - and the
+// screen hidden - 1 bottom, 2 top), then (16/12) the part of the bottom screen shown (crop: x0 y0 x1 y1 in 1/1000 of
+// it; 0,0,1000,1000 = whole); config.ini "cena_<key>=..." (the first 9 numbers are enough: older lines)
+static std::map<std::string, std::array<int, 15>> gCenas;
+// (16/12, noite 6) the scenes that come with the game (the user's own, set up on a 1920x1080 screen): used when the
+// player has not customized that scene. Same 15 numbers as cena_ in config.ini; TelaUnicaAplica fits each screen to
+// its real shape, so they are not stretched on other window shapes
+static const std::map<std::string, std::array<int, 15>> kCenasPadrao = {
+    { "App::FieldMenu::QuickMatchDraw", { 0, 0, 999, 1000, 262, 182, 470, 627, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "NetApp::BattleVideoPlayer::UppGameResultView", { 0, 0, 999, 1000, 825, 772, 169, 223, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::config::ConfigUpperUIDraw", { 0, 0, 999, 1000, 1, 276, 396, 528, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::photo::TrainerPhotoUppShootFrameView", { 0, 0, 999, 1000, 0, 606, 295, 394, 50, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::tool::InfoWindowBookType", { 0, 0, 999, 1000, 0, 298, 294, 390, 50, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::tool::InfoWindowSheetType", { 0, 0, 999, 1000, 807, 669, 190, 244, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::tool::MenuWindow", { 0, 0, 999, 1000, 0, 0, 154, 203, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::tool::PaneListView", { 0, 0, 999, 1000, 634, 514, 365, 486, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::tool::TimerIconUIView", { 0, 0, 999, 1000, 0, 350, 232, 306, 50, 0, 0, 0, 0, 1000, 1000 } },
+    { "campo", { 0, 0, 999, 1000, 5, 9, 173, 160, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "equipe", { 0, 0, 999, 1000, 202, 103, 595, 793, 100, 0, 0, 0, 0, 1000, 1000 } },
+    { "menu X", { 0, 0, 999, 1000, 224, 125, 551, 733, 100, 0, 0, 0, 0, 1000, 1000 } },
+    { "mochila", { 0, 0, 999, 1000, 0, 0, 229, 300, 100, 0, 0, 0, 0, 1000, 1000 } },
+    { "pelago", { 644, 0, 357, 354, 0, 73, 644, 857, 100, 0, 0, 0, 0, 1000, 1000 } },
+    { "plaza", { 0, 0, 999, 1000, 0, 0, 158, 209, 100, 0, 0, 0, 0, 1000, 1000 } },
+    { "pokédex", { 0, 0, 999, 1000, 852, 630, 146, 193, 100, 0, 0, 0, 0, 1000, 1000 } },
+    { "rotom falando", { 0, 0, 999, 1000, 761, 11, 230, 306, 92, 0, 0, 0, 0, 1000, 1000 } },
+};
+// the scene's layout: the player's own, else the one that comes with the game, else none (the automatic layout)
+static const std::array<int, 15>* CenaDe(const std::string& k)
+{
+    if (const auto it = gCenas.find(k); it != gCenas.end()) return &it->second;
+    if (const auto it = kCenasPadrao.find(k); it != kCenasPadrao.end()) return &it->second;
+    return nullptr;
+}
+static std::string gCenaAtual;   // the scene key now (tela_unica.h: Chave)   // (v0.7, Astra L05) the language as last read from / written to config.ini
 static void LoadConfig()
 {
     // defaults that differ from Azahar's
@@ -370,7 +414,18 @@ static void LoadConfig()
     gCfg.shotHiRes = num("captura_alta", gCfg.shotHiRes) != 0;
     gCfg.padTouch = num("touchpad_toque", gCfg.padTouch) != 0;
     gCfg.gyro = std::clamp(num("giroscopio", gCfg.gyro), 0, 2);
-    gCfg.dynScreen = std::clamp(num("tela_dinamica", gCfg.dynScreen), 0, 2);
+    gCfg.telaUnica = num("tela_unica", gCfg.telaUnica) != 0;
+    gCfg.rotomMinimapa = num("rotom_minimapa", gCfg.rotomMinimapa) != 0;
+    gCenas.clear();
+    for (const auto& [k, val] : kv)
+        if (k.rfind("cena_", 0) == 0)
+        {
+            std::array<int, 15> a {};
+            const int n = sscanf(val.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6], &a[7],
+                                 &a[8], &a[9], &a[10], &a[11], &a[12], &a[13], &a[14]);
+            if (n < 15) { a[11] = 0; a[12] = 0; a[13] = 1000; a[14] = 1000; }   // (16/12: older lines have no crop = the whole screen)
+            if (n >= 9) gCenas[k.substr(5)] = a;
+        }
     gCfg.rewindOn = num("rewind", gCfg.rewindOn) != 0;
     gCfg.logAdv = num("log_avancado", gCfg.logAdv) != 0;
     gCfg.discord = num("discord", gCfg.discord) != 0;
@@ -473,7 +528,12 @@ static void SaveConfigNow()
     f << "log_avancado=" << gCfg.logAdv << "\n";
     f << "discord=" << gCfg.discord << "\n" << "discord_id=" << gCfg.discordId << "\n";
     f << "rewind=" << gCfg.rewindOn << "\n" << "rewind_intervalo=" << gCfg.rewindEvery << "\n" << "rewind_segundos=" << gCfg.rewindKeep << "\n";
-    f << "tela_dinamica=" << gCfg.dynScreen << "\n" << "acelerar_batalhas=" << gCfg.turboBattle << "\n" << "acelerar_so_batalha=" << gCfg.turboOnlyBattle << "\n";
+    f << "tela_unica=" << gCfg.telaUnica << "\n" << "rotom_minimapa=" << gCfg.rotomMinimapa << "\n" << "acelerar_batalhas=" << gCfg.turboBattle << "\n" << "acelerar_so_batalha=" << gCfg.turboOnlyBattle << "\n";
+    for (const auto& [k, a] : gCenas)
+    {
+        f << "cena_" << k << "=";
+        for (int i = 0; i < 15; i++) f << a[i] << (i < 14 ? "," : "\n");   // (16/12: + the bottom screen's crop, 1/1000)
+    }
     f << "touchpad_toque=" << gCfg.padTouch << "\n" << "giroscopio=" << gCfg.gyro << "\n" << "microfone=" << (int)Settings::values.input_type.GetValue() << "\n"
       << "microfone_aparelho=" << Settings::values.input_device.GetValue() << "\n";
     for (int i = 0; i < B_Count; i++) f << "tecla_" << i << "=" << gCfg.keys[i] << "\n";
@@ -1410,7 +1470,10 @@ struct MenuItem
     std::string secao;       // a title over it on the first view ("VELOCIDADE"...), shown when it changes
     int estilo = 0;          // buttons: 1 = main (accent), 2 = danger (red); cards: 1 = the chosen one
     int slot = -1;           // state cards: the slot; layout cards: the layout; presets: the preset
+    int selo = 0;            // (16/12) a tag next to the name: S_Beta, S_Instavel... (0 = none)
 };
+// (16/12) the tags of features still being finished (drawn as a small pill next to the name, explained in the description)
+enum { S_Nenhum = 0, S_Beta, S_Instavel, S_Experimental, S_Novo };
 // (0.5) the kinds of things on a tab
 enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress, K_Slider };
 static double NowSec();   // (defined with the presentation code)
@@ -2191,7 +2254,9 @@ static void ToggleFullscreenFocused()
     SetFullscreen(!gCfg.fullscreen);
 }
 
-static bool gInBattle = false;   // the Battle module is loaded (scene detector, every pass)
+static bool gInBattle = false;
+static TelaUnica::Detector gTelaDet;                                     // (v0.8) the game's UI views (tela_unica.h)
+static TelaUnica::Momento gMomento = TelaUnica::Momento::Desconhecido;   // (v0.8) what the player is looking at now   // the Battle module is loaded (scene detector, every pass)
 // (v0.7, Astra áudio #2) ONE answer to "is it fast-forwarding now": the speed, the mute and the log all use it (the
 // mute used gTurbo alone: on with the key pressed outside a battle when only battles may speed up, off during the
 // automatic battle fast-forward)
@@ -2710,7 +2775,17 @@ struct LayoutEdit
     int drag = -1;              // 0 = top screen, 1 = bottom, -1 = none
     float grabX = 0, grabY = 0; // where it was grabbed, inside the screen
     u16 saved[8] = {};          // the custom rectangles before (Esc)
+    u16 opacSalva = 100;        // (17/12, revisão) the opacity before (Esc; the [ ] keys change it)
     int layoutBefore = 0;
+    std::string cena;           // (v0.8) editing the layout of this Tela única scene (empty = the normal custom layout)
+    int camada = 0, ocultar = 0; // (v0.8) that scene's layer (C) and hidden screen (O)
+    // (16/12) more controls for the scenes: the screen the arrows move (Tab / the last one clicked), the bottom screen's
+    // crop (R + drag; Backspace = whole), the crop being drawn, the list of all the keys (F1)
+    int sel = 1;
+    float crop[4] = { 0, 0, 1, 1 };
+    bool cropDrag = false;
+    float cropA[2] = {}, cropB[2] = {};   // (window pixels)
+    bool ajuda = false;
 };
 static LayoutEdit gEdit;
 static void EditGet(u16 r[8])
@@ -2731,6 +2806,7 @@ static void StartLayoutEdit()
     auto& lo = Settings::values.layout_option;
     gEdit.layoutBefore = (int)lo.GetValue();
     EditGet(gEdit.saved);
+    gEdit.opacSalva = Settings::values.custom_second_layer_opacity.GetValue();
     if (lo.GetValue() != Settings::LayoutOption::CustomLayout)
     {
         // start from what is on the screen now
@@ -2750,18 +2826,70 @@ static void StartLayoutEdit()
     gEdit.on = true;
     gEdit.drag = -1;
 }
+static void TelaUnicaAplica(bool forcar);
 static void StopLayoutEdit(bool keep)
 {
     if (!gEdit.on) return;
     gEdit.on = false;
     gEdit.drag = -1;
+    if (!gEdit.cena.empty())   // (v0.8) a scene's own layout: saved for that scene, the player's layout untouched
+    {
+        const std::string cena = gEdit.cena;
+        gEdit.cena.clear();
+        if (keep)
+        {
+            u16 r[8];
+            EditGet(r);
+            const auto& L = gWindow.GetFramebufferLayout();
+            const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+            std::array<int, 15> a {};
+            for (int i = 0; i < 8; i++) a[i] = (int)std::lround(r[i] * 1000.f / ((i % 2) ? H : W));
+            a[8] = Settings::values.custom_second_layer_opacity.GetValue();
+            a[9] = gEdit.camada;
+            a[10] = gEdit.ocultar;
+            for (int i = 0; i < 4; i++) a[11 + i] = (int)std::lround(gEdit.crop[i] * 1000.f);   // (16/12) the crop
+            gCenas[cena] = a;
+            SaveConfig();
+        }
+        TelaUnicaAplica(true);
+        Toast(keep ? T("Disposição salva para a cena: ", "Layout saved for the scene: ") + cena : T("Disposição da cena cancelada", "Scene layout cancelled"));
+        return;
+    }
     if (!keep)
     {
         EditSet(gEdit.saved);
+        Settings::values.custom_second_layer_opacity.SetValue(gEdit.opacSalva);
         Settings::values.layout_option.SetValue((Settings::LayoutOption)gEdit.layoutBefore);
     }
     ApplyLive();   // (saves config.ini)
     Toast(keep ? T("Posição das telas salva (Tela > Disposição: Personalizada)", "Screens' places saved (Screen > Layout: Custom)") : T("Posição das telas cancelada", "Screens' places cancelled"));
+}
+// (v0.8) Tela única > Personalizar esta cena: the editor on the scene of now (16/12: a function, also for the test aid
+// PORTE_EDITAR_CENA=<s>)
+static void IniciaEditorCena()
+{
+    if (gCenaAtual.empty()) { Toast(T("Ainda não sei qual é a cena: volte ao jogo um instante", "The scene is not known yet: go back to the game for a moment")); return; }
+    gMenu.open = false;
+    StartLayoutEdit();
+    gEdit.cena = gCenaAtual;
+    const std::array<int, 15>* const ja = CenaDe(gCenaAtual);   // (17/12, revisão) the player's or the default one
+    gEdit.camada = ja ? (*ja)[9] : 0;
+    gEdit.ocultar = ja ? (*ja)[10] : 0;
+    // (16/12) the scene's crop, shown live while editing (whole screen when it has none; the walking scene with the
+    // minimap: the minimap's part, as the game shows it)
+    gEdit.crop[0] = 0; gEdit.crop[1] = 0; gEdit.crop[2] = 1; gEdit.crop[3] = 1;
+    if (ja && (*ja)[13] > (*ja)[11] + 20 && (*ja)[14] > (*ja)[12] + 20 && !((*ja)[11] <= 0 && (*ja)[12] <= 0 && (*ja)[13] >= 1000 && (*ja)[14] >= 1000))
+        for (int i = 0; i < 4; i++) gEdit.crop[i] = std::clamp((*ja)[11 + i] / 1000.f, 0.f, 1.f);
+    else if (gMomento == TelaUnica::Momento::Campo && gCfg.rotomMinimapa) gEdit.crop[1] = 0.30f;
+    std::copy(gEdit.crop, gEdit.crop + 4, Layout::g_porte_recorte);
+    Layout::g_porte_recorte_baixo = true;
+    Layout::g_porte_ocultar = 0;
+    Layout::g_porte_forma_baixo = 0;
+    gEdit.sel = 1;
+    gEdit.ajuda = false;
+    Core::System::GetInstance().GPU().Renderer().UpdateCurrentFramebufferLayout();
+    Toast(T("Arraste e redimensione as telas. Enter salva para esta cena, Esc cancela. F1 mostra todos os controles",
+            "Drag and resize the screens. Enter saves for this scene, Esc cancels. F1 shows all the controls"), 6000);
 }
 // its mouse and keys (true: used here)
 static bool LayoutEditEvent(const SDL_Event& e)
@@ -2771,6 +2899,100 @@ static bool LayoutEditEvent(const SDL_Event& e)
     {
         if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) { StopLayoutEdit(true); return true; }
         if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) { StopLayoutEdit(false); return true; }
+        if (e.key.keysym.scancode == SDL_SCANCODE_F)   // (v0.8) the screen under the mouse fills the whole window
+        {
+            int mx, my;
+            SDL_GetMouseState(&mx, &my);
+            float x = 0, y = 0;
+            gWindow.ToDrawable(mx, my, x, y);
+            u16 r[8];
+            EditGet(r);
+            auto dentro = [&](int k) { return x >= r[k * 4] && x < r[k * 4] + r[k * 4 + 2] && y >= r[k * 4 + 1] && y < r[k * 4 + 1] + r[k * 4 + 3]; };
+            const int k = dentro(1) ? 1 : 0;   // (outside both: the top screen)
+            const auto& L = gWindow.GetFramebufferLayout();
+            const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+            const float asp = k == 0 ? 400.f * Layout::g_porte_top_wide / 240.f : 320.f / 240.f;
+            float w = W, h = W / asp;
+            if (h > H) { h = H; w = H * asp; }
+            r[k * 4] = (u16)((W - w) / 2); r[k * 4 + 1] = (u16)((H - h) / 2); r[k * 4 + 2] = (u16)w; r[k * 4 + 3] = (u16)h;
+            EditSet(r);
+            ApplyLive();
+            Toast(k == 0 ? T("Tela de cima na janela inteira", "Top screen fills the window") : T("Tela de baixo na janela inteira", "Bottom screen fills the window"));
+            return true;
+        }
+        if (!gEdit.cena.empty() && e.key.keysym.scancode == SDL_SCANCODE_C)   // (v0.8) which screen goes over the other
+        {
+            gEdit.camada ^= 1;
+            Toast(gEdit.camada ? T("Camada: a tela de cima fica por cima", "Layer: the top screen goes over") : T("Camada: a tela de baixo fica por cima", "Layer: the bottom screen goes over"));
+            return true;
+        }
+        if (!gEdit.cena.empty() && e.key.keysym.scancode == SDL_SCANCODE_O)   // (v0.8) hide a screen in this scene
+        {
+            gEdit.ocultar = (gEdit.ocultar + 1) % 3;
+            Toast(gEdit.ocultar == 1 ? T("Nesta cena: tela de baixo escondida", "In this scene: bottom screen hidden")
+                  : gEdit.ocultar == 2 ? T("Nesta cena: tela de cima escondida", "In this scene: top screen hidden")
+                                       : T("Nesta cena: as duas telas", "In this scene: both screens"));
+            return true;
+        }
+        // (16/12) more controls (F1 lists them all on the screen)
+        const SDL_Scancode sc = e.key.keysym.scancode;
+        const bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+        const auto& L0 = gWindow.GetFramebufferLayout();
+        auto aplica = [] { ApplyLive(); Core::System::GetInstance().GPU().Renderer().UpdateCurrentFramebufferLayout(); };
+        if (sc == SDL_SCANCODE_F1) { gEdit.ajuda = !gEdit.ajuda; return true; }
+        if (sc == SDL_SCANCODE_TAB)
+        {
+            gEdit.sel ^= 1;
+            Toast(gEdit.sel ? T("Setas, H e V mexem na tela de baixo", "Arrows, H and V move the bottom screen") : T("Setas, H e V mexem na tela de cima", "Arrows, H and V move the top screen"));
+            return true;
+        }
+        if (sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_RIGHT || sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_DOWN)
+        {
+            u16 r[8];
+            EditGet(r);
+            const int k = gEdit.sel, step = shift ? 10 : 1;
+            int x = r[k * 4], y = r[k * 4 + 1];
+            if (sc == SDL_SCANCODE_LEFT) x -= step; else if (sc == SDL_SCANCODE_RIGHT) x += step;
+            else if (sc == SDL_SCANCODE_UP) y -= step; else y += step;
+            r[k * 4] = (u16)std::clamp(x, 0, std::max(0, (int)L0.width - 20));
+            r[k * 4 + 1] = (u16)std::clamp(y, 0, std::max(0, (int)L0.height - 20));
+            EditSet(r);
+            aplica();
+            return true;
+        }
+        if (sc == SDL_SCANCODE_H || sc == SDL_SCANCODE_V)   // centred across / up and down
+        {
+            u16 r[8];
+            EditGet(r);
+            const int k = gEdit.sel;
+            if (sc == SDL_SCANCODE_H) r[k * 4] = (u16)std::max(0, ((int)L0.width - r[k * 4 + 2]) / 2);
+            else r[k * 4 + 1] = (u16)std::max(0, ((int)L0.height - r[k * 4 + 3]) / 2);
+            EditSet(r);
+            aplica();
+            return true;
+        }
+        if (sc == SDL_SCANCODE_LEFTBRACKET || sc == SDL_SCANCODE_RIGHTBRACKET)   // the bottom screen's opacity
+        {
+            auto& op = Settings::values.custom_second_layer_opacity;
+            const int v = std::clamp((int)op.GetValue() + (sc == SDL_SCANCODE_RIGHTBRACKET ? 5 : -5), 10, 100);
+            op.SetValue((u16)v);
+            aplica();
+            Toast(T("Opacidade da tela de baixo: ", "Bottom screen opacity: ") + std::to_string(v) + "%");
+            return true;
+        }
+        if (!gEdit.cena.empty() && sc == SDL_SCANCODE_BACKSPACE)   // the whole bottom screen again (no crop)
+        {
+            gEdit.crop[0] = gEdit.crop[1] = 0; gEdit.crop[2] = gEdit.crop[3] = 1;
+            std::copy(gEdit.crop, gEdit.crop + 4, Layout::g_porte_recorte);
+            u16 r[8];
+            EditGet(r);
+            r[7] = (u16)std::max(24, r[6] * 3 / 4);   // (the bottom screen's own shape, 4:3)
+            EditSet(r);
+            aplica();
+            Toast(T("Recorte tirado: a tela de baixo inteira", "Crop removed: the whole bottom screen"));
+            return true;
+        }
+        if (!gEdit.cena.empty() && sc == SDL_SCANCODE_R) return true;   // (R is held for the crop: not for the game)
         return false;
     }
     if (e.type != SDL_MOUSEBUTTONDOWN && e.type != SDL_MOUSEBUTTONUP && e.type != SDL_MOUSEMOTION && e.type != SDL_MOUSEWHEEL) return false;
@@ -2783,9 +3005,46 @@ static bool LayoutEditEvent(const SDL_Event& e)
     auto inside = [&](int k) { return x >= r[k * 4] && x < r[k * 4] + r[k * 4 + 2] && y >= r[k * 4 + 1] && y < r[k * 4 + 1] + r[k * 4 + 3]; };
     const int under = inside(1) ? 1 : inside(0) ? 0 : -1;   // (the bottom screen is drawn over the top one)
     const auto& L = gWindow.GetFramebufferLayout();
+    // (16/12) R + drag over the bottom screen = show only that part of it (crop, like the minimap); the screen takes the
+    // part's shape. A part of a part works (it narrows what is shown now)
+    const bool rHeld = !gEdit.cena.empty() && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_R];
+    if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && rHeld && under == 1)
+    {
+        gEdit.cropDrag = true;
+        gEdit.cropA[0] = gEdit.cropB[0] = x; gEdit.cropA[1] = gEdit.cropB[1] = y;
+        return true;
+    }
+    if (gEdit.cropDrag && e.type == SDL_MOUSEMOTION) { gEdit.cropB[0] = x; gEdit.cropB[1] = y; return true; }
+    if (gEdit.cropDrag && e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT)
+    {
+        gEdit.cropDrag = false;
+        const float bx = r[4], by = r[5], bw = std::max<float>(1, r[6]), bh = std::max<float>(1, r[7]);
+        float u0 = std::clamp((gEdit.cropA[0] - bx) / bw, 0.f, 1.f), u1 = std::clamp((x - bx) / bw, 0.f, 1.f);
+        float v0 = std::clamp((gEdit.cropA[1] - by) / bh, 0.f, 1.f), v1 = std::clamp((y - by) / bh, 0.f, 1.f);
+        if (u0 > u1) std::swap(u0, u1);
+        if (v0 > v1) std::swap(v0, v1);
+        if (u1 - u0 < 0.05f || v1 - v0 < 0.05f) { Toast(T("Recorte pequeno demais", "Crop too small")); return true; }
+        float* c = gEdit.crop;
+        const float nc[4] = { c[0] + u0 * (c[2] - c[0]), c[1] + v0 * (c[3] - c[1]), c[0] + u1 * (c[2] - c[0]), c[1] + v1 * (c[3] - c[1]) };
+        std::copy(nc, nc + 4, c);
+        std::copy(c, c + 4, Layout::g_porte_recorte);
+        // the screen takes the part's shape (same width; the height follows, kept inside the window)
+        const float asp = ((c[2] - c[0]) * 320.f) / std::max(1e-3f, (c[3] - c[1]) * 240.f);
+        float w = (float)r[6], h = w / asp;
+        if (h > L.height) { h = (float)L.height; w = h * asp; }
+        r[6] = (u16)std::max(32.f, w);
+        r[7] = (u16)std::max(24.f, h);
+        r[5] = (u16)std::clamp((int)r[5], 0, std::max(0, (int)L.height - r[7]));
+        EditSet(r);
+        ApplyLive();
+        Core::System::GetInstance().GPU().Renderer().UpdateCurrentFramebufferLayout();
+        Toast(T("Recorte aplicado (Backspace volta a tela inteira)", "Crop applied (Backspace shows the whole screen again)"));
+        return true;
+    }
     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && under >= 0)
     {
         gEdit.drag = under;
+        gEdit.sel = under;   // (16/12: the arrows, H and V act on the screen clicked last)
         gEdit.grabX = x - r[under * 4];
         gEdit.grabY = y - r[under * 4 + 1];
     }
@@ -2802,7 +3061,9 @@ static bool LayoutEditEvent(const SDL_Event& e)
     {
         // the size around the screen's centre; the shape stays (top 400:240 or 16:9, bottom 320:240)
         const int k = under;
-        const float f = e.wheel.y > 0 ? 1.08f : 1 / 1.08f;
+        gEdit.sel = under;
+        const float passo = (SDL_GetModState() & KMOD_CTRL) ? 1.01f : 1.08f;   // (16/12: Ctrl = fine, 1%)
+        const float f = e.wheel.y > 0 ? passo : 1 / passo;
         const float cx = r[k * 4] + r[k * 4 + 2] / 2.f, cy = r[k * 4 + 1] + r[k * 4 + 3] / 2.f;
         const float ratio = (float)r[k * 4 + 3] / r[k * 4 + 2];
         const float w = std::clamp(r[k * 4 + 2] * f, k == 0 ? 120.f : 96.f, (float)L.width * 2);
@@ -2951,25 +3212,321 @@ static void ApplyInterp()
 #endif
 }
 
-// (0.5, Astra F10) Tela > Tela dinâmica for the scene of now: the battle's layout (the player's kept aside in
-// gLayoutKeep) or the player's back. Called when the scene changes AND when the option changes in the menu (turning
-// it off in a battle used to leave the battle layout on; 1 -> 2 in a battle did nothing until the next battle)
 static void ReiniciaJogo() { gModNoBoot = ModActiveNameDisco(); Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); }
-static void TelaDinamica()
+
+// (v0.8) Tela única: the layout follows the moment the game's UI reports (gMomento, tela_unica.h):
+//   only the top screen     - walking, the battle turn, surfing (the bottom screen is a map / an empty background)
+//   panel                   - the battle choice / moves, any other bottom-screen view waiting: the top screen fills the
+//                             window and the bottom one sits over its lower-right corner, slightly see-through, clickable
+//   side by side            - the X menu, the bag, the Pokédex (both screens matter)
+//   bottom screen large     - the party, Poké Pelago, Festival Plaza (the game is on the bottom screen)
+// Holding the peek shortcut shows the panel anywhere. The player's own layout is kept and put back when it is off.
+static bool gEspiar = false;
+// (16/12 noite 6) the battle panel shows only the buttons (Layout::g_porte_forma_baixo): 1 = the choice, 2 = the move
+// list (3 = with the Z move chosen); set by the detector from the views on screen (the last one stays through the game's slides), 0 out of battle
+static int gFormaBatalha = 0;
+// (16/12 noite 6, usuário: "quando usa o golpe a UI fica na batalha") one of the battle's menus (the choice or the move
+// list) is on screen; none = the move is happening: the panel hides. Between the choice and the moves the choice's view
+// stays visible all along (measured both ways), so the panel does not blink there
+static bool gSelecaoBatalha = false;
+// (17/12, usuário: "o resto da UI de outras coisas ficaram cortadas") another screen over the battle's choice: the bag
+// (app::bag::), the party list, a yes/no, a battle view taking input that is not the choice / the moves. The choice's
+// view stays "visible" behind them, so the panel kept the buttons' shapes and cut that screen: now it is whole
+static bool gOutraTelaBatalha = false;
+static bool gToqueBloqueado = false;   // (v0.8) the minimap is on screen: a click there is not a touch (it would land elsewhere)
+// (16/12, v0.8) the controller's cursor over the bottom screen (CursorPadTick / DrawOverlay)
+struct CursorPad { bool on = false, down = false; float x = 0, y = 0; Uint64 lastMove = 0; };
+static CursorPad gCursorPad;
+static void TelaUnicaRestaura()
 {
-    if (gCfg.dualWindow || gPhoto.on) return;
-    auto& lo = Settings::values.layout_option;
-    if (gInBattle && gCfg.dynScreen > 0)
+    if (!gTelaUnicaAtiva) return;
+    auto& v = Settings::values;
+    // (17/12, revisão) with two windows the layout must stay "separate windows": the player's goes where two windows
+    // keep the one to go back to
+    if (gCfg.dualWindow) gCfg.layoutBeforeDual = gTelaAntes.layout;
+    else v.layout_option.SetValue((Settings::LayoutOption)gTelaAntes.layout);
+    v.swap_screen.SetValue(gTelaAntes.swap);
+    v.custom_top_x.SetValue(gTelaAntes.c[0]); v.custom_top_y.SetValue(gTelaAntes.c[1]); v.custom_top_width.SetValue(gTelaAntes.c[2]);
+    v.custom_top_height.SetValue(gTelaAntes.c[3]); v.custom_bottom_x.SetValue(gTelaAntes.c[4]); v.custom_bottom_y.SetValue(gTelaAntes.c[5]);
+    v.custom_bottom_width.SetValue(gTelaAntes.c[6]); v.custom_bottom_height.SetValue(gTelaAntes.c[7]);
+    v.custom_second_layer_opacity.SetValue(gTelaAntes.opac);
+    gTelaUnicaAtiva = false;
+    Layout::g_porte_forma_baixo = 0;
+    Layout::g_porte_recorte_baixo = false;
+    Layout::g_porte_circulo_baixo = false;
+    Layout::g_porte_ocultar = 0;
+    gToqueBloqueado = false;
+    auto& sys = Core::System::GetInstance();
+    if (sys.IsPoweredOn()) sys.GPU().Renderer().UpdateCurrentFramebufferLayout();
+}
+// (16/12, noite 6) "Inverter telas" while the Tela única is on: it used to swap the screens behind its back (the top screen went
+// stretched into the bottom one's corner box, the bottom one stretched over the window); now it changes only the
+// player's own layout (used when the Tela única is off) and says so
+static void InverterTelas(bool b)
+{
+    if (!gTelaUnicaAtiva) { Settings::values.swap_screen.SetValue(b); return; }
+    gTelaAntes.swap = b;
+    Toast(T("Inverter telas vale com a Tela única desligada (aqui: Personalizar esta cena)",
+            "Swap screens applies with Single screen off (here: Customize this scene)"));
+}
+// choosing a layout (menu or shortcut) turns the Tela única off first, so the choice really shows
+static void DesligaTelaUnicaParaDisposicao()
+{
+    if (!gCfg.telaUnica) return;
+    gCfg.telaUnica = false;
+    TelaUnicaRestaura();
+    Toast(T("Tela única desligada", "Single screen off"));
+}
+// (v0.8) every Tela única layout as one state, in the custom layout: the two rectangles (window pixels), the part of
+// the bottom screen shown (0..1), its opacity, which screen is hidden and the layer. Moments that keep the top screen
+// full share the very same top rectangle (no jump between walking, the minimap, the Rotom's talk and the battle
+// panel); a real change slides there in kAnimMs (ease out), the bottom screen fading in / out and the crop growing
+struct EstadoTela { float t[4], b[4], c[4]; float opac; int ocultar; bool swap; int forma; };
+static bool gTelaAnimando = false;
+static void TelaUnicaAplica(bool forcar = false)
+{
+    using TelaUnica::Momento;
+    auto& sys = Core::System::GetInstance();
+    // (16/12, noite 6) upright screens: the custom layout turns the window sideways and the Tela única's rectangles came out
+    // stretched in a corner - it pauses (the player's layout comes back) while they are on
+    const bool emPe = Settings::values.upright_screen.GetValue();
+    if (!gCfg.telaUnica || emPe || gCfg.dualWindow || gPhoto.on || gEdit.on || !sys.IsPoweredOn()) { if (!gCfg.telaUnica || emPe) TelaUnicaRestaura(); gTelaAnimando = false; return; }
+    enum Disp { Manter, SoCima, Painel, Lado, BaixoGrande, Minimapa, Cena };
+    Disp d = Manter;
+    switch (gMomento)
     {
-        if (gLayoutKeep < 0) gLayoutKeep = (int)lo.GetValue();
-        lo.SetValue(gCfg.dynScreen == 1 ? Settings::LayoutOption::LargeScreen : Settings::LayoutOption::SingleScreen);
+    case Momento::Campo: case Momento::BatalhaTurno: case Momento::Surf: case Momento::CampoEvento: case Momento::Titulo: d = SoCima; break;
+    case Momento::RotomFala: d = Painel; break;   // (the whole bottom screen: the Rotom's talk and answers, clickable)
+    case Momento::BatalhaEscolha: case Momento::BatalhaGolpes: case Momento::BaixoAtivo: d = Painel; break;
+    case Momento::MenuX: case Momento::Mochila: case Momento::Pokedex: d = Lado; break;
+    case Momento::Equipe: case Momento::Pelago: case Momento::Plaza: d = BaixoGrande; break;
+    default: break;
     }
-    else if (gLayoutKeep >= 0)
+    static bool batalhaComPainel = false;
+    // (16/12, usuário: "em batalha a tela fica saindo e voltando") once the battle's panel opened (the first choice), the
+    // turns keep what is on the screen until the battle ends - before, every turn hid the bottom screen and the next
+    // choice brought it back. The battle's opening (before the first choice) still shows the top screen only
     {
-        lo.SetValue((Settings::LayoutOption)gLayoutKeep);
-        gLayoutKeep = -1;
+        if (gMomento == Momento::BatalhaEscolha || gMomento == Momento::BatalhaGolpes) batalhaComPainel = true;
+        else if (gMomento != Momento::BatalhaTurno && gMomento != Momento::Desconhecido && gMomento != Momento::BaixoAtivo) batalhaComPainel = false;
+        if (gMomento == Momento::BatalhaTurno && batalhaComPainel && gSelecaoBatalha) d = Manter;
     }
-    ApplyLive();
+    // (v0.8) Rotom minimap: walking keeps the Rotom's screen in the top-right corner
+    if (d == SoCima && gMomento == Momento::Campo && gCfg.rotomMinimapa) d = Minimapa;
+    if (gEspiar && (d == SoCima || d == Manter || d == Minimapa)) d = Painel;
+    const std::array<int, 15>* const cenaPropria = CenaDe(gCenaAtual);
+    // (Personalizar esta cena) - the walking scene's own layout is where the minimap goes: with the minimap off, walking
+    // shows the top screen only (the layout stays saved for when it is turned on again)
+    if (!gEspiar && cenaPropria && !(gMomento == Momento::Campo && !gCfg.rotomMinimapa)) d = Cena;
+    static Disp ultima = Manter;
+    // (16/12 noite 6, queda no Sun: C0000005 lendo a[10] de um ponteiro nulo) "keep what is on the screen" after a scene's
+    // own layout, on a scene without one (a yes/no window with its default scene, then an unknown screen): the last
+    // scene's numbers are kept here and used again; with none kept, the top screen only
+    static std::array<int, 15> cenaUltima {};
+    static bool temCenaUltima = false;
+    if (cenaPropria) { cenaUltima = *cenaPropria; temCenaUltima = true; }
+    if (d == Manter) d = ultima == Manter ? SoCima : ultima;
+    if (d == Cena && !cenaPropria && !temCenaUltima) d = SoCima;
+
+    // ---- the target state
+    const auto& L = gWindow.GetFramebufferLayout();
+    const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+    const float asp = 400.f * Layout::g_porte_top_wide / 240.f;
+    float tw = W, th = W / asp;
+    if (th > H) { th = H; tw = H * asp; }
+    const float tx = (W - tw) / 2, ty = (H - th) / 2;
+    static const float kTudo[4] = { 0.f, 0.f, 1.f, 1.f }, kMapa[4] = { 0.0f, 0.30f, 1.0f, 1.0f };   // (the Rotom's screen without its eyes)
+    auto ret = [](float* r, float x, float y, float w, float h) { r[0] = x; r[1] = y; r[2] = w; r[3] = h; };
+    EstadoTela alvo {};
+    std::copy(kTudo, kTudo + 4, alvo.c);
+    // (16/12 noite 6) the battle panel cut to the buttons' shapes, fully opaque (the panel's own moments only: the bag,
+    // the party list and a yes/no in battle are whole screens)
+    const bool painelBatalha = gMomento == Momento::BatalhaEscolha || gMomento == Momento::BatalhaGolpes ||
+                               (batalhaComPainel && (gMomento == Momento::BatalhaTurno || gMomento == Momento::Desconhecido));
+    alvo.forma = (d == Painel && painelBatalha && !gEspiar && !gOutraTelaBatalha) ? gFormaBatalha : 0;
+    alvo.opac = 0.92f;
+    ret(alvo.t, tx, ty, tw, th);
+    const float mmw = tw * 0.30f, mmh = mmw / ((320.f * (kMapa[2] - kMapa[0])) / (240.f * (kMapa[3] - kMapa[1]))), mm = th * 0.025f;
+    const float pnh = th * 0.42f, pnw = pnh * 4.f / 3.f, pm = th * 0.02f;
+    switch (d)
+    {
+    case SoCima:   // (the bottom screen fades out where the minimap would be)
+        ret(alvo.b, tx + tw - mmw - mm, ty + mm, mmw, mmh); std::copy(kMapa, kMapa + 4, alvo.c); alvo.opac = 0.f; alvo.ocultar = 1;
+        // (16/12 noite 6) a move being used: the battle's buttons fade out where they are, still cut to their shapes (they
+        // slid to the minimap's corner as a whole rectangle)
+        if (gMomento == Momento::BatalhaTurno && gFormaBatalha && !gOutraTelaBatalha)
+        {
+            ret(alvo.b, tx + tw - pnw - pm, ty + th - pnh - pm, pnw, pnh);
+            std::copy(kTudo, kTudo + 4, alvo.c);
+            alvo.forma = gFormaBatalha;
+        }
+        break;
+    case Minimapa:
+        ret(alvo.b, tx + tw - mmw - mm, ty + mm, mmw, mmh); std::copy(kMapa, kMapa + 4, alvo.c); alvo.opac = 0.88f; break;
+    case Painel:
+    {
+        // in the field (the Rotom talking, the Poké Ride list, the field menu's other screens) the dialogue box is at the
+        // bottom of the top screen: the panel goes to the top-right corner (where the minimap is, so it grows from it);
+        // in battles the lower-right corner (the battle's own boxes are on the left)
+        const bool campo = gMomento == Momento::RotomFala || gEspiar || gCenaAtual.rfind("App::FieldMenu::", 0) == 0;
+        ret(alvo.b, tx + tw - pnw - pm, campo ? ty + pm : ty + th - pnh - pm, pnw, pnh);
+        break;
+    }
+    case Lado:
+    {
+        // side by side at the same height, centred
+        const float h = std::min(H, W / (asp + 4.f / 3.f)), w1 = h * asp, w2 = h * 4.f / 3.f, x0 = (W - w1 - w2) / 2, y0 = (H - h) / 2;
+        ret(alvo.t, x0, y0, w1, h); ret(alvo.b, x0 + w1, y0, w2, h); alvo.opac = 1.f;
+        break;
+    }
+    case BaixoGrande:
+    {
+        // the bottom screen as large as possible on the left, the top screen small at the right
+        const float bh = std::min(H, W / (4.f / 3.f + 0.45f)), bw = bh * 4.f / 3.f, x0 = std::max(0.f, (W - bw - bh * 0.45f) / 2);
+        const float sw = std::min(W - x0 - bw, bh * 0.45f * asp / asp), sh = sw / asp;
+        ret(alvo.b, x0, (H - bh) / 2, bw, bh); ret(alvo.t, x0 + bw, (H - bh) / 2, std::max(40.f, sw), std::max(24.f, sh)); alvo.opac = 1.f;
+        break;
+    }
+    case Cena:
+    {
+        const auto& a = cenaPropria ? *cenaPropria : cenaUltima;
+        // one rectangle mostly outside the window counts as hidden (the old way to hide a screen); one larger than the
+        // window shrinks (same shape) and both are kept inside it
+        float r[2][4];
+        int ocultar = a[10];
+        for (int s = 0; s < 2; s++)
+        {
+            float x = a[4 * s] / 1000.f * W, y = a[4 * s + 1] / 1000.f * H, w = std::max(32.f, a[4 * s + 2] / 1000.f * W), h = std::max(24.f, a[4 * s + 3] / 1000.f * H);
+            const float vis = std::max(0.f, std::min(x + w, W) - std::max(x, 0.f)) * std::max(0.f, std::min(y + h, H) - std::max(y, 0.f));
+            if (ocultar == 0 && vis < 0.25f * w * h) ocultar = s == 0 ? 2 : 1;
+            if (w > W || h > H)
+            {
+                const float k = std::min(W / w, H / h), cx = x + w / 2, cy = y + h / 2;
+                w *= k; h *= k; x = cx - w / 2; y = cy - h / 2;
+            }
+            x = std::clamp(x, 0.f, W - w); y = std::clamp(y, 0.f, H - h);
+            r[s][0] = x; r[s][1] = y; r[s][2] = w; r[s][3] = h;
+        }
+        std::copy(r[0], r[0] + 4, alvo.t); std::copy(r[1], r[1] + 4, alvo.b);
+        alvo.opac = std::clamp(a[8], 10, 100) / 100.f;
+        alvo.swap = a[9] != 0;
+        alvo.ocultar = ocultar;
+        if (ocultar == 1) alvo.opac = 0.f;
+        // (16/12) the scene's own crop (R + drag in the editor) wins; without one, walking shows the minimap's part
+        const bool cortePropio = !(a[11] <= 0 && a[12] <= 0 && a[13] >= 1000 && a[14] >= 1000) && a[13] > a[11] + 20 && a[14] > a[12] + 20;
+        if (cortePropio) { alvo.c[0] = a[11] / 1000.f; alvo.c[1] = a[12] / 1000.f; alvo.c[2] = a[13] / 1000.f; alvo.c[3] = a[14] / 1000.f; }
+        else if (gMomento == Momento::Campo && gCfg.rotomMinimapa) std::copy(kMapa, kMapa + 4, alvo.c);   // (the walking scene: the minimap's part)
+        // (16/12, noite 6, usuário: "telas baixas e esticadas") a scene is saved as parts of the window's width and
+        // height, so on another window shape (maximized 1920x1009, 16:10, 21:9) each screen stretched. Now each one
+        // keeps its real shape: a screen filling the window is the usual top screen (whole, centered); any other keeps
+        // its height and the side it touches (left / right / center), and stays inside the window. Layers swapped by
+        // the scene (a[9]) are left as they are
+        if (!alvo.swap)
+        {
+            const float formaC = asp, formaB = (320.f * std::max(0.01f, alvo.c[2] - alvo.c[0])) / (240.f * std::max(0.01f, alvo.c[3] - alvo.c[1]));
+            bool cimaCheia = false;
+            for (int s = 0; s < 2; s++)
+            {
+                float* q = s == 0 ? alvo.t : alvo.b;
+                const float forma = s == 0 ? formaC : formaB;
+                if (q[2] >= W * 0.95f && q[3] >= H * 0.95f) { if (s == 0) { ret(q, tx, ty, tw, th); cimaCheia = true; continue; } }
+                // with the top screen filling the window, the other one was placed over the game's picture: it goes to
+                // the same spot of the picture (not over the black bars of a 16:10 window)
+                else if (s == 1 && cimaCheia) ret(q, tx + q[0] / W * tw, ty + q[1] / H * th, q[2] / W * tw, q[3] / H * th);
+                if (std::fabs(q[2] / q[3] - forma) / forma < 0.02f) continue;   // (already right: as saved)
+                const bool esq = q[0] <= W * 0.02f, dir = q[0] + q[2] >= W * 0.98f;
+                float h = q[3], w = h * forma;
+                if (w > W) { w = W; h = w / forma; }
+                const float cx = q[0] + q[2] / 2, cy = q[1] + q[3] / 2;
+                float x = esq ? q[0] : dir ? q[0] + q[2] - w : cx - w / 2;
+                float y = cy - h / 2;
+                x = std::clamp(x, 0.f, W - w); y = std::clamp(y, 0.f, H - h);
+                ret(q, x, y, w, h);
+            }
+        }
+        break;
+    }
+    default: break;
+    }
+    ultima = d;
+    if (alvo.forma && alvo.ocultar != 1) alvo.opac = 1.f;   // (the buttons alone, not see-through)
+
+    // ---- from the state on the screen to the target (animated)
+    constexpr double kAnimMs = 180.0;
+    static EstadoTela atual {}, inicio {};
+    static bool temAtual = false;
+    static double t0 = 0;
+    const double agora = (double)SDL_GetTicks64();
+    auto igual = [](const EstadoTela& x, const EstadoTela& y) {
+        for (int i = 0; i < 4; i++)
+            if (std::fabs(x.t[i] - y.t[i]) > 0.5f || std::fabs(x.b[i] - y.b[i]) > 0.5f || std::fabs(x.c[i] - y.c[i]) > 0.001f) return false;
+        return std::fabs(x.opac - y.opac) < 0.005f && x.ocultar == y.ocultar && x.swap == y.swap && x.forma == y.forma;
+    };
+    static EstadoTela ultimoAlvo {};
+    const bool novoAlvo = !temAtual || !igual(alvo, ultimoAlvo);
+    if (!novoAlvo && !gTelaAnimando && !forcar && gTelaUnicaAtiva) return;
+    auto& v = Settings::values;
+    if (!gTelaUnicaAtiva)
+    {
+        gTelaAntes.layout = (int)v.layout_option.GetValue();
+        gTelaAntes.swap = v.swap_screen.GetValue();
+        gTelaAntes.c[0] = v.custom_top_x.GetValue(); gTelaAntes.c[1] = v.custom_top_y.GetValue(); gTelaAntes.c[2] = v.custom_top_width.GetValue();
+        gTelaAntes.c[3] = v.custom_top_height.GetValue(); gTelaAntes.c[4] = v.custom_bottom_x.GetValue(); gTelaAntes.c[5] = v.custom_bottom_y.GetValue();
+        gTelaAntes.c[6] = v.custom_bottom_width.GetValue(); gTelaAntes.c[7] = v.custom_bottom_height.GetValue();
+        gTelaAntes.opac = v.custom_second_layer_opacity.GetValue();
+        gTelaUnicaAtiva = true;
+        temAtual = false;
+    }
+    if (novoAlvo)
+    {
+        ultimoAlvo = alvo;
+        if (!temAtual || forcar) { atual = alvo; gTelaAnimando = false; temAtual = true; }   // (first time / after the editor: no slide)
+        else
+        {
+            inicio = atual;
+            // a hidden screen comes back from where it goes now, transparent
+            if (inicio.ocultar == 1 && alvo.ocultar != 1) { std::copy(alvo.b, alvo.b + 4, inicio.b); std::copy(alvo.c, alvo.c + 4, inicio.c); inicio.opac = 0.f; }
+            t0 = agora;
+            gTelaAnimando = true;
+        }
+    }
+    if (gTelaAnimando)
+    {
+        const float k0 = (float)std::clamp((agora - t0) / kAnimMs, 0.0, 1.0);
+        const float k = 1.f - (1.f - k0) * (1.f - k0) * (1.f - k0);   // (ease out)
+        for (int i = 0; i < 4; i++)
+        {
+            atual.t[i] = inicio.t[i] + (alvo.t[i] - inicio.t[i]) * k;
+            atual.b[i] = inicio.b[i] + (alvo.b[i] - inicio.b[i]) * k;
+            atual.c[i] = inicio.c[i] + (alvo.c[i] - inicio.c[i]) * k;
+        }
+        atual.opac = inicio.opac + (alvo.opac - inicio.opac) * k;
+        atual.swap = alvo.swap;
+        atual.forma = alvo.forma;
+        atual.ocultar = alvo.ocultar == 2 ? 2 : 0;   // (the bottom screen hides only once it has faded)
+        if (k0 >= 1.f) { atual = alvo; gTelaAnimando = false; }
+    }
+
+    // ---- to the core
+    const EstadoTela& e = atual;
+    // layer: the screen drawn last is on top; "swapped" draws the top screen last and swaps the two rectangles too, so
+    // they go in swapped and come out right (and the opacity then applies to the top screen)
+    const float* rt = e.swap ? e.b : e.t;
+    const float* rb = e.swap ? e.t : e.b;
+    v.custom_top_x.SetValue((u16)std::max(0.f, rt[0])); v.custom_top_y.SetValue((u16)std::max(0.f, rt[1]));
+    v.custom_top_width.SetValue((u16)std::max(40.f, rt[2])); v.custom_top_height.SetValue((u16)std::max(24.f, rt[3]));
+    v.custom_bottom_x.SetValue((u16)std::max(0.f, rb[0])); v.custom_bottom_y.SetValue((u16)std::max(0.f, rb[1]));
+    v.custom_bottom_width.SetValue((u16)std::max(32.f, rb[2])); v.custom_bottom_height.SetValue((u16)std::max(24.f, rb[3]));
+    v.custom_second_layer_opacity.SetValue((u16)std::lround(std::clamp(e.opac, 0.f, 1.f) * 100.f));
+    v.swap_screen.SetValue(e.swap);
+    v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
+    std::copy(e.c, e.c + 4, Layout::g_porte_recorte);
+    Layout::g_porte_recorte_baixo = true;    // (the whole screen when c = 0,0,1,1; clicks follow it: ToqueNoRecorte)
+    Layout::g_porte_circulo_baixo = false;   // (round was tried: the Rotom also asks questions, its answers need the whole width)
+    Layout::g_porte_ocultar = e.ocultar;
+    Layout::g_porte_forma_baixo = e.forma;
+    gToqueBloqueado = e.ocultar == 1 || e.opac < 0.05f;   // (no clicks on a bottom screen that is not shown)
+    sys.GPU().Renderer().UpdateCurrentFramebufferLayout();
 }
 
 // (0.5) where a setting goes on its tab: on the first view (basic, under a title) or behind an "Avançado" chip (grupo).
@@ -3060,6 +3617,7 @@ static std::vector<MenuItem> BuildItems(int page)
         }
         {
             it.push_back(Titulo(T("MODS", "MODS")));
+            it.back().selo = S_Instavel;   // (16/12) the mods manager: unstable (user, 16/12)
             const std::string active = ModActiveName();
             const std::vector<std::string> mods = ModList();   // (one list: begin / end of two different temporaries crashed)
             // (16/12) "Ativo" only when the game started with it; chosen but not restarted yet = "Ativo ao reiniciar"
@@ -3232,6 +3790,7 @@ static std::vector<MenuItem> BuildItems(int page)
                              "Extra frames between the game's pictures (it stays at 30). 200 = our default. Takes effect on restart or state load") });
             { std::vector<std::string> o; for (int rr : rates) o.push_back(rateName(rr)); if (cur == NR) o.push_back(val); it.back().opts = o; it.back().optIdx = cur; }
             it.back().def = "200 FPS";
+            it.back().selo = S_Beta;   // (16/12) the interpolation: beta (user)
             const int fine = gCfg.interpFps > 0 ? gCfg.interpFps : gCfg.interpFps < 0 ? std::max(60, MonitorHz()) : 0;
             it.push_back({ T("FPS personalizado", "Custom FPS"), fine ? std::to_string(fine) + " FPS" : T("(interpolação desligada)", "(interpolation off)"),
                            [](int d) {
@@ -3242,6 +3801,7 @@ static std::vector<MenuItem> BuildItems(int page)
                            T("Ajuste fino de 5 em 5 FPS (60 a 400), para casar com o seu monitor (ex.: 75, 100, 180). Vale ao reiniciar ou ao carregar um estado",
                              "Fine adjustment in steps of 5 FPS (60 to 400), to match your monitor (e.g. 75, 100, 180). Takes effect on restart or state load") });
             it.back().bar = fine ? (fine - 60) / 340.f : 0.f;
+            it.back().selo = S_Beta;
             it.push_back({ T("Ajuste automático do FPS", "Automatic FPS adjustment"), OnOff(gCfg.autoBudget), [](int) { gCfg.autoBudget = !gCfg.autoBudget; }, nullptr, false,
                            T("Ligado: quando o PC não dá conta, a interpolação gera menos quadros para o jogo não ficar lento. Desligado: sempre o FPS escolhido",
                              "On: when the PC cannot keep up, the interpolation makes fewer frames so the game does not slow down. Off: always the chosen FPS") });
@@ -3387,8 +3947,8 @@ static std::vector<MenuItem> BuildItems(int page)
             {
                 const bool custom = i == 5;
                 it.push_back({ (EN() ? loEn : loPt)[i], "", nullptr,
-                               custom ? std::function<void()>([] { Settings::values.layout_option.SetValue(LayoutOption::CustomLayout); ApplyLive(); gMenu.open = false; StartLayoutEdit(); })
-                                      : std::function<void()>([i] { Settings::values.layout_option.SetValue(lo[i]); ApplyLive(); }),
+                               custom ? std::function<void()>([] { DesligaTelaUnicaParaDisposicao(); Settings::values.layout_option.SetValue(LayoutOption::CustomLayout); ApplyLive(); gMenu.open = false; StartLayoutEdit(); })
+                                      : std::function<void()>([i] { DesligaTelaUnicaParaDisposicao(); Settings::values.layout_option.SetValue(lo[i]); ApplyLive(); }),
                                false,
                                custom ? T("Abre o editor: arraste as telas com o mouse e use a roda para mudar o tamanho; Enter salva, Esc cancela. A tela de baixo pode ficar por cima da de cima (flutuante)",
                                           "Opens the editor: drag the screens with the mouse and use the wheel to resize; Enter saves, Esc cancels. The bottom screen can sit over the top one (floating)")
@@ -3397,17 +3957,85 @@ static std::vector<MenuItem> BuildItems(int page)
                 it.back().slot = i;
                 it.back().estilo = i == cur ? 1 : 0;
             }
-            it.push_back({ T("Opacidade da tela de baixo", "Bottom screen opacity"), std::to_string(v.custom_second_layer_opacity.GetValue()) + "%",
-                           [&](int d) { v.custom_second_layer_opacity.SetValue((u16)std::clamp((int)v.custom_second_layer_opacity.GetValue() + d * 10, 10, 100)); }, nullptr, false,
+            // (17/12, revisão) with the Tela única on, the player's own value (the Tela única sets its own per scene)
+            static auto opacAtual = [] { return gTelaUnicaAtiva ? (int)gTelaAntes.opac : (int)Settings::values.custom_second_layer_opacity.GetValue(); };
+            it.push_back({ T("Opacidade da tela de baixo", "Bottom screen opacity"), std::to_string(opacAtual()) + "%",
+                           [](int d) {
+                               const u16 o = (u16)std::clamp(opacAtual() + d * 10, 10, 100);
+                               if (gTelaUnicaAtiva) gTelaAntes.opac = o; else Settings::values.custom_second_layer_opacity.SetValue(o);
+                           }, nullptr, false,
                            T("Na disposição personalizada, quando a tela de baixo fica por cima da de cima", "In the custom layout, when the bottom screen sits over the top one") });
-            it.back().bar = v.custom_second_layer_opacity.GetValue() / 100.f; it.back().def = "100%";
+            it.back().bar = opacAtual() / 100.f; it.back().def = "100%";
         }
+        it.push_back({ T("Tela única (Alola PC)", "Single screen (Alola PC)"), OnOff(gCfg.telaUnica),
+                       [](int) {
+                           gCfg.telaUnica = !gCfg.telaUnica;
+                           if (gCfg.telaUnica)
+                           {
+                               TelaUnicaAplica(true);
+                               // (16/12 noite 6, usuário) turning it on warns that it is still being tested
+                               ToastT(T("TELA ÚNICA: AINDA EXPERIMENTAL", "SINGLE SCREEN: STILL EXPERIMENTAL"),
+                                      T("Este tipo de tela ainda está em teste e pode causar erros, pequenos ou grandes. Se algo der errado, é só desligar aqui.",
+                                        "This kind of screen is still being tested and may cause bugs, small or big. If something goes wrong, just turn it off here."), 8000);
+                           }
+                           else TelaUnicaRestaura();
+                       }, nullptr, false,
+                       T("A tela de baixo aparece quando o jogo precisa dela (batalha, menus) e some quando é só o mapa. Segure E (ou LT no controle) para espiar; "
+                         "no controle, o analógico direito move um cursor sobre a tela de baixo e RT toca",
+                         "The bottom screen shows when the game needs it (battles, menus) and hides when it is just the map. Hold E (or LT on a controller) to peek; "
+                         "on a controller, the right stick moves a cursor over the bottom screen and RT taps") });
+        it.back().selo = S_Experimental;   // (16/12, v0.8) Tela única: experimental (user)
+        it.push_back({ T("Rotom minimap", "Rotom minimap"), OnOff(gCfg.rotomMinimapa),
+                       [](int) { gCfg.rotomMinimapa = !gCfg.rotomMinimapa; TelaUnicaAplica(true); }, nullptr, false,
+                       T("Com a Tela única: andando, a tela do Rotom (mapa, falas e perguntas) fica pequena no canto de cima; dá para clicar nela",
+                         "With Single screen: while walking, the Rotom's screen (map, talk and questions) stays small in the top corner; it can be clicked") });
+        it.back().selo = S_Instavel;   // Rotom minimap: unstable (user)
+        if (gCfg.telaUnica)
         {
-            static const char* dp[] = { "Desligada", "Batalha: tela de cima grande", "Batalha: só a tela de cima" };
-            static const char* de[] = { "Off", "Battle: top screen large", "Battle: top screen only" };
-            it.push_back({ T("Tela dinâmica", "Dynamic screen"), (EN() ? de : dp)[gCfg.dynScreen], [](int d) { gCfg.dynScreen = (gCfg.dynScreen + d + 3) % 3; TelaDinamica(); }, nullptr, false,
-                           T("Nas batalhas a disposição muda sozinha e volta para a sua quando a batalha acaba", "In battles the layout changes by itself and goes back to yours when the battle ends") });
-            OptsArr(it.back(), EN() ? de : dp, 3, gCfg.dynScreen); it.back().def = EN() ? de[0] : dp[0];
+            const std::string cena = gCenaAtual.empty() ? T("nenhuma", "none") : gCenaAtual;
+            it.push_back({ T("Personalizar esta cena", "Customize this scene"), cena, nullptr,
+                           [] { IniciaEditorCena(); }, false,
+                           T("Arrume as duas telas do seu jeito para a cena de agora; a Tela única passa a usar isso sempre que ela aparecer",
+                             "Arrange both screens your way for the scene now; Single screen uses it whenever that scene shows") });
+            it.back().selo = S_Experimental;   // part of the Tela única
+            // (v0.8) the layer and the hidden screen straight from the menu; a scene not customized yet starts from
+            // what is on the screen now
+            static auto cenaAtualOuNova = []() -> std::array<int, 15>& {
+                auto it2 = gCenas.find(gCenaAtual);
+                if (it2 != gCenas.end()) return it2->second;
+                // (17/12, revisão) a scene that comes with the game starts from its own numbers (opacity, crop)
+                if (const auto pad = kCenasPadrao.find(gCenaAtual); pad != kCenasPadrao.end()) return gCenas[gCenaAtual] = pad->second;
+                const auto& L = gWindow.GetFramebufferLayout();
+                const float W = (float)std::max(1u, L.width), H = (float)std::max(1u, L.height);
+                std::array<int, 15> a {};
+                const Common::Rectangle<u32> rr[2] = { L.top_screen, L.bottom_screen };
+                for (int k = 0; k < 2; k++)
+                {
+                    a[4 * k] = (int)(rr[k].left * 1000.f / W); a[4 * k + 1] = (int)(rr[k].top * 1000.f / H);
+                    a[4 * k + 2] = (int)((rr[k].right - rr[k].left) * 1000.f / W); a[4 * k + 3] = (int)((rr[k].bottom - rr[k].top) * 1000.f / H);
+                }
+                if (a[6] < 40 || a[7] < 30) { a[6] = 250; a[7] = 333; a[4] = 735; a[5] = 650; }   // (no bottom screen shown: a corner)
+                a[8] = 92;
+                a[13] = a[14] = 1000;   // (16/12) the whole bottom screen (no crop)
+                return gCenas[gCenaAtual] = a;
+            };
+            if (!gCenaAtual.empty())
+            {
+                const auto ex = gCenas.find(gCenaAtual);
+                const int cam = ex != gCenas.end() ? ex->second[9] : 0, oc = ex != gCenas.end() ? ex->second[10] : 0;
+                it.push_back({ T("Camada desta cena", "This scene's layer"), cam ? T("tela de cima por cima", "top screen over") : T("tela de baixo por cima", "bottom screen over"),
+                               [](int) { auto& a = cenaAtualOuNova(); a[9] ^= 1; SaveConfig(); TelaUnicaAplica(true); }, nullptr, false,
+                               T("Qual das duas telas fica na frente quando uma passa por cima da outra", "Which screen is in front when one covers the other") });
+                static const char* opp[] = { "nenhuma", "tela de baixo", "tela de cima" };
+                static const char* ope[] = { "none", "bottom screen", "top screen" };
+                it.push_back({ T("Esconder nesta cena", "Hide in this scene"), (EN() ? ope : opp)[std::clamp(oc, 0, 2)],
+                               [](int d) { auto& a = cenaAtualOuNova(); a[10] = (a[10] + (d < 0 ? 2 : 1)) % 3; SaveConfig(); TelaUnicaAplica(true); }, nullptr, false,
+                               T("Some com uma das telas só nesta cena", "Hides one of the screens in this scene only") });
+            }
+            if (gCenas.count(gCenaAtual))
+                it.push_back({ T("Restaurar esta cena", "Restore this scene"), cena, nullptr,
+                               [] { gCenas.erase(gCenaAtual); SaveConfig(); TelaUnicaAplica(true); Toast(T("Cena de volta ao padrão", "Scene back to the default")); }, false,
+                               T("Volta a disposição padrão da Tela única nesta cena", "Back to Single screen's default layout for this scene") });
         }
         it.push_back({ T("16:9 de verdade (mais cenário)", "Real 16:9 (more of the scene)"), OnOff(gCfg.widescreen),
                        [](int) { gCfg.widescreen = !gCfg.widescreen; }, nullptr, false,
@@ -3415,7 +4043,7 @@ static std::vector<MenuItem> BuildItems(int page)
                          "The top screen becomes 16:9 showing MORE of the scene on the sides (the game draws a wider view), not stretched. The game's interface (text, menus) may look slightly wider.") });
         it.back().def = T("Desligado", "Off");
         it.push_back({ WithKey(T("Inverter telas", "Swap screens"), H_Swap), OnOff(v.swap_screen.GetValue()),
-                       Toggle([&] { return v.swap_screen.GetValue(); }, [&](bool b) { v.swap_screen.SetValue(b); }) });
+                       Toggle([&] { return gTelaUnicaAtiva ? gTelaAntes.swap : v.swap_screen.GetValue(); }, [&](bool b) { InverterTelas(b); }) });
         it.push_back({ T("Telas em pé (giradas)", "Upright screens"), OnOff(v.upright_screen.GetValue()),
                        Toggle([&] { return v.upright_screen.GetValue(); }, [&](bool b) { v.upright_screen.SetValue(b); }), nullptr, false,
                        T("Com as telas em pé o gerador de quadros pausa", "With upright screens the frame generator pauses") });
@@ -3457,7 +4085,6 @@ static std::vector<MenuItem> BuildItems(int page)
             Lugar(it, T("Modo da tela cheia", "Fullscreen mode"), false, "", T("Tela cheia", "Fullscreen"));
             Lugar(it, T("Duas janelas", "Two windows"), false, "", T("Duas janelas", "Two windows"));
             Lugar(it, T("Disposição das telas", "Screen layout"), false, "", T("Duas janelas", "Two windows"));
-            Lugar(it, T("Tela dinâmica", "Dynamic screen"), false, "", T("Tela dinâmica", "Dynamic screen"));
             Lugar(it, T("Opacidade da tela de baixo", "Bottom screen opacity"), false, "", pos);
             Lugar(it, T("Telas em pé", "Upright screens"), false, "", pos);
             Lugar(it, T("Proporção", "Aspect ratio"), false, "", pos);
@@ -3465,6 +4092,20 @@ static std::vector<MenuItem> BuildItems(int page)
             Lugar(it, T("Posição da tela pequena", "Small screen position"), false, "", pos);
             Lugar(it, T("Espaço entre as telas", "Gap between screens"), false, "", pos);
             Lugar(it, T("Cor do fundo", "Background color"), false, "", pos);
+            // (16/12 noite 6, usuário) the Tela única has its own section, after the basic switches
+            {
+                const std::string tu = T("TELA ÚNICA (EXPERIMENTAL)", "SINGLE SCREEN (EXPERIMENTAL)");
+                for (const auto& [pt, en] : { std::pair { "Tela única", "Single screen" }, { "Rotom minimap", "Rotom minimap" },
+                                              { "Personalizar esta cena", "Customize this scene" }, { "Camada desta cena", "This scene's layer" },
+                                              { "Esconder nesta cena", "Hide in this scene" }, { "Restaurar esta cena", "Restore this scene" } })
+                    Lugar(it, T(pt, en), true, tu);
+                std::vector<MenuItem> sec;
+                for (auto i = it.begin(); i != it.end();)
+                    if (i->secao == tu) { sec.push_back(std::move(*i)); i = it.erase(i); } else ++i;
+                auto depois = it.end();
+                for (auto i = it.begin(); i != it.end(); ++i) if (i->secao == T("BÁSICO", "BASIC")) depois = i + 1;
+                it.insert(depois, std::make_move_iterator(sec.begin()), std::make_move_iterator(sec.end()));
+            }
             // the layout title and cards first, then the basic switches
             std::stable_partition(it.begin(), it.end(), [](const MenuItem& m) { return m.kind == K_Layout || m.kind == K_Title; });
         }
@@ -3814,8 +4455,8 @@ static std::vector<MenuItem> BuildItems(int page)
 
         it.push_back(Header(T("Atalhos", "Shortcuts")));
         {
-            static const char* hp[H_Count] = { "Salvar estado", "Carregar estado", "Disposição das telas", "Inverter telas", "Mostrar FPS", "Tela cheia", "Captura de tela", "Acelerar", "Modo foto", "Voltar no tempo (rewind)" };
-            static const char* he[H_Count] = { "Save state", "Load state", "Screen layout", "Swap screens", "Show FPS", "Fullscreen", "Screenshot", "Fast-forward", "Photo mode", "Rewind" };
+            static const char* hp[H_Count] = { "Salvar estado", "Carregar estado", "Disposição das telas", "Inverter telas", "Mostrar FPS", "Tela cheia", "Captura de tela", "Acelerar", "Modo foto", "Voltar no tempo (rewind)", "Espiar a tela de baixo (segurar)" };
+            static const char* he[H_Count] = { "Save state", "Load state", "Screen layout", "Swap screens", "Show FPS", "Fullscreen", "Screenshot", "Fast-forward", "Photo mode", "Rewind", "Peek at the bottom screen (hold)" };
             for (int h = 0; h < H_Count; h++)
                 if (h != H_Rewind || PORTE_REWIND_HABILITADO)
                 it.push_back({ EN() ? he[h] : hp[h], gMenu.waitHot == h ? T("aperte uma tecla…", "press a key…") : HotName(h), nullptr, [h] { gMenu.waitHot = h; }, false,
@@ -4354,6 +4995,22 @@ static void DrawMenu(int w, int h)
     gMenu.barRects.assign(n, Rect { 0, 0, 0, 0 });
     for (int i = 0; i < n; i++) if (L[i].w > 0) gMenu.navRects[i] = { V.x + L[i].x, V.y + L[i].y, L[i].w, L[i].h };
 
+    // (16/12) the tag pill: its name, its colour; SeloW = how wide it is (0 = no tag), SeloDraw = draws it at (x, centre y)
+    auto seloNome = [](int t) -> std::string {
+        switch (t) { case S_Beta: return "BETA"; case S_Instavel: return T("INSTÁVEL", "UNSTABLE");
+                     case S_Experimental: return T("EXPERIMENTAL", "EXPERIMENTAL"); case S_Novo: return T("NOVO", "NEW"); default: return ""; }
+    };
+    auto seloCor = [&](int t) -> Color {
+        switch (t) { case S_Beta: return Hex(0xd08a1e); case S_Instavel: return pal.danger; case S_Experimental: return Hex(0x7a5cc8); default: return pal.accent; }
+    };
+    const float seloFs = 11 * s;
+    auto seloW = [&](int t) -> float { return t ? TextWidth(seloNome(t), seloFs, F_Bold) + 14 * s : 0.f; };
+    auto seloDraw = [&](int t, float x, float cy) {
+        if (!t) return;
+        const float w = seloW(t), h = seloFs + 8 * s;
+        RoundRect({ x, cy - h / 2, w, h }, h / 2, seloCor(t));
+        Text(seloNome(t), x + 7 * s, cy - seloFs * 0.62f, seloFs, Hex(0xffffff), 0, F_Bold);
+    };
     // ---- drawing each thing
     const Color ring = pal.accent;
     for (int i = 0; i < n; i++)
@@ -4368,6 +5025,7 @@ static void DrawMenu(int w, int h)
         {
         case K_Title:
             Text(it.label, r.x, r.y + 2 * s, 15 * s, pal.h2, 0, F_Bold);
+            seloDraw(it.selo, r.x + TextWidth(it.label, 15 * s, F_Bold) + 10 * s, r.y + 2 * s + 15 * s * 0.55f);
             break;
         case K_Text:
         {
@@ -4544,7 +5202,9 @@ static void DrawMenu(int w, int h)
             else if (it.activate)
                 Text("›", valueX, cy - fs * 0.6f, fs * 1.1f, sel ? pal.accent : pal.dim, 2, F_Bold);
             const std::string lbl = it.label;
-            Text(lbl, r.x + 18 * s, cy - fs * 0.58f, Fit(lbl, fs, std::max(40 * s, labelMax)), interactive ? pal.text : pal.dim, 0, F_Text);
+            const float sw = seloW(it.selo), lfs = Fit(lbl, fs, std::max(40 * s, labelMax - (sw ? sw + 10 * s : 0)));
+            Text(lbl, r.x + 18 * s, cy - fs * 0.58f, lfs, interactive ? pal.text : pal.dim, 0, F_Text);
+            seloDraw(it.selo, r.x + 18 * s + TextWidth(lbl, lfs, F_Text) + 10 * s, cy);
             if (!it.sub.empty()) Text(it.sub, r.x + 18 * s, r.y + 40 * s, Fit(it.sub, 12 * s, std::max(40 * s, labelMax)), pal.h2, 0, F_Bold);
             if (it.bar >= 0)
             {
@@ -4589,6 +5249,14 @@ static void DrawMenu(int w, int h)
         if (body.empty())
             body = "";   // (no generic button hints: the user's rule for the new menu)
         if (it.kind == K_Chip) body = T("Nesta parte: ", "In here: ") + it.hint;
+        // (16/12) what the tag means, after the description
+        static const char* seloTxtPt[] = { "", "Beta: funciona, mas ainda está sendo terminado; pode ter defeitos.",
+                                           "Instável: pode travar ou dar defeito; salve o jogo antes de usar.",
+                                           "Experimental: teste; pode mudar ou sair numa próxima versão.", "Novo nesta versão." };
+        static const char* seloTxtEn[] = { "", "Beta: works, but is still being finished; it may have bugs.",
+                                           "Unstable: may crash or misbehave; save the game before using it.",
+                                           "Experimental: a test; it may change or go away in a later version.", "New in this version." };
+        if (it.selo > 0 && it.selo <= S_Novo) body += (body.empty() ? "" : "\n\n") + std::string((EN() ? seloTxtEn : seloTxtPt)[it.selo]);
         for (const std::string& l : Wrap(body, 14 * s, pw))
         {
             if (yy > A.y + A.h - 60 * s) break;
@@ -4694,7 +5362,61 @@ static void DrawOverlay(int w, int h)
         };
         outline(v.custom_top_x.GetValue(), v.custom_top_y.GetValue(), v.custom_top_width.GetValue(), v.custom_top_height.GetValue(), th.accent);
         outline(v.custom_bottom_x.GetValue(), v.custom_bottom_y.GetValue(), v.custom_bottom_width.GetValue(), v.custom_bottom_height.GetValue(), Color { 1.f, 0.8f, 0.3f, 1 });
-        const std::string hint = T("Arraste as telas com o mouse · roda = tamanho · Enter salva · Esc cancela", "Drag the screens with the mouse · wheel = size · Enter saves · Esc cancels");
+        {   // (16/12) the screen the arrows move: a second outline inside
+            const bool b = gEdit.sel == 1;
+            const float x0 = b ? v.custom_bottom_x.GetValue() : v.custom_top_x.GetValue(), y0 = b ? v.custom_bottom_y.GetValue() : v.custom_top_y.GetValue();
+            const float ww = b ? v.custom_bottom_width.GetValue() : v.custom_top_width.GetValue(), hh = b ? v.custom_bottom_height.GetValue() : v.custom_top_height.GetValue();
+            outline(x0 + bw * 2, y0 + bw * 2, ww - bw * 4, hh - bw * 4, WithAlpha(Hex(0xffffff), 0.8f));
+        }
+        if (gEdit.cropDrag)   // (16/12) the crop being drawn (R + drag)
+        {
+            const float x0 = std::min(gEdit.cropA[0], gEdit.cropB[0]), y0 = std::min(gEdit.cropA[1], gEdit.cropB[1]);
+            const float ww = std::fabs(gEdit.cropB[0] - gEdit.cropA[0]), hh = std::fabs(gEdit.cropB[1] - gEdit.cropA[1]);
+            FillRect({ x0, y0, ww, hh }, WithAlpha(Hex(0x3fc1ff), 0.25f));
+            outline(x0, y0, ww, hh, Hex(0x3fc1ff));
+        }
+        if (gEdit.ajuda)   // (16/12) F1: every key of the editor
+        {
+            const bool cena = !gEdit.cena.empty();
+            std::vector<std::string> ls = {
+                T("Arrastar = mover a tela  ·  Roda = tamanho  ·  Ctrl + roda = tamanho fino", "Drag = move a screen  ·  Wheel = size  ·  Ctrl + wheel = fine size"),
+                T("Setas = mover 1 pixel (Shift: 10)  ·  Tab = qual tela as setas movem", "Arrows = move 1 pixel (Shift: 10)  ·  Tab = which screen the arrows move"),
+                T("H = centralizar na horizontal  ·  V = centralizar na vertical", "H = centre across  ·  V = centre up and down"),
+                T("Colchetes [  ] = opacidade da tela de baixo  ·  F = a tela sob o mouse na janela inteira", "Brackets [  ] = bottom screen opacity  ·  F = the screen under the mouse fills the window") };
+            if (cena)
+            {
+                ls.push_back(T("R + arrastar na tela de baixo = mostrar só aquele pedaço  ·  Backspace = tela inteira de novo",
+                               "R + drag on the bottom screen = show only that part  ·  Backspace = the whole screen again"));
+                ls.push_back(T("C = qual tela fica por cima  ·  O = esconder uma das telas", "C = which screen is on top  ·  O = hide one of the screens"));
+            }
+            ls.push_back(T("Enter = salvar  ·  Esc = cancelar  ·  F1 = fechar esta lista", "Enter = save  ·  Esc = cancel  ·  F1 = close this list"));
+            const float fs = 14 * s, lh = 22 * s;
+            float mw = 0;
+            for (const std::string& l : ls) mw = std::max(mw, TextWidth(l, fs, F_Bold));
+            const float pw = std::min((float)w - 40 * s, mw + 48 * s), ph = ls.size() * lh + 54 * s;
+            const Rect pr { (w - pw) / 2, (h - ph) / 2, pw, ph };
+            RoundRect({ pr.x + 2 * s, pr.y + 8 * s, pr.w, pr.h }, 22 * s, WithAlpha({ 0, 0, 0, 1 }, 0.25f));
+            RoundRect(pr, 22 * s, WithAlpha(pal.card, 0.97f));
+            Text(T("CONTROLES DO EDITOR", "EDITOR CONTROLS"), pr.x + 24 * s, pr.y + 16 * s, 15 * s, pal.h2, 0, F_Bold);
+            for (size_t i = 0; i < ls.size(); i++)
+                Text(ls[i], pr.x + 24 * s, pr.y + 44 * s + i * lh, Fit(ls[i], fs, pw - 48 * s), pal.text, 0, F_Bold);
+            return;
+        }
+        std::string hint = T("Arraste as telas com o mouse · roda = tamanho · F1 = todos os controles · Enter salva · Esc cancela",
+                             "Drag the screens with the mouse · wheel = size · F1 = all the controls · Enter saves · Esc cancels");
+        if (!gEdit.cena.empty())
+            hint = T("Cena: ", "Scene: ") + gEdit.cena + "   ·   " + hint + "\n" +
+                   T("C = camada (", "C = layer (") + (gEdit.camada ? T("cima por cima", "top over") : T("baixo por cima", "bottom over")) + ")   ·   " +
+                   T("O = esconder (", "O = hide (") + (gEdit.ocultar == 1 ? T("tela de baixo", "bottom screen") : gEdit.ocultar == 2 ? T("tela de cima", "top screen") : T("nenhuma", "none")) + ")";
+        if (const size_t q = hint.find('\n'); q != std::string::npos)   // (two lines)
+        {
+            const std::string l1 = hint.substr(0, q), l2 = hint.substr(q + 1);
+            const float hs = Fit(l1, 15 * s, w - 60 * s), w1 = TextWidth(l1, hs, F_Bold), w2 = TextWidth(l2, hs, F_Bold), ww = std::max(w1, w2);
+            RoundRect({ (w - ww) / 2 - 18 * s, 14 * s, ww + 36 * s, hs * 2 + 30 * s }, 20 * s, pal.card);
+            Text(l1, (w - w1) / 2, 24 * s, hs, pal.text, 0, F_Bold);
+            Text(l2, (w - w2) / 2, 30 * s + hs, hs, pal.text, 0, F_Bold);
+            return;
+        }
         float hs = Fit(hint, 15 * s, w - 60 * s), hw = TextWidth(hint, hs, F_Bold);
         RoundRect({ (w - hw) / 2 - 18 * s, 14 * s, hw + 36 * s, hs + 20 * s }, 999, pal.card);
         Text(hint, (w - hw) / 2, 24 * s, hs, pal.text, 0, F_Bold);
@@ -4747,6 +5469,15 @@ static void DrawOverlay(int w, int h)
             Text(hint, (w - hw) / 2, hr.y + 8 * s, hs, pal.text, 0, F_Bold);
         }
         return;
+    }
+    // (16/12, v0.8) the controller's cursor over the bottom screen (CursorPadTick): a ring, filled while touching
+    if (gCursorPad.on && !gMenu.open)
+    {
+        const float cx = gCursorPad.x, cy = gCursorPad.y, r = std::max(7.f, 11 * s);
+        Disc(cx + 1.5f * s, cy + 2 * s, r + 3 * s, WithAlpha({ 0, 0, 0, 1 }, 0.30f));   // shadow
+        Disc(cx, cy, r + 2.5f * s, Hex(0xffffff));
+        Disc(cx, cy, r, gCursorPad.down ? pal.accent : WithAlpha(pal.card, 0.35f));
+        Disc(cx, cy, std::max(2.f, 2.5f * s), gCursorPad.down ? Hex(0xffffff) : pal.accent);
     }
     // (0.5) the FPS counter (A2Tela): a cream box at the top right - the screen's frames big, the game's and the speed small
     float topRight = 22 * s;   // where the next thing on the right goes
@@ -5243,6 +5974,12 @@ static void PadAssign(int code)
     gCfg.pad[b] = code;
     SaveConfig();
 }
+// (16/12, v0.8) Tela única pelo controle: segurar LT espia a tela de baixo; o analógico direito move um cursor sobre a
+// tela de baixo (quando ela está à vista) e RT encosta o "dedo" (segurar = arrastar). Para quem não tem o touchpad do
+// controle de PlayStation nem mouse à mão. LT / RT só fazem isso se não estiverem mapeados para outro botão do 3DS
+// além de ZL / ZR (que estes jogos não usam); com o giroscópio no analógico direito, o cursor fica desligado
+static bool CursorPadTick(bool ltNow, bool rtNow, bool rtNew, float dz);   // (after the touch functions; true = RT is the touch)
+static bool gPeekLt = false;
 static void PollPadSticks()
 {
     if (!gPad) return;
@@ -5265,8 +6002,21 @@ static void PollPadSticks()
     PadSet(B_CRight, lx > dz);
     PadSet(B_CUp, ly < -dz);
     PadSet(B_CDown, ly > dz);
+    // (16/12, v0.8) LT = espiar (Tela única), RT = toque do cursor: only when not mapped to another 3DS button
+    auto outro = [](int code, int menos) { for (int b = 0; b < kPadBtns; b++) if (b != menos && gCfg.pad[b] == code) return true; return false; };
+    const bool ltPeek = gCfg.telaUnica && !outro(kPadLT, B_ZL);
+    if (ltPeek)
+    {
+        if (ltNow && !gPeekLt) { gPeekLt = true; if (!gEspiar) { gEspiar = true; TelaUnicaAplica(); } }
+        else if (!ltNow && gPeekLt) { gPeekLt = false; if (gEspiar) { gEspiar = false; TelaUnicaAplica(); } }
+    }
+    const bool rtTouch = !outro(kPadRT, B_ZR) && CursorPadTick(ltNow, rtNow, rtNew, dz);
     for (int b = 0; b < kPadBtns; b++)
+    {
+        if (gCfg.pad[b] == kPadLT && ltPeek) { PadSet(b, false); continue; }
+        if (gCfg.pad[b] == kPadRT && rtTouch) { PadSet(b, false); continue; }
         if (gCfg.pad[b] == kPadLT || gCfg.pad[b] == kPadRT) PadSet(b, gCfg.pad[b] == kPadLT ? ltNow : rtNow);
+    }
 }
 // (0.5) a touch on the bottom screen lasts at least kToqueMinMs. The mouse events are handled between two emulated
 // frames (~16 ms) and the game reads the touch screen at its own pace (30 a second): a quick click (button down and up
@@ -5274,8 +6024,22 @@ static void PollPadSticks()
 constexpr Uint64 kToqueMinMs = 80;
 struct ToqueMin { Uint64 down = 0, upAt = 0; };
 static ToqueMin gToque[2];   // 0 = the main window, 1 = the second window
+// (v0.8) the minimap shows only a part of the bottom screen: a point on it becomes the point of the whole screen it shows
+// (the core maps the bottom screen's rectangle to the whole touch screen)
+static void ToqueNoRecorte(unsigned& x, unsigned& y)
+{
+    if (!Layout::g_porte_recorte_baixo) return;
+    const auto& r = gWindow.GetFramebufferLayout().bottom_screen;
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom || r.right <= r.left || r.bottom <= r.top) return;
+    const float* c = Layout::g_porte_recorte;
+    const float u = (float)(x - r.left) / (r.right - r.left), v = (float)(y - r.top) / (r.bottom - r.top);
+    x = r.left + (unsigned)((c[0] + u * (c[2] - c[0])) * (r.right - r.left));
+    y = r.top + (unsigned)((c[1] + v * (c[3] - c[1])) * (r.bottom - r.top));
+}
 template <class W> static bool ToqueDesce(W& win, int k, unsigned x, unsigned y)
 {
+    if (k == 0) ToqueNoRecorte(x, y);
+    if (gToqueBloqueado && k == 0) return false;   // (v0.8: the minimap is not touchable)
     const bool ok = win.TouchPressed(x, y);
     if (ok) { gToque[k].down = SDL_GetTicks64(); gToque[k].upAt = 0; }
     return ok;
@@ -5286,6 +6050,59 @@ template <class W> static void ToqueSobe(W& win, int k)
     if (gToque[k].down && now - gToque[k].down < kToqueMinMs) gToque[k].upAt = gToque[k].down + kToqueMinMs;   // (let go later)
     else { win.TouchReleased(); gToque[k].upAt = 0; }
     gToque[k].down = 0;
+}
+// (16/12, v0.8) the right stick's cursor over the bottom screen; true = RT is the cursor's touch now (not ZR)
+static bool CursorPadTick(bool, bool rtNow, bool rtNew, float dz)
+{
+    const auto& bs = gWindow.GetFramebufferLayout().bottom_screen;
+    // (17/12, revisão) only with the Tela única on and outside the photo mode: before, with it off, the right stick showed
+    // the cursor and RT stopped being ZR for 4 s
+    const bool podeTocar = gCfg.telaUnica && gTelaUnicaAtiva && !gPhoto.on && gPad && gCfg.gyro != 1 && !gToqueBloqueado && Layout::g_porte_ocultar != 1 &&
+                           bs.right > bs.left + 8 && bs.bottom > bs.top + 8;
+    const Uint64 agora = SDL_GetTicks64();
+    static Uint64 ultimo = agora;
+    const float dt = std::min(0.1f, (agora - ultimo) / 1000.f);
+    ultimo = agora;
+    if (!podeTocar)
+    {
+        if (gCursorPad.down) { ToqueSobe(gWindow, 0); gCursorPad.down = false; }
+        gCursorPad.on = false;
+        return false;
+    }
+    const float rx = SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.f;
+    const float ry = SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.f;
+    const float mag = std::sqrt(rx * rx + ry * ry), zona = std::max(dz, 0.2f);
+    const float x0 = (float)bs.left, x1 = (float)bs.right - 1, y0 = (float)bs.top, y1 = (float)bs.bottom - 1;
+    if (mag > zona)
+    {
+        if (!gCursorPad.on) { gCursorPad.on = true; gCursorPad.x = (x0 + x1) / 2; gCursorPad.y = (y0 + y1) / 2; }
+        // the whole width in ~0.8 s at full tilt; slow near the centre (precise)
+        const float k = std::min(1.f, (mag - zona) / (1.f - zona));
+        const float vel = (x1 - x0) / 0.8f * k * k;
+        gCursorPad.x = std::clamp(gCursorPad.x + rx / mag * vel * dt, x0, x1);
+        gCursorPad.y = std::clamp(gCursorPad.y + ry / mag * vel * dt, y0, y1);
+        gCursorPad.lastMove = agora;
+        if (gCursorPad.down)
+        {
+            unsigned tx = (unsigned)gCursorPad.x, ty = (unsigned)gCursorPad.y;
+            ToqueNoRecorte(tx, ty);
+            gWindow.TouchMoved(tx, ty);
+        }
+    }
+    else if (gCursorPad.on)   // (a cursor that left the screen's rectangle - the layout changed - comes back inside)
+    {
+        gCursorPad.x = std::clamp(gCursorPad.x, x0, x1);
+        gCursorPad.y = std::clamp(gCursorPad.y, y0, y1);
+    }
+    if (gCursorPad.on && !gCursorPad.down && agora - gCursorPad.lastMove > 4000) gCursorPad.on = false;
+    if (!gCursorPad.on && !gCursorPad.down) return false;
+    if (rtNew && !gCursorPad.down)
+    {
+        gCursorPad.down = ToqueDesce(gWindow, 0, (unsigned)gCursorPad.x, (unsigned)gCursorPad.y);
+        gCursorPad.lastMove = agora;
+    }
+    else if (!rtNow && gCursorPad.down) { ToqueSobe(gWindow, 0); gCursorPad.down = false; gCursorPad.lastMove = agora; }
+    return true;
 }
 // every pass of the main loop: the touches that waited for their minimum length end now
 static void ToquesPendentes()
@@ -5359,19 +6176,22 @@ static bool HotKey(SDL_Scancode sc, bool repeat)
     case SDL_SCANCODE_BACKSPACE: if (!PORTE_REWIND_HABILITADO) return false; RewindPress(repeat); return true;   // (Voltar no tempo; configurable)
     case SDL_SCANCODE_F5: if (!repeat) SaveState(gCfg.stateSlot); return true;
     case SDL_SCANCODE_F8: if (!repeat) LoadState(gCfg.stateSlot); return true;
+    case SDL_SCANCODE_E: if (!repeat && gCfg.telaUnica) { gEspiar = true; TelaUnicaAplica(); } return gCfg.telaUnica;   // (v0.8: peek, held)
     case SDL_SCANCODE_F6:
+        if (!repeat && gCfg.telaUnica) { Toast(T("A Tela única escolhe a disposição: desligue em Tela > Tela única", "Single screen picks the layout: turn it off in Screen > Single screen")); return true; }
         if (!repeat && gCfg.dualWindow) Toast(T("Com duas janelas cada tela fica na sua", "With two windows each screen has its own"));
         else if (!repeat)
         {
             static const LayoutOption lo[] = { LayoutOption::Default, LayoutOption::SingleScreen, LayoutOption::LargeScreen,
                                                LayoutOption::SideScreen, LayoutOption::HybridScreen, LayoutOption::CustomLayout };
+            DesligaTelaUnicaParaDisposicao();
             int cur = 0;
             for (int i = 0; i < 6; i++) if (values.layout_option.GetValue() == lo[i]) cur = i;
             values.layout_option.SetValue(lo[(cur + 1) % 6]);
             ApplyLive();
         }
         return true;
-    case SDL_SCANCODE_F7: if (!repeat) { values.swap_screen.SetValue(!values.swap_screen.GetValue()); ApplyLive(); } return true;
+    case SDL_SCANCODE_F7: if (!repeat) { InverterTelas(!(gTelaUnicaAtiva ? gTelaAntes.swap : values.swap_screen.GetValue())); ApplyLive(); } return true;
     case SDL_SCANCODE_F10: if (!repeat) { gCfg.showFps = !gCfg.showFps; SaveConfig(); } return true;
     case SDL_SCANCODE_F11: if (!repeat) { ToggleFullscreenFocused(); SaveConfig(); } return true;
     case SDL_SCANCODE_F12: if (!repeat) RequestShot(ShotPath()); return true;
@@ -6288,7 +7108,7 @@ int main(int argc, char** argv)
                     const unsigned fx = r.left + (unsigned)(std::clamp(e.ctouchpad.x, 0.f, 1.f) * (r.right - r.left - 1));
                     const unsigned fy = r.top + (unsigned)(std::clamp(e.ctouchpad.y, 0.f, 1.f) * (r.bottom - r.top - 1));
                     if (e.type == SDL_CONTROLLERTOUCHPADDOWN) ToqueDesce(gWindow, 0, fx, fy);
-                    else if (e.type == SDL_CONTROLLERTOUCHPADMOTION) gWindow.TouchMoved(fx, fy);
+                    else if (e.type == SDL_CONTROLLERTOUCHPADMOTION) { unsigned tx = (unsigned)fx, ty = (unsigned)fy; ToqueNoRecorte(tx, ty); gWindow.TouchMoved(tx, ty); }
                     else ToqueSobe(gWindow, 0);
                 }
                 continue;
@@ -6333,6 +7153,7 @@ int main(int argc, char** argv)
                 break;
             case SDL_KEYUP:
                 if (e.key.keysym.scancode == gCfg.hot[H_Turbo] && !gCfg.turboToggle) { gTurbo = false; ApplyTurbo(); }
+                if (e.key.keysym.scancode == gCfg.hot[H_Espiar] && gEspiar) { gEspiar = false; TelaUnicaAplica(); }
                 InputCommon::GetKeyboard()->ReleaseKey(e.key.keysym.scancode);
                 break;
             case SDL_MOUSEBUTTONDOWN:
@@ -6378,7 +7199,7 @@ int main(int argc, char** argv)
                     break;
                 }
                 if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) ToqueDesce(gWindow, 0, (unsigned)x, (unsigned)y);
-                else if (e.type == SDL_MOUSEMOTION && (e.motion.state & SDL_BUTTON_LMASK)) gWindow.TouchMoved((unsigned)x, (unsigned)y);
+                else if (e.type == SDL_MOUSEMOTION && (e.motion.state & SDL_BUTTON_LMASK)) { unsigned tx = (unsigned)x, ty = (unsigned)y; ToqueNoRecorte(tx, ty); gWindow.TouchMoved(tx, ty); }
                 else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) ToqueSobe(gWindow, 0);
                 else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT) OpenMenu();
                 break;
@@ -6418,58 +7239,146 @@ int main(int argc, char** argv)
         PollPadSticks();
         AchTick(system);
         RewindTick(system, !gPhoto.on && !(gMenu.open && gCfg.pauseInMenu) && !gUnfocusedPause);
-        // (11/12, estudo da tela única) PORTE_DIAG_UI=1: every 15 frames, the game's UI views (app::ui::UIViewManager,
-        // singleton pointer at 0x006A599C in Ultra Moon 1.2/Ultra Sun 1.2): the 32 registered views with their vtable
-        // (= class), visible (+0x6C), input on (+0x2D), touch on (+0x30), modal (+0x6D), parent (+0x40) and the top
-        // priority view (+0x80). Only reads memory; off by default
-        if (static const bool diagUi = getenv("PORTE_DIAG_UI") != nullptr; diagUi && system.IsPoweredOn())
+        if (gTelaAnimando) TelaUnicaAplica();   // (v0.8: the slide between two layouts, every frame)
+        // (v0.8) Tela única: what the game's UI says the player is looking at (tela_unica.h). Every 100 ms; a new
+        // moment counts after two equal readings (no flicker). PORTE_DIAG_UI=1 also logs the whole view tree
+        // (17/12, revisão) only with the Tela única on: it reads the game's views every 100 ms and, while the manager
+        // is not found, scans the code every 3 s - nothing else uses it
+        if (system.IsPoweredOn() && gCfg.telaUnica)
         {
-            static int quadro = 0;
-            static std::string antes;
-            if (++quadro % 15 == 0)
+            static Uint64 proxima = 0, proximaProcura = 0;
+            static u64 jogoDoDetector = 0;
+            static TelaUnica::Momento candidato = TelaUnica::Momento::Desconhecido;
+            static std::string arvoreAntes;
+            const Uint64 agora = SDL_GetTicks64();
+            if (agora >= proxima)
                 if (auto proc = system.Kernel().GetCurrentProcess())
                 {
+                    proxima = agora + 100;
                     auto& mem = system.Memory();
-                    auto ok = [&](VAddr a) { return a && mem.IsValidVirtualAddress(*proc, a); };
-                    auto r32 = [&](VAddr a) -> u32 { return ok(a) ? mem.Read32(a) : 0; };
-                    auto r8 = [&](VAddr a) -> u32 { return ok(a) ? mem.Read8(a) : 0; };
-                    const VAddr man = r32(0x006A599C);
-                    std::string t;
-                    // the class name from the RTTI before the vtable ("N3App8PokeList12PokeListDrawE" -> PokeList::PokeListDraw)
-                    auto nome = [&](VAddr v) {
-                        const VAddr ti = r32(r32(v) - 4), s = r32(ti + 4);
-                        std::string m, o;
-                        for (VAddr a = s; ok(a) && m.size() < 120; a++) { const char ch = (char)r8(a); if (!ch) break; m += ch; }
-                        for (size_t i = (m.size() && m[0] == 'N') ? 1 : 0; i < m.size() && isdigit((unsigned char)m[i]);)
-                        {
-                            size_t n = 0;
-                            while (i < m.size() && isdigit((unsigned char)m[i])) n = n * 10 + (m[i++] - '0');
-                            if (!o.empty()) o += "::";
-                            o += m.substr(i, n);
-                            i += n;
-                        }
-                        return o.empty() ? m : o;
-                    };
-                    std::function<void(VAddr, int)> arvore = [&](VAddr v, int nivel) {
-                        char b[64];
-                        snprintf(b, sizeof(b), " |%s%s vis%u in%u", std::string(nivel, '>').c_str(), "", r8(v + 0x6C), r8(v + 0x2D));
-                        t += std::string(b).substr(0, 2 + nivel) + nome(v) + std::string(b).substr(2 + nivel);
-                        if (nivel > 6) return;
-                        const VAddr cab = v + 0x48;
-                        int n = 0;
-                        for (VAddr p = r32(cab); ok(p) && p != cab && n < 40; p = r32(p), n++)
-                            if (const VAddr f = r32(p - 4); ok(f)) arvore(f, nivel + 1);
-                    };
-                    if (ok(man))
+                    TelaUnica::Acesso ac;
+                    ac.valido = [&](u32 a) { return a != 0 && mem.IsValidVirtualAddress(*proc, a); };
+                    ac.r32 = [&](u32 a) -> u32 { return mem.IsValidVirtualAddress(*proc, a) ? mem.Read32(a) : 0; };
+                    ac.r8 = [&](u32 a) -> u8 { return mem.IsValidVirtualAddress(*proc, a) ? mem.Read8(a) : 0; };
+                    ac.bloco = [&](u32 a, u8* d, size_t n) { if (!mem.IsValidVirtualAddress(*proc, a)) return false; mem.ReadBlock(*proc, a, d, n); return true; };
+                    if (jogoDoDetector != gProgramId) { gTelaDet = TelaUnica::Detector(); jogoDoDetector = gProgramId; proximaProcura = 0; }
+                    if (!gTelaDet.Ponteiro() && agora >= proximaProcura && gProgramId)
                     {
-                        char b[32];
-                        snprintf(b, sizeof(b), "top=%08X", r32(man + 0x80));
-                        t = b;
-                        for (int k = 0; k < 32; k++)
-                            if (const VAddr v = r32(man + 4 * k); ok(v) && !r32(v + 0x40)) arvore(v, 0);   // (roots; the children come in the tree)
+                        proximaProcura = agora + 3000;
+                        const bool achou = gTelaDet.Procura(ac);
+                        fprintf(stderr, "tela única: gerenciador de views %s %08X (padrão achado %d vezes)\n", achou ? "em" : "NÃO achado",
+                                gTelaDet.Ponteiro(), gTelaDet.Achados());
                     }
-                    else t = "sem gerenciador";
-                    if (t != antes) { fprintf(stderr, "DIAGUI q=%d %s\n", quadro, t.c_str()); antes = t; }
+                    if (gTelaDet.Ponteiro())
+                    {
+                        const auto views = gTelaDet.Views(ac);
+                        const TelaUnica::Momento m0 = TelaUnica::Detector::Classifica(views);
+                        {
+                            // (16/12 noite 6) which buttons the battle panel shows: the move list while it is on screen,
+                            // else the choice; neither (the game's slides, the turn) keeps the last; none out of battle
+                            // The move list's view has one word per move (+0x138, every 0x24) that turns 1 when the list
+                            // becomes the Z moves (measured 16/12: states 7 and 8, the only words that differ besides the
+                            // cursor): then the Z-POWER button is gone and the Z move's bar crosses the screen (shape 3)
+                            bool btl = false, golpes = false, escolha = false, z = false;
+                            int temGolpe = 0, zSlot = -1;
+                            bool temZ = false;   // (17/12) bit k = move k exists: its word at +0x120 + 0x24 k (move number, low half)
+                            for (const auto& vw : views)
+                            {
+                                btl = btl || vw.classe.rfind("btl::", 0) == 0;
+                                if (!vw.visivel) continue;
+                                if (vw.classe.find("BattleUISkillSelectLowerDraw") != std::string::npos)
+                                {
+                                    golpes = true;
+                                    for (u32 k = 0; k < 4; k++) z = z || ac.r32(vw.endereco + 0x138 + 0x24 * k) == 1;
+                                    for (u32 k = 0; k < 4; k++) if (ac.r32(vw.endereco + 0x120 + 0x24 * k) & 0xFFFF) temGolpe |= 1 << k;
+                                    // (17/12) +0x128 of the move's block = its Z move (All-Out Pummeling 0x270 for Aura
+                                    // Sphere on Sun): a Z move exists (the Z-POWER button), and which bar becomes it
+                                    for (u32 k = 0; k < 4; k++) if (ac.r32(vw.endereco + 0x128 + 0x24 * k) & 0xFFFF) { temZ = true; if (zSlot < 0) zSlot = (int)k; }
+                                }
+                                escolha = escolha || vw.classe.find("BattleUIActSelectLowerDraw") != std::string::npos;
+                            }
+                            // value: 1 choice / 2 moves / 3 Z move chosen, + the moves that exist << 4, + 0x100 on Sun / Moon
+                            const bool sunMoon = (gProgramId & 0xFFFFFFFF) == 0x00164800 || (gProgramId & 0xFFFFFFFF) == 0x00175E00;
+                            gFormaBatalha = !btl ? 0 : golpes ? ((z ? 3 : 2) | (temGolpe << 4) | (sunMoon ? 0x100 : 0) | (temZ ? 0x200 : 0) | ((zSlot + 1) << 12))
+                                          : escolha ? (1 | (sunMoon ? 0x100 : 0)) : gFormaBatalha;
+
+                            gSelecaoBatalha = btl && (golpes || escolha);
+                            bool outra = false;   // (17/12, revisão) counts after 2 readings: one that flashes does not blink the panel
+                            if (btl)
+                                for (const auto& vw : views)
+                                {
+                                    if (!vw.visivel) continue;
+                                    const std::string& c = vw.classe;
+                                    if (c.rfind("app::bag::", 0) == 0 || c.find("PokeList") != std::string::npos || c == "app::tool::MenuWindow" ||
+                                        (vw.entrada && c.rfind("btl::", 0) == 0 && c.find("Lower") != std::string::npos && c.find("BG") == std::string::npos &&
+                                         c.find("BattleUIActSelect") == std::string::npos && c.find("BattleUISkillSelect") == std::string::npos))
+                                    { outra = true; break; }
+                                }
+                            static int outraN = 0;
+                            outraN = outra ? std::min(outraN + 1, 9) : 0;
+                            gOutraTelaBatalha = outraN >= 2;
+                            // (testing aid) PORTE_DIAG_DUMPVIEW=<part of a class>: the view object's first 0x800 bytes
+                            // (u32 words), once every 2 s, to compare two states of the same view
+                            if (static const char* dv = getenv("PORTE_DIAG_DUMPVIEW"); dv)
+                            {
+                                static Uint64 dumpProx = 0;
+                                if (agora >= dumpProx)
+                                    for (const auto& vw : views)
+                                        if (vw.visivel && vw.classe.find(dv) != std::string::npos)
+                                        {
+                                            dumpProx = agora + 2000;
+                                            std::string t = "DUMPVIEW " + vw.classe + " @" + std::to_string(vw.endereco) + ":";
+                                            for (u32 o = 0; o < 0x800; o += 4) { char b[16]; snprintf(b, sizeof b, " %08X", ac.r32(vw.endereco + o)); t += b; }
+                                            fprintf(stderr, "%s\n", t.c_str());
+                                            break;
+                                        }
+                            }
+                        }
+                        // a new moment and scene count after a few equal readings: 2 (0.2 s) for a clear one; 8 (0.8 s) for
+                        // the weak ones - nothing waiting / not recognized - that the game also passes through in its own
+                        // animations (paging the X menu turns its input off for a moment: the menu blinked out and back)
+                        // (v0.8) paging the X menu turns its input off for a moment (it read as a field event and the menu
+                        // blinked out and back): from inside the X menu there is no event without closing it first (closing
+                        // gives the field back), so a "field event" while the menu is open is still the menu
+                        TelaUnica::Momento m = m0;
+                        if (gMomento == TelaUnica::Momento::MenuX && m == TelaUnica::Momento::CampoEvento) m = TelaUnica::Momento::MenuX;
+                        const std::string chave = TelaUnica::Detector::Chave(m, views);
+                        static std::string chaveCand;
+                        static int iguais = 0;
+                        iguais = (m == candidato && chave == chaveCand) ? iguais + 1 : 1;
+                        candidato = m;
+                        chaveCand = chave;
+                        const bool fraco = m == TelaUnica::Momento::Desconhecido;   // (only the unknown waits longer now)
+                        // (16/12) a small window that opens over a menu ("tela de baixo ativa") waits 0.4 s: one that just
+                        // flashes open and closed no longer moves the screens
+                        const bool janela = m == TelaUnica::Momento::BaixoAtivo;
+                        if (iguais >= (fraco ? 8 : janela ? 4 : 2))
+                        {
+                            if (m != gMomento) { gMomento = m; fprintf(stderr, "tela única: momento = %s\n", TelaUnica::Nome(m)); }
+                            if (chave != gCenaAtual) { gCenaAtual = chave; fprintf(stderr, "tela única: cena = %s\n", chave.c_str()); }
+                        }
+                        TelaUnicaAplica();   // (v0.8: only acts when the layout to show changed, or the window size)
+                        if (static const bool diagRotom = getenv("PORTE_DIAG_ROTOM") != nullptr; diagRotom)   // (v0.8 study: the Rotom talk)
+                        {
+                            static std::string antes;
+                            std::string t;
+                            for (const auto& v : views)
+                                if (v.classe.find("FieldMenu::") != std::string::npos)
+                                {
+                                    char b[48];
+                                    t += " | " + v.classe.substr(v.classe.rfind(':') + 1);
+                                    for (u32 o = 0xA0; o <= 0xD8; o += 4) { snprintf(b, sizeof(b), " %X=%X", o, ac.r32(v.endereco + o)); t += b; }
+                                }
+                            if (t != antes) { fprintf(stderr, "DIAGROTOM%s\n", t.c_str()); antes = t; }
+                        }
+                        if (static const bool diagUi = getenv("PORTE_DIAG_UI") != nullptr; diagUi)
+                        {
+                            std::string t;
+                            for (const auto& v : views)
+                                t += " |" + std::string(v.nivel, '>') + v.classe + (v.visivel ? " vis1" : " vis0") + (v.entrada ? " in1" : " in0");
+                            if (t != arvoreAntes) { fprintf(stderr, "DIAGUI%s\n", t.c_str()); arvoreAntes = t; }
+                        }
+                    }
                 }
         }
         {
@@ -6486,8 +7395,6 @@ int main(int argc, char** argv)
                 }
                 fprintf(stderr, "cena: %s (batalhas contadas: %lld)\n", battle ? "batalha" : "fora de batalha", gBattles);
                 ApplyTurbo();   // (automatic / only-in-battle fast-forward)
-                // Tela > Tela dinâmica: the battle's layout, and the player's back afterwards (never saved: gLayoutKeep)
-                TelaDinamica();
             }
         }
         // Sistema > Continuar de onde parou: the "automático" state (slot 11) once the game has started (6 s)
@@ -6569,11 +7476,95 @@ int main(int argc, char** argv)
                         for (auto [a, v] : pokes)
                             if (system.Memory().IsValidVirtualAddress(*proc, a)) { u32 bits; memcpy(&bits, &v, 4); system.Memory().Write32(a, bits); }
             }
+            {   // (16/12, A1 teleporte) PORTE_POKE32="08123456=7,f:3FC1FD4=270:2,..." writes whole numbers ONCE at
+                // PORTE_POKEAT seconds (default 0 = as soon as the game runs): ADDR = virtual address of the game,
+                // f:OFFSET = physical offset in the FCRAM (as in PORTE_DUMPRAMAT's ram.bin); :1 / :2 / :4 = bytes (4)
+                static bool poke32Done = false;
+                if (const char* pk = GETENV_ONCE("PORTE_POKE32"); pk && !poke32Done && system.IsPoweredOn())
+                {
+                    const char* at = GETENV_ONCE("PORTE_POKEAT");
+                    if (el >= (Uint64)((at ? atof(at) : 0.0) * 1000))
+                        if (auto proc = system.Kernel().GetCurrentProcess())
+                        {
+                            poke32Done = true;
+                            auto& mem = system.Memory();
+                            const size_t fc = Settings::values.is_new_3ds.GetValue() ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
+                            for (const char* q = pk; *q;)
+                            {
+                                const bool fis = (q[0] == 'f' || q[0] == 'F') && q[1] == ':';
+                                if (fis) q += 2;
+                                char* e = nullptr;
+                                const u32 a = (u32)strtoul(q, &e, 16);
+                                if (!e || *e != '=') break;
+                                const u32 v = (u32)strtoul(e + 1, &e, 0);
+                                int n = 4;
+                                if (e && *e == ':') n = (int)strtol(e + 1, &e, 10);
+                                if (n != 1 && n != 2) n = 4;
+                                bool ok = false;
+                                if (fis) { if ((size_t)a + n <= fc) { memcpy(mem.GetFCRAMPointer(a), &v, n); ok = true; } }
+                                else if (mem.IsValidVirtualAddress(*proc, a))
+                                {
+                                    if (n == 1) mem.Write8(a, (u8)v); else if (n == 2) mem.Write16(a, (u16)v); else mem.Write32(a, v);
+                                    ok = true;
+                                }
+                                fprintf(stderr, "poke32: %s%08X = %u (%d bytes) %s\n", fis ? "f:" : "", a, v, n, ok ? "escrito" : "RECUSADO (endereço inválido)");
+                                while (*q && *q != ',') q++;
+                                if (*q) q++;
+                            }
+                        }
+                }
+            }
             // PORTE_MENUOPENAT=s / PORTE_MENUTABAT=s: open the menu / go to the next tab at s seconds (animation test)
             static bool menuOpened = false, menuTabbed = false;
             if (const char* mo = GETENV_ONCE("PORTE_MENUOPENAT"); mo && !menuOpened && el >= (Uint64)(atof(mo) * 1000)) { menuOpened = true; std::lock_guard<std::recursive_mutex> lk(gUiMutex); OpenMenu(); }
             if (const char* mt = GETENV_ONCE("PORTE_MENUTABAT"); mt && !menuTabbed && el >= (Uint64)(atof(mt) * 1000)) { menuTabbed = true; std::lock_guard<std::recursive_mutex> lk(gUiMutex); SetPage((gMenu.page + 1) % P_Count); }
             // (0.5) PORTE_AVISO_TESTE=s: the "saved" notice at s seconds (what F5 shows)
+            // (16/12, testing aids) PORTE_EDITAR_CENA=<s>: the scene editor opens at s seconds; PORTE_TECLAS="s:Nome;s:Nome:ms;...":
+            // a key (SDL name: Right, Tab, F1, Return, Left Shift...) pressed at s seconds for ms milliseconds (100), as real events
+            if (const char* ec = GETENV_ONCE("PORTE_EDITAR_CENA"); ec && el >= (Uint64)(atof(ec) * 1000))
+            {
+                static bool feito = false;
+                if (!feito) { feito = true; std::lock_guard<std::recursive_mutex> lk(gUiMutex); IniciaEditorCena(); fprintf(stderr, "teste: editor da cena %s\n", gCenaAtual.c_str()); }
+            }
+            if (const char* tc = GETENV_ONCE("PORTE_TECLAS"))
+            {
+                struct Tec { double at, solta; SDL_Scancode sc; int st; };
+                static std::vector<Tec> tecs;
+                static bool lidas = false;
+                if (!lidas)
+                {
+                    lidas = true;
+                    for (const char* q = tc; *q;)
+                    {
+                        const char* f = q;
+                        while (*f && *f != ';') f++;
+                        std::string item(q, f);
+                        q = *f ? f + 1 : f;
+                        const size_t a = item.find(':');
+                        if (a == std::string::npos) continue;
+                        const size_t b = item.find(':', a + 1);
+                        const double s0 = atof(item.c_str());
+                        const std::string nome = item.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
+                        const double ms = b == std::string::npos ? 100 : atof(item.c_str() + b + 1);
+                        const SDL_Scancode sc = SDL_GetScancodeFromName(nome.c_str());
+                        if (sc != SDL_SCANCODE_UNKNOWN) tecs.push_back({ s0, s0 + ms / 1000.0, sc, 0 });
+                    }
+                }
+                for (Tec& t : tecs)
+                {
+                    auto manda = [&](Uint32 tipo) {
+                        SDL_Event ev {};
+                        ev.type = tipo;
+                        ev.key.windowID = SDL_GetWindowID(gWindow.win);
+                        ev.key.keysym.scancode = t.sc;
+                        ev.key.keysym.sym = SDL_GetKeyFromScancode(t.sc);
+                        ev.key.state = tipo == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
+                        SDL_PushEvent(&ev);
+                    };
+                    if (t.st == 0 && el >= (Uint64)(t.at * 1000)) { manda(SDL_KEYDOWN); t.st = 1; }
+                    else if (t.st == 1 && el >= (Uint64)(t.solta * 1000)) { manda(SDL_KEYUP); t.st = 2; }
+                }
+            }
             if (const char* at = GETENV_ONCE("PORTE_AVISO_TESTE"); at && el >= (Uint64)(atof(at) * 1000))
             {
                 static bool avisoFeito = false;
@@ -6834,23 +7825,36 @@ int main(int argc, char** argv)
             }
         }
         // testing aid: PORTE_TAP="SEC:X:Y" touches the bottom screen at 3DS point (X, Y) for 150 ms
+        // PORTE_TAP="s:x:y" or several "s:x:y;s:x:y;..." (16/12: a battle menu not ready yet lost the only tap)
         if (const char* tp = GETENV_ONCE("PORTE_TAP"))
         {
             static int tapState = 0;
-            float ts = 0, tx = 0, ty = 0;
-            sscanf(tp, "%f:%f:%f", &ts, &tx, &ty);
+            static size_t tapIdx = 0;
+            static std::vector<std::array<float, 3>> taps;
+            if (taps.empty())
+                for (const char* q = tp; *q;)
+                {
+                    float ts = 0, tx = 0, ty = 0;
+                    if (sscanf(q, "%f:%f:%f", &ts, &tx, &ty) == 3) taps.push_back({ ts, tx, ty });
+                    while (*q && *q != ';') q++;
+                    if (*q) q++;
+                }
             const Uint64 el = SDL_GetTicks64() - start;
             const auto& L = gWindow.GetFramebufferLayout();
             const auto& r = L.bottom_screen;
-            if (tapState == 0 && el >= (Uint64)(ts * 1000))
+            if (tapIdx < taps.size())
             {
-                const unsigned fx = r.left + (unsigned)(tx / 320.f * (r.right - r.left));
-                const unsigned fy = r.top + (unsigned)(ty / 240.f * (r.bottom - r.top));
-                fprintf(stderr, "teste: toque em %u,%u (tela de baixo %u,%u-%u,%u) -> %d\n", fx, fy, r.left, r.top, r.right, r.bottom,
-                        (int)gWindow.TouchPressed(fx, fy));
-                tapState = 1;
+                const float ts = taps[tapIdx][0], tx = taps[tapIdx][1], ty = taps[tapIdx][2];
+                if (tapState == 0 && el >= (Uint64)(ts * 1000))
+                {
+                    const unsigned fx = r.left + (unsigned)(tx / 320.f * (r.right - r.left));
+                    const unsigned fy = r.top + (unsigned)(ty / 240.f * (r.bottom - r.top));
+                    fprintf(stderr, "teste: toque em %u,%u (tela de baixo %u,%u-%u,%u) -> %d\n", fx, fy, r.left, r.top, r.right, r.bottom,
+                            (int)gWindow.TouchPressed(fx, fy));
+                    tapState = 1;
+                }
+                else if (tapState == 1 && el >= (Uint64)(ts * 1000 + 150)) { gWindow.TouchReleased(); tapState = 0; tapIdx++; }
             }
-            else if (tapState == 1 && el >= (Uint64)(ts * 1000 + 150)) { gWindow.TouchReleased(); tapState = 2; }
         }
         // (0.5) testing aid: PORTE_CLIQUE="SEC:X:Y:MS" a REAL left click (SDL mouse events, the way the player's mouse
         // comes in) on the bottom screen at 3DS point (X, Y), held MS milliseconds
@@ -6915,33 +7919,6 @@ int main(int argc, char** argv)
                 SDL_PushEvent(&ev);
                 if (ast == 11) fprintf(stderr, "teste: arrasto %.0f -> %.0f em y %.0f\n", ax1, ax2, ay);
                 ast++;
-            }
-        }
-        // (0.5) testing aid: PORTE_TECLAS="SEC:Name;SEC:Name" keys to the open menu (SDL scancode names: Delete, Left...)
-        if (const char* tk = GETENV_ONCE("PORTE_TECLAS"))
-        {
-            static std::vector<std::pair<float, std::string>> ks;
-            static size_t kn = 0;
-            static bool kp = false;
-            if (!kp)
-            {
-                kp = true;
-                for (std::string rest = tk; !rest.empty();)
-                {
-                    const size_t sc = rest.find(';');
-                    const std::string one = rest.substr(0, sc);
-                    const size_t c = one.find(':');
-                    if (c != std::string::npos) ks.push_back({ (float)atof(one.substr(0, c).c_str()), one.substr(c + 1) });
-                    rest = sc == std::string::npos ? "" : rest.substr(sc + 1);
-                }
-            }
-            const Uint64 el = SDL_GetTicks64() - start;
-            if (kn < ks.size() && el >= (Uint64)(ks[kn].first * 1000))
-            {
-                std::lock_guard<std::recursive_mutex> lk(gUiMutex);
-                if (gMenu.open) MenuKey(SDL_GetScancodeFromName(ks[kn].second.c_str()));
-                fprintf(stderr, "teste: tecla %s\n", ks[kn].second.c_str());
-                kn++;
             }
         }
         // (0.5) testing aid: PORTE_CLIQUEJ="SEC:X:Y;SEC:X:Y..." real left clicks (SDL events, 60 ms each) at window point
@@ -7136,6 +8113,32 @@ int main(int argc, char** argv)
         const bool menuOpen = gMenu.open;
         UpdateFocusEffects();
         ToquesPendentes();   // (0.5) quick clicks: the touch ends after its minimum length
+        // (16/12, v0.8, revisão de áudio do Astra nº 4) the sound output failed after opening (headset unplugged, Bluetooth
+        // gone): reopened on the system's default output, here (never in the sound card's callbacks). At most once every
+        // 5 s and 5 times a session (a default output that keeps failing would loop). The choice in Som > Saída is kept
+        // (next start tries it again). PORTE_TESTE_AUDIO_FALHA=<s>: one failure faked at that second (test)
+        {
+            static int vistas = 0, tentativas = 0;
+            static Uint64 proxima = 0;
+            if (const char* tf = GETENV_ONCE("PORTE_TESTE_AUDIO_FALHA"))
+            {
+                static bool feito = false;
+                if (!feito && SDL_GetTicks64() - start >= (Uint64)(atof(tf) * 1000)) { feito = true; AudioCore::g_porte_audio_falhas++; }
+            }
+            const int f = AudioCore::g_porte_audio_falhas.load();
+            if (f != vistas && SDL_GetTicks64() >= proxima && system.IsPoweredOn())
+            {
+                vistas = f;
+                proxima = SDL_GetTicks64() + 5000;
+                if (tentativas < 5)
+                {
+                    tentativas++;
+                    fprintf(stderr, "som: a saída falhou (%d); reabrindo na saída padrão do sistema (tentativa %d de 5)\n", f, tentativas);
+                    system.DSP().SetSink(Settings::values.output_type.GetValue(), AudioCore::auto_device_name);
+                    Toast(T("A saída de som falhou: usando a saída padrão do Windows", "The sound output failed: using the Windows default output"), 4000);
+                }
+            }
+        }
         SyncPresenter();
         uiLock.unlock();
         // testing aid: PORTE_AUTOPRESS=N taps A every 2 s from N seconds on
