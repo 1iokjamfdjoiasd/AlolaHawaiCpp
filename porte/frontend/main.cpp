@@ -4735,12 +4735,15 @@ static std::vector<MenuItem> BuildItems(int page)
         static const char* tf[] = { "Nenhum", "Anime4K", "Bicúbico", "ScaleForce", "xBRZ", "MMPX" };
         static const char* tfEn[] = { "None", "Anime4K", "Bicubic", "ScaleForce", "xBRZ", "MMPX" };
         it.push_back({ T("Filtro de texturas", "Texture filter"), (EN() ? tfEn : tf)[(int)v.texture_filter.GetValue()], Cycle(v.texture_filter, 6) }); OptsArr(it.back(), EN() ? tfEn : tf, 6, (int)v.texture_filter.GetValue());
-        // (21/12, 0.9, issue #34) the filters made halos around the letters: the font sheet is left out of them
+        // (21/12, 0.9, issue #34) a variation of xBRZ for the letters: only listed with that filter chosen
+        if (v.texture_filter.GetValue() == Settings::TextureFilter::xBRZ)
+        {
         it.push_back({ T("Textos nítidos", "Sharp text"), OnOff(gCfg.textosNitidos),
                        [](int) { gCfg.textosNitidos = !gCfg.textosNitidos; Common::g_porte_textos_nitidos = gCfg.textosNitidos; }, nullptr, false,
-                       T("Com o xBRZ, as letras passam por ele em modo texto: bordas nítidas e lisas, sem halo nem degraus",
-                         "With xBRZ, the letters go through it in text mode: sharp, smooth edges, no halos or steps") });
+                       T("Deixa os textos nítidos usando o filtro xBRZ. É uma variação dele: desligado, as letras usam o xBRZ puro",
+                         "Keeps the text sharp using the xBRZ filter. It is a variation of it: when off, the letters use plain xBRZ") });
         it.back().def = T("Ligado", "On");
+        }
         static const char* ts[] = { "Do jogo", "Pixelado", "Suave" };
         static const char* tsEn[] = { "Game controlled", "Nearest", "Linear" };
         it.push_back({ T("Amostragem de texturas", "Texture sampling"), (EN() ? tsEn : ts)[(int)v.texture_sampling.GetValue()], Cycle(v.texture_sampling, 3) }); OptsArr(it.back(), EN() ? tsEn : ts, 3, (int)v.texture_sampling.GetValue());
