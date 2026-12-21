@@ -15,11 +15,16 @@
 #include <shellapi.h>
 #include <winhttp.h>
 #include <shlobj.h>
+#include <wincodec.h>   // (0.9) the screenshots page: Windows decodes the pictures (WIC)
+#include "../frontend/placas_video.h"   // (21/12) the graphics cards (launcher_placa.h): here, outside the namespace below
+#include <commctrl.h>   // (21/12) TaskDialogIndirect (the question "which graphics card?")
+#include <thread>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <sstream>
 #include <cwctype>
 #include <vector>
 #include <string>
@@ -57,7 +62,8 @@ std::wstring gInstalador;     // instalador\instalador.py, when this is the deve
 Card gCards[4];
 int gSel = 0;
 int& gHover = Fluent::gHover; // what the mouse is over (hit ids: see the drawing part)
-int gNav = 0;                 // (v0.6) the page: 0 games, 1 saves, 2 updates, 3 check installation, 4 settings, 5 about
+std::string gNovidadesVista;   // (0.9) the version whose notes the launcher already opened by itself
+int gNav = 0;                // (v0.6) the page: 0 games, 1 saves, 2 updates, 3 check installation, 4 settings, 5 about
 // (v0.6) Settings (launcher.txt): theme 0 system / 1 light / 2 dark; look for updates when it opens; close (or only
 // minimize) when a game starts
 int gTema = 0;
@@ -130,6 +136,7 @@ void Carregar()
     if (kv.count("tema")) gTema = std::clamp(atoi(kv["tema"].c_str()), 0, 2);
     if (kv.count("atualizacoes_ao_abrir")) gChecarAoAbrir = kv["atualizacoes_ao_abrir"] != "0";
     if (kv.count("fechar_ao_jogar")) gFecharAoJogar = kv["fechar_ao_jogar"] != "0";
+    if (kv.count("novidades_vista")) gNovidadesVista = kv["novidades_vista"];
 }
 
 void Salvar()
@@ -138,7 +145,7 @@ void Salvar()
     if (!f) return;   // (a read-only folder: just not remembered)
     f << "sel=" << gSel << "\n";
     f << "tema=" << gTema << "\n" << "atualizacoes_ao_abrir=" << (gChecarAoAbrir ? 1 : 0) << "\n"
-      << "fechar_ao_jogar=" << (gFecharAoJogar ? 1 : 0) << "\n";
+      << "fechar_ao_jogar=" << (gFecharAoJogar ? 1 : 0) << "\n" << "novidades_vista=" << gNovidadesVista << "\n";
     for (const Card& c : gCards)
         if (!c.rom.empty()) f << "rom" << Utf8(c.jogo->sufixo[0] ? c.jogo->sufixo : L"_ultramoon") << "=" << Utf8(c.rom) << "\n";
 }
@@ -175,7 +182,7 @@ bool TeleSalvar()
     {
         std::ofstream f(p.c_str());
         if (!f) return false;
-        f << "# dados anonimos: consentimento=1 envia (versao e jogo, 1 vez por dia, pelo jogo), 0 nao envia.\n";
+        f << "# dados anonimos: consentimento=1 envia (versao, jogo e se e 1.0 ou 1.2; 1 vez por dia, pelo jogo), 0 nao envia.\n";
         f << "consentimento=" << (gTele == 1 ? 1 : 0) << "\n";
         f.close();
         if (f.fail()) return false;
@@ -871,6 +878,8 @@ void Verificar(HWND w)
     Mensagem(w, msg, T(L"Verificar instalação", L"Check installation"), prob.empty() ? MB_ICONINFORMATION : MB_ICONWARNING);
 }
 
+#include "launcher_placa.h"   // (21/12) "which graphics card?" the first time, on PCs with two or more
+
 // opens the port with this file (installed cxi or ROM); the launcher closes when it starts
 bool Abrir(HWND w, const std::wstring& arquivo)
 {
@@ -880,6 +889,7 @@ bool Abrir(HWND w, const std::wstring& arquivo)
         Status(w, std::wstring(T(L"Não achei o ", L"Could not find ")) + kExe + T(L" nesta pasta.", L" in this folder."));
         return false;
     }
+    if (!Placa::PerguntaSePreciso(w)) return false;   // (21/12) cancelled: the game stays closed
     std::wstring cmd = L"\"" + exe + L"\" \"" + arquivo + L"\"";
     STARTUPINFOW si { sizeof(si) };
     PROCESS_INFORMATION pi {};
@@ -949,9 +959,15 @@ bool NativoDesatualizado(const Jogos::Jogo* j)
     return feito.substr(0, feito.find('|')) != atual;
 }
 
+namespace Shaders { inline bool Rodando(); }
 void Jogar(HWND w)
 {
     Card& c = gCards[gSel];
+    if (Shaders::Rodando())   // (0.9) the hidden game of the precompile holds the game's lock (and writes its cache)
+    {
+        Status(w, T(L"Espere a pré-compilação dos shaders terminar (ou pare na página Shaders).", L"Wait for the shader precompile to finish (or stop it on the Shaders page)."));
+        return;
+    }
     bool trocando = false;   // (v0.7, Astra L15) another program is swapping this folder now, or a mark was left
     if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, NomeTrava().c_str())) { CloseHandle(m); trocando = true; }
     if (Existe(gDir + kMarcaTroca)) trocando = true;
@@ -1044,11 +1060,17 @@ void CarregaBackups()
     std::sort(gBackups.rbegin(), gBackups.rend());   // newest first (the names are dates)
     gBackupTopo = std::clamp(gBackupTopo, 0, std::max(0, (int)gBackups.size() - 1));   // (Astra L08: all of them, scrolled)
 }
+namespace Extras { inline void BuscaNovidades(HWND w, bool forcar); inline void CarregaMods(); inline void CarregaFotos(); }   // (0.9, launcher_extras.h)
+namespace Shaders { inline void Carrega(); }   // (0.9, launcher_shaders.h)
 void IrPara(HWND w, int pagina)
 {
     gNav = pagina;
     if (pagina == 1) CarregaBackups();
     if (pagina == 3) { Atualizar(); gVerif = VerificarItens(); gVerifTopo = 0; }
+    if (pagina == 6) Extras::BuscaNovidades(w, false);   // (0.9)
+    if (pagina == 7) Extras::CarregaMods();
+    if (pagina == 8) Extras::CarregaFotos();
+    if (pagina == 9) Shaders::Carrega();
     InvalidateRect(w, nullptr, FALSE);
 }
 
@@ -1087,6 +1109,9 @@ std::wstring EstadoJogo(const Card& c, Cor& cor, wchar_t& ic)
     return T(L"Não instalado", L"Not installed");
 }
 
+#include "launcher_extras.h"   // (0.9) Mods (several at once), Capturas, Novidades (notes + GitHub announcements)
+#include "launcher_shaders.h"  // (0.9) Shaders: precompile, export / import, clear, the new-driver notice
+
 void PaginaJogos(float px, float pw, float y, float H)
 {
     const Card& sel = gCards[gSel];
@@ -1111,6 +1136,16 @@ void PaginaJogos(float px, float pw, float y, float H)
             Icone(0xE711, px + pw - 48, y + 10, 11, TxSec(), 32);
             Regiao(px + pw - 48, y + 10, 32, 32, 34);
         }
+        y += 64;
+    }
+    // (0.9) a game's shaders were built for another driver / card: the next start compiles everything again
+    if (gPainel != 2 && (gNovaVersao.empty() || gAvisoFechado) && !Shaders::gAvisoFechado && Shaders::DriverMudou() && !Shaders::Rodando())
+    {
+        Fluent::BarraAviso(px, y, pw, 52, 0, T(L"Driver de vídeo novo", L"New video driver"),
+                           T(L"Pré-compile os shaders para o jogo não engasgar ao abrir.", L"Precompile the shaders so the game does not stutter."), 236);
+        Botao(px + pw - 220, y + 10, 156, 32, T(L"Pré-compilar", L"Precompile"), true, 541);
+        Icone(0xE711, px + pw - 48, y + 10, 11, TxSec(), 32);
+        Regiao(px + pw - 48, y + 10, 32, 32, 543);
         y += 64;
     }
 
@@ -1400,7 +1435,8 @@ void PaginaConfig(float px, float pw, float y, float)
     Txt(T(L"Privacidade", L"Privacy"), px, y, pw, 22, 14, Fluent::SEMI, TxPri());
     y += 30;
     LinhaConfig(px, pw, y, 0xE9D9, T(L"Dados anônimos", L"Anonymous data"),
-                T(L"Só a versão e qual jogo, no máximo uma vez por dia. Nada pessoal.", L"Only the version and which game, at most once a day. Nothing personal."));
+                T(L"Só a versão, qual jogo e se ele está na 1.0 ou na 1.2, no máximo uma vez por dia. Nada pessoal.",
+                  L"Only the version, which game and whether it runs as 1.0 or 1.2, at most once a day. Nothing personal."));
     Txt(gTele == 1 ? T(L"Ligado", L"On") : T(L"Desligado", L"Off"), px + pw - 170, y, 90, 68, 14, Fluent::NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_TRAILING);
     Fluent::Chave(px + pw - 64, y + 24, gTele == 1, 30);
 }
@@ -1422,20 +1458,27 @@ void Desenha(float W, float H)
     Txt(L"Pokémon Alola PC", 64, y, navW - 70, 24, 14, SEMI, TxPri());
     Txt(std::wstring(kVersao) + L" · " PORTE_CANAL_W, 64, y + 22, navW - 70, 20, 12, NORMAL, TxSec());
     y += 64;
-    static const wchar_t kIc[6] = { 0xE7FC, 0xE81C, 0xE895, 0xE9D9, 0xE713, 0xE946 };
-    static const wchar_t* kTitPt[6] = { L"Jogos", L"Saves e backups", L"Atualizações", L"Verificar instalação", L"Configurações", L"Sobre" };
-    static const wchar_t* kTitEn[6] = { L"Games", L"Saves and backups", L"Updates", L"Check installation", L"Settings", L"About" };
-    for (int i = 0; i < 6; i++)
+    // (0.9) nine pages: Novidades, Mods and Capturas right after Jogos (their numbers 6-8 keep the old ones as they were);
+    // ten with Shaders (9), between Atualizações and Verificar instalação
+    static const wchar_t kIc[10] = { 0xE7FC, 0xE81C, 0xE895, 0xE9D9, 0xE713, 0xE946, 0xE789, 0xEA86, 0xE722, 0xEC4A };
+    static const wchar_t* kTitPt[10] = { L"Jogos", L"Saves e backups", L"Atualizações", L"Verificar instalação", L"Configurações", L"Sobre",
+                                         L"Novidades", L"Mods", L"Capturas", L"Shaders" };
+    static const wchar_t* kTitEn[10] = { L"Games", L"Saves and backups", L"Updates", L"Check installation", L"Settings", L"About",
+                                         L"What's new", L"Mods", L"Screenshots", L"Shaders" };
+    static const int kOrdem[10] = { 0, 6, 7, 8, 1, 2, 9, 3, 4, 5 };
+    for (int o = 0; o < 10; o++)
     {
+        const int i = kOrdem[o];
         const bool s = i == gNav, hv = gHover == 60 + i;
         if (s || hv) Ret(8, y, navW - 16, 38, 4, s ? Sutil() : SutilHv());
         if (s) Ret(8, y + 11, 3, 16, 1.5f, gAcc);
         Icone(kIc[i], 22, y, 15, TxPri(), 38);
         Txt((gEN ? kTitEn : kTitPt)[i], 60, y, navW - 100, 38, 14, NORMAL, TxPri());
         if (i == 2 && !gNovaVersao.empty()) Ret(navW - 36, y + 15, 8, 8, 4, gAcc);   // (a new version: a dot, like Windows Update)
+        if (i == 9 && (Shaders::DriverMudou() || Shaders::Rodando())) Ret(navW - 36, y + 15, 8, 8, 4, Shaders::Rodando() ? gAcc : Fluent::AvisoIc());
         Regiao(8, y, navW - 16, 38, 60 + i);
         y += 42;
-        if (i == 3) y += 10;   // (a small gap before Settings / About)
+        if (i == 3 || i == 8) y += 10;   // (small gaps: after the game pages, before Settings / About)
     }
 
     // the content layer (rounded top-left corner, like Windows Settings)
@@ -1448,6 +1491,10 @@ void Desenha(float W, float H)
     else if (gNav == 2) PaginaAtualizacoes(px, pw, y0, H);
     else if (gNav == 3) PaginaVerificar(px, pw, y0, H);
     else if (gNav == 4) PaginaConfig(px, pw, y0, H);
+    else if (gNav == 6) Extras::PaginaNovidades(px, pw, y0, H);
+    else if (gNav == 7) Extras::PaginaMods(px, pw, y0, H);
+    else if (gNav == 8) Extras::PaginaCapturas(px, pw, y0, H);
+    else if (gNav == 9) Shaders::Pagina(px, pw, y0, H);
     else PaginaSobre(px, pw, y0, H);
 
     // the status line (what just happened), or the hint
@@ -1472,9 +1519,9 @@ void Desenha(float W, float H)
               L"Would you like to send anonymous data? It helps find out whether everything is working as planned. "
               L"This only happens with your consent."),
             dx + 24, dy + 64, dw - 48, 70, 14, NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
-        Txt(T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão e qual dos quatro jogos. Nada pessoal. "
+        Txt(T(L"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão, qual dos quatro jogos e se ele está na 1.0 ou na 1.2. Nada pessoal. "
               L"Dá para mudar depois em Configurações.",
-              L"Sent when a game starts, at most once a day: only the version and which of the four games. Nothing personal. "
+              L"Sent when a game starts, at most once a day: only the version, which of the four games and whether it runs as 1.0 or 1.2. Nothing personal. "
               L"You can change it later in Settings."),
             dx + 24, dy + 136, dw - 48, 60, 12, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
         const float fy = dy + dh - 80;
@@ -1656,7 +1703,39 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             if (h == 51 || GeraRelatorio(w)) MarcaSessaoVista();
             else gPainel = 2;
         }
-        else if (h >= 60 && h < 66) { gStatus.clear(); IrPara(w, h - 60); }
+        else if (h >= 60 && h < 70) { gStatus.clear(); IrPara(w, h - 60); }
+        // (0.9) Shaders
+        else if (h >= 500 && h < 504) Shaders::Precompilar(w, h - 500);
+        else if (h >= 510 && h < 514) Shaders::Exportar(w, h - 510);
+        else if (h >= 520 && h < 524) Shaders::Importar(w, h - 520);
+        else if (h >= 530 && h < 534) Shaders::Limpar(w, h - 530);
+        else if (h == 540) { SHCreateDirectoryExW(nullptr, SemBarra(Shaders::Pasta()).c_str(), nullptr); ShellExecuteW(w, L"open", Shaders::Pasta().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+        else if (h == 541) { if (gNav == 0) IrPara(w, 9); Shaders::PrecompilarTodos(w); }
+        else if (h == 542) Shaders::Parar(w);
+        else if (h == 543) Shaders::gAvisoFechado = true;
+        // (0.9) Mods, Capturas, Novidades
+        else if (h >= 110 && h < 114) { gSel = h - 110; Extras::gModsTopo = 0; Extras::CarregaMods(); }
+        else if (h >= 120 && h < 160) Extras::AlternaMod(w, Extras::gModsTopo + h - 120);
+        else if (h >= 160 && h < 200) Extras::MoveMod(Extras::gModsTopo + h - 160, -1);
+        else if (h >= 200 && h < 240) Extras::MoveMod(Extras::gModsTopo + h - 200, +1);
+        else if (h == 240)
+        {
+            const std::wstring d = Extras::LibDir();
+            SHCreateDirectoryExW(nullptr, SemBarra(d).c_str(), nullptr);
+            ShellExecuteW(w, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        else if (h == 241) { Extras::CarregaMods(); Status(w, T(L"Lista de mods lida de novo.", L"Mods list read again.")); }
+        else if (h >= 300 && h < 330)
+        {
+            const int i = Extras::gFotosPag * Extras::gFotosPorPag + h - 300;
+            if (i < (int)Extras::gFotos.size()) ShellExecuteW(w, L"open", (Extras::PastaFotos() + Extras::gFotos[i].arq).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        else if (h == 330) { SHCreateDirectoryExW(nullptr, SemBarra(Extras::PastaFotos()).c_str(), nullptr); ShellExecuteW(w, L"open", Extras::PastaFotos().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+        else if (h == 331 || h == 332) Extras::gFotosPag = std::max(0, Extras::gFotosPag + (h == 331 ? -1 : 1));
+        else if (h >= 400 && h < 420) { const size_t i = (size_t)(h - 400); if (i < Extras::gAnuncios.size()) ShellExecuteW(w, L"open", Extras::gAnuncios[i].url.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+        else if (h == 420) ShellExecuteW(w, L"open", L"https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/discussions", nullptr, nullptr, SW_SHOWNORMAL);
+        else if (h == 421 && !Extras::gNotasUrl.empty()) ShellExecuteW(w, L"open", Extras::gNotasUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        else if (h == 422) Extras::BuscaNovidades(w, true);
         else if (h >= 70 && h < 74) { gSel = h - 70; gBackupTopo = 0; CarregaBackups(); }
         else if (h == 80) { Atualizar(); gVerif = VerificarItens(); gVerifTopo = 0; Status(w, T(L"Instalação verificada.", L"Install checked.")); }
         else if (h == 81)
@@ -1677,6 +1756,25 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (IsWindow(w)) InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
+    case WM_GPU:   // (0.9) the graphics card was asked (Vulkan, in the background): the shaders' state can be told now
+        Shaders::gGpuPronto = true;
+        Shaders::Carrega();
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_TIMER:
+        if (wp == 7) { Shaders::LeProgresso(); InvalidateRect(w, nullptr, FALSE); }
+        return 0;
+    case WM_PRECOMP_FIM:   // (0.9) the hidden game of the precompile closed
+        Shaders::Terminou(w, (DWORD)wp);
+        if (getenv("LAUNCHER_TESTE_ACAO") && !Shaders::Rodando()) { TesteSaida(L"[precompilar] fim"); DestroyWindow(w); return 0; }
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_NOVIDADES:   // (0.9) the GitHub notes / announcements were looked at (in the background)
+        Extras::gNovBuscando = false;
+        Extras::LeCacheNov();
+        if (!wp && gNav == 6) Status(w, T(L"Não consegui buscar as novidades agora (sem internet?): mostrando as da última vez.", L"Could not look for the news now (no internet?): showing the last ones."));
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
     case WM_SEMNOVA:   // (v0.6) the check ended without a new version: 2 up to date, 3 no answer
     {
         gChecagem = (int)wp;
@@ -1723,6 +1821,8 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         const int d = GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1;
         if (gNav == 1) gBackupTopo = std::clamp(gBackupTopo + d, 0, std::max(0, (int)gBackups.size() - 1));
         else if (gNav == 3) gVerifTopo = std::max(0, gVerifTopo + d);
+        else if (gNav == 7) Extras::gModsTopo = std::clamp(Extras::gModsTopo + d, 0, std::max(0, (int)Extras::gMods.size() - 1));   // (0.9)
+        else if (gNav == 8) Extras::gFotosPag = std::max(0, Extras::gFotosPag + d);
         else return 0;
         gHover = -1;
         InvalidateRect(w, nullptr, FALSE);
@@ -1734,6 +1834,9 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             Atualizar();
             if (gNav == 1) CarregaBackups();
             if (gNav == 3) gVerif = VerificarItens();
+            if (gNav == 7) Extras::CarregaMods();   // (0.9) a mod put in the folder / a screenshot taken meanwhile
+            if (gNav == 8) Extras::CarregaFotos();
+            if (gNav == 9 || gNav == 0) Shaders::Carrega();   // (0.9) the game may have rebuilt them meanwhile
             InvalidateRect(w, nullptr, FALSE);
         }
         return 0;
@@ -1910,12 +2013,40 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     HWND w = CreateWindowExW(0, wc.lpszClassName, L"Pokémon Alola PC", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                              MulDiv(1180, (int)gDpi, 96), MulDiv(780, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
     gDpi = (float)GetDpiForWindow(w);
-    if (const char* pg = getenv("LAUNCHER_PAGINA")) IrPara(w, std::clamp(atoi(pg), 0, 5));   // (v0.6 test aid)
+    // (21/12, test aid) LAUNCHER_TESTE_PLACA=1: only the question "which card?" (with LAUNCHER_SIM: no window, the
+    // recommended card), its answer and the config.ini keys go to LAUNCHER_TESTE_SAIDA; then it quits
+    if (getenv("LAUNCHER_TESTE_PLACA"))
+    {
+        const bool ok = Placa::PerguntaSePreciso(w);
+        std::string u, n, p;
+        Placa::LeChave("placa_video", &u);
+        Placa::LeChave("placa_video_nome", &n);
+        const bool perg = Placa::LeChave("placa_video_perguntada", &p);
+        TesteSaida(std::wstring(L"[placa de vídeo] abrir o jogo: ") + (ok ? L"sim" : L"cancelado") + L" | placa_video=" + Wide(u) +
+                   L" | placa_video_nome=" + Wide(n) + L" | placa_video_perguntada=" + (perg ? Wide(p) : std::wstring(L"(não existe)")));
+        DestroyWindow(w);
+        return 0;
+    }
+    // (0.9) the graphics card, for the Shaders page and the new-driver notice: in the background (a picture waits for it)
+    if (getenv("LAUNCHER_FOTO")) { Shaders::PerguntaGpu(w); Shaders::gGpuPronto = true; Shaders::Carrega(); }
+    else if (HANDLE t = CreateThread(nullptr, 0, Shaders::PerguntaGpu, w, 0, nullptr)) CloseHandle(t);
+    if (const char* pg = getenv("LAUNCHER_PAGINA")) IrPara(w, std::clamp(atoi(pg), 0, 9));   // (v0.6 test aid)
+    // (0.9) the first time this version opens (after an update, or the first install): the What's new page, once. Not
+    // when a crash notice is waiting (it is on the Games page) nor in the test aids
+    else if (!getenv("LAUNCHER_FOTO") && !getenv("LAUNCHER_OCULTO") && !gQuedaPendente && gNovidadesVista != PORTE_VERSAO)
+    {
+        gNovidadesVista = PORTE_VERSAO;
+        Salvar();
+        IrPara(w, 6);
+    }
+    else if (!getenv("LAUNCHER_FOTO")) Extras::BuscaNovidades(w, false);   // (keeps the news fresh in the background; at most every 3 h)
     if (const char* foto = getenv("LAUNCHER_FOTO"))   // test aid: draws the (hidden) window into a .bmp and quits
     {
         if (getenv("LAUNCHER_SEL")) gSel = std::clamp(atoi(getenv("LAUNCHER_SEL")), 0, 3);
         if (getenv("LAUNCHER_HOVER")) gHover = atoi(getenv("LAUNCHER_HOVER"));
         if (getenv("LAUNCHER_BACKUPS")) AbrePainelBackups(w);   // (03/12) test aid: the restore panel
+        if (const char* pc = getenv("LAUNCHER_FOTO_PRECOMP"))   // (0.9) test aid: a precompile running "<game> <phase> <left> <total>"
+            sscanf(pc, "%d %d %d %d", &Shaders::gRodando, &Shaders::gFase, &Shaders::gRest, &Shaders::gTotal);
         if (gNav == 1) CarregaBackups();
         RECT cr;
         GetClientRect(w, &cr);
@@ -1967,7 +2098,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
             else if (ac.rfind("restaurar:", 0) == 0) { AbrePainelBackups(w); RestauraBackup(w, atoi(ac.c_str() + 10)); }
             else if (ac == "relatorio") GeraRelatorio(w);
             else if (ac.rfind("jogar:", 0) == 0) { gSel = atoi(ac.c_str() + 6) & 3; Jogar(w); }   // (v0.6) only with LAUNCHER_SIM off-screen
-            if (IsWindow(w)) DestroyWindow(w);
+            // (0.9) Shaders (LAUNCHER_TESTE_ZIP = the zip instead of the file dialog); a precompile quits when it ends
+            else if (ac.rfind("precompilar:", 0) == 0) { Shaders::Carrega(); if (ac == "precompilar:todos") Shaders::PrecompilarTodos(w); else Shaders::Precompilar(w, atoi(ac.c_str() + 12) & 3); }
+            else if (ac.rfind("exportar:", 0) == 0) { Shaders::Carrega(); Shaders::Exportar(w, atoi(ac.c_str() + 9) & 3); }
+            else if (ac.rfind("importar:", 0) == 0) { Shaders::Carrega(); Shaders::Importar(w, atoi(ac.c_str() + 9) & 3); }
+            else if (ac.rfind("limpar:", 0) == 0) { Shaders::Carrega(); Shaders::Limpar(w, atoi(ac.c_str() + 7) & 3); }
+            if (IsWindow(w) && !Shaders::Rodando()) DestroyWindow(w);
         }
         // (03/12) a newer version on GitHub? (in the background; nothing happens without network)
         // (09/12) a folder installed by RecompLauncher (it has its recompdata\) is updated by it, never by this launcher

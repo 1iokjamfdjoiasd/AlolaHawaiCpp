@@ -1,0 +1,485 @@
+// (0.8.1) "Ai não, o Alola PC crashou!": the crash window.
+//
+// When the game crashes (CrashFinal), or ends with "A emulação parou" / the video card failing (ErroFatal), it writes a
+// short summary (<data>\log\queda_<time>.txt) and starts ITSELF again as "--relatorio-queda <summary>": a clean process
+// shows the window (drawing anything inside a crashed process is not safe). The window offers:
+//   - Mandar para o GitHub: the report .zip on the Desktop (logs of THAT session + settings + system info), the GitHub
+//     "new issue" page already filled in (game, version, error, GPU, driver, CPU, RAM, Windows; no paths, no names) and
+//     the .zip shown in Explorer, to drag onto the page;
+//   - Só salvar o relatório: the .zip + Explorer;
+//   - Fechar.
+// A link opens the log folder. The memory dump (.dmp) goes in only when the player ticks it (it may hold folder names).
+// Included by main.cpp right before CrashFinal (it uses gDataDir, T, Widen, Narrow, Jogos::gAtual, PORTE_VERSAO, gCfg).
+// The game's short name ("Ultra Moon") and the bare version go out: no trademark in the issue titles.
+//
+// Test aids: PORTE_TESTE_QUEDA=<s> (main.cpp: crashes at s seconds), PORTE_TESTE_ERRO=<s> ("A emulação parou" at s s),
+// PORTE_TESTE_RELATORIO=1 (the window also in hidden runs), PORTE_RELATORIO_AUTO=github|pasta|fechar (no window: does
+// that and prints what it did), PORTE_RELATORIO_DESKTOP=<folder> (instead of the Desktop), PORTE_RELATORIO_SEM_ABRIR=1
+// (no browser / Explorer: the URL and the .zip are printed), PORTE_RELATORIO_DMP=1 (the .dmp ticked)
+#pragma once
+#include <commctrl.h>
+#include <shlobj.h>
+#include <shellapi.h>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace Queda {
+
+inline const char* kRepoIssues = "https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/issues/new";
+
+inline std::wstring PastaLog() { return Widen(gDataDir + "log\\"); }
+
+inline std::string Agora(const char* fmt)
+{
+    char b[48];
+    const time_t t = time(nullptr);
+    strftime(b, sizeof(b), fmt, localtime(&t));
+    return b;
+}
+
+// a friendly name for the usual crash codes (the code itself goes along)
+inline std::string NomeDoCodigo(unsigned long c)
+{
+    switch (c)
+    {
+    case 0xC0000005: return T("acesso inválido à memória", "invalid memory access");
+    case 0xC00000FD: return T("estouro da pilha", "stack overflow");
+    case 0xC0000409: return T("encerramento forçado (verificação de segurança)", "forced stop (security check)");
+    case 0xC0000374: return T("memória corrompida", "corrupted memory");
+    case 0xC000001D: return T("instrução não suportada pelo processador", "instruction not supported by the CPU");
+    case 0xC0000094: case 0xC0000095: return T("divisão por zero", "division by zero");
+    case 0xE06D7363: return T("exceção do C++ não tratada", "unhandled C++ exception");
+    case 0x80000003: return T("parada de depuração (abort)", "debug break (abort)");
+    case 0xC0000017: return T("memória insuficiente", "out of memory");
+    default: return T("erro inesperado", "unexpected error");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// In the game: the summary + the window's process
+// ---------------------------------------------------------------------------------------------------------------------
+inline void Escreve(const std::wstring& arq, const std::map<std::string, std::string>& kv)
+{
+    if (FILE* f = _wfopen(arq.c_str(), L"wb"))
+    {
+        for (const auto& [k, v] : kv)
+        {
+            std::string s = v;
+            for (char& ch : s) if (ch == '\r' || ch == '\n') ch = ' ';   // (one line per key)
+            fprintf(f, "%s=%s\n", k.c_str(), s.c_str());
+        }
+        fclose(f);
+    }
+}
+
+inline void AbreJanela(const std::wstring& resumo)
+{
+    wchar_t exe[MAX_PATH * 2] = L"";
+    GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
+    std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --relatorio-queda \"" + resumo + L"\"";
+    std::wstring dir = exe;
+    dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);
+    STARTUPINFOW si { sizeof(si) };
+    PROCESS_INFORMATION pi {};
+    // (a launcher that keeps the game in a job could end the window with it: it leaves the job when allowed)
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_BREAKAWAY_FROM_JOB, nullptr, dir.c_str(), &si, &pi) &&
+        !CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi))
+        return;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
+inline bool QuerJanela() { return !getenv("PORTE_HIDDEN") || getenv("PORTE_TESTE_RELATORIO"); }
+
+// CrashFinal: where it crashed -> summary -> the window
+inline void NaQueda(EXCEPTION_POINTERS* e, const char* thread, bool jogoConfirmado)
+{
+    if (gDataDir.empty() || !QuerJanela()) return;
+    static bool feito = false;
+    if (feito) return;
+    feito = true;
+    const auto at = (uintptr_t)e->ExceptionRecord->ExceptionAddress;
+    HMODULE mod = nullptr;
+    wchar_t name[MAX_PATH] = L"?";
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)at, &mod))
+        GetModuleFileNameW(mod, name, MAX_PATH);
+    std::wstring nm = name;
+    nm = nm.substr(nm.find_last_of(L"\\/") + 1);
+    char cod[16], off[24];
+    snprintf(cod, sizeof(cod), "%08lX", e->ExceptionRecord->ExceptionCode);
+    snprintf(off, sizeof(off), "0x%llx", (unsigned long long)(at - (uintptr_t)mod));
+    CreateDirectoryW(PastaLog().c_str(), nullptr);
+    const std::wstring resumo = PastaLog() + Widen("queda_" + Agora("%Y%m%d_%H%M%S") + ".txt");
+    Escreve(resumo, { { "tipo", "queda" }, { "codigo", cod }, { "modulo", Narrow(nm) }, { "offset", off }, { "thread", thread },
+                      { "jogo", jogoConfirmado && Jogos::gAtual ? Jogos::gAtual->nome : "?" }, { "versao", PORTE_VERSAO }, { "quando", Agora("%Y-%m-%d %H:%M:%S") } });
+    AbreJanela(resumo);
+}
+
+// the session ended with an error the game itself reported ("A emulação parou", the video card)
+inline void NoErro(const std::string& mensagem, int codigo, bool jogoConfirmado)
+{
+    if (gDataDir.empty() || !QuerJanela()) return;
+    char cod[16];
+    snprintf(cod, sizeof(cod), "%d", codigo);
+    CreateDirectoryW(PastaLog().c_str(), nullptr);
+    const std::wstring resumo = PastaLog() + Widen("queda_" + Agora("%Y%m%d_%H%M%S") + ".txt");
+    Escreve(resumo, { { "tipo", "erro" }, { "codigo", cod }, { "mensagem", mensagem }, { "jogo", jogoConfirmado && Jogos::gAtual ? Jogos::gAtual->nome : "?" },
+                      { "versao", PORTE_VERSAO }, { "quando", Agora("%Y-%m-%d %H:%M:%S") } });
+    AbreJanela(resumo);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The window's process
+// ---------------------------------------------------------------------------------------------------------------------
+inline std::map<std::string, std::string> Le(const std::wstring& arq)
+{
+    std::map<std::string, std::string> kv;
+    if (FILE* f = _wfopen(arq.c_str(), L"rb"))
+    {
+        char b[4096];
+        while (fgets(b, sizeof(b), f))
+        {
+            std::string l = b;
+            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+            const size_t p = l.find('=');
+            if (p != std::string::npos) kv[l.substr(0, p)] = l.substr(p + 1);
+        }
+        fclose(f);
+    }
+    return kv;
+}
+
+inline std::wstring RegStr(HKEY raiz, const wchar_t* chave, const wchar_t* valor)
+{
+    wchar_t b[512] = L"";
+    DWORD n = sizeof(b);
+    if (RegGetValueW(raiz, chave, valor, RRF_RT_REG_SZ, nullptr, b, &n) != ERROR_SUCCESS) return L"";
+    return b;
+}
+
+inline std::string Apara(std::string s)
+{
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\r' || s.back() == '\n')) s.pop_back();
+    size_t i = 0;
+    while (i < s.size() && s[i] == ' ') i++;
+    return s.substr(i);
+}
+
+// the first line of a (UTF-8) file that has <marca>; what comes after it
+inline std::string DepoisDe(const std::wstring& arq, const char* marca, const char* ate = nullptr)
+{
+    std::string r;
+    if (FILE* f = _wfopen(arq.c_str(), L"rb"))
+    {
+        char b[2048];
+        while (fgets(b, sizeof(b), f))
+        {
+            const char* p = strstr(b, marca);
+            if (!p) continue;
+            r = p + strlen(marca);
+            if (ate) { const size_t q = r.find(ate); if (q != std::string::npos) r = r.substr(0, q); }
+            r = Apara(r);
+            break;
+        }
+        fclose(f);
+    }
+    return r;
+}
+
+struct Sistema { std::string windows, cpu, ram, gpu, driver; };
+
+inline Sistema LeSistema(const std::wstring& logPorte, const std::wstring& logAzahar)
+{
+    Sistema s;
+    // Windows: the build from the kernel (the "product name" in the registry still says 10 on 11)
+    RTL_OSVERSIONINFOW v { sizeof(v) };
+    typedef LONG(WINAPI * RGV)(PRTL_OSVERSIONINFOW);
+    if (auto f = (RGV)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) f(&v);
+    const std::wstring ed = RegStr(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"EditionID");
+    const std::wstring dv = RegStr(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"DisplayVersion");
+    char w[160];
+    snprintf(w, sizeof(w), "Windows %s %s %s (%lu.%lu.%lu)", v.dwBuildNumber >= 22000 ? "11" : "10", Narrow(ed).c_str(), Narrow(dv).c_str(),
+             v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+    s.windows = w;
+    s.cpu = Apara(Narrow(RegStr(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString")));
+    MEMORYSTATUSEX m { sizeof(m) };
+    if (GlobalMemoryStatusEx(&m)) { char r[32]; snprintf(r, sizeof(r), "%.0f GB", m.ullTotalPhys / 1073741824.0); s.ram = r; }
+    // the GPU the game used (its log: "vídeo: <name> -> <screen>"), the driver from Azahar's log
+    // (21/12) the card Vulkan really used (main.cpp EscolhePlacaVideo: "placa de vídeo usada: <name> (driver x, kind) [..]");
+    // the "vídeo:" lines are the monitors' cards - on a notebook always the integrated one, even when the game ran on the other
+    if (!logPorte.empty()) s.gpu = DepoisDe(logPorte, "placa de v\xC3\xAD" "deo usada: ", " [");
+    if (s.gpu.empty() && !logAzahar.empty()) s.gpu = DepoisDe(logAzahar, "porte: placa de v\xC3\xAD" "deo usada: ", " [");
+    const bool comDriver = !s.gpu.empty();
+    if (s.gpu.empty() && !logPorte.empty()) s.gpu = DepoisDe(logPorte, "v\xC3\xAD" "deo: ", " -> ");
+    if (s.gpu.empty())
+    {
+        DISPLAY_DEVICEW dd { sizeof(dd) };
+        for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &dd, 0); i++, dd = { sizeof(dd) })
+            if (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) { s.gpu = Narrow(dd.DeviceString); break; }
+    }
+    if (!logAzahar.empty() && !comDriver) s.driver = DepoisDe(logAzahar, "VK_DRIVER: ");
+    return s;
+}
+
+inline std::string UrlCodifica(const std::string& s)
+{
+    std::string o;
+    for (unsigned char c : s)
+    {
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c;
+        else { char b[4]; snprintf(b, sizeof(b), "%%%02X", c); o += b; }
+    }
+    return o;
+}
+
+inline bool Existe(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// the newest file of the log folder matching <padrao>, written since <desde> (and at most <limite> bytes)
+inline std::wstring MaisNovo(const wchar_t* padrao, const FILETIME& desde, unsigned long long limite)
+{
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((PastaLog() + padrao).c_str(), &fd);
+    std::wstring melhor;
+    FILETIME t = desde;
+    if (h == INVALID_HANDLE_VALUE) return melhor;
+    do {
+        const unsigned long long sz = ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+        if (sz <= limite && CompareFileTime(&fd.ftLastWriteTime, &t) >= 0) { t = fd.ftLastWriteTime; melhor = fd.cFileName; }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return melhor.empty() ? melhor : PastaLog() + melhor;
+}
+
+// the report .zip (tar.exe of Windows, as the launcher does); "" when it failed
+inline std::wstring FazZip(const std::vector<std::wstring>& arqs)
+{
+    std::wstring desk;
+    if (const char* d = getenv("PORTE_RELATORIO_DESKTOP")) desk = Widen(d);
+    else { wchar_t b[MAX_PATH] = L""; SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, b); desk = b; }
+    if (!desk.empty() && desk.back() == L'\\') desk.pop_back();
+    const std::wstring nomeBase = Widen(T("Relatorio Alola PC ", "Alola PC report ") + Agora("%Y-%m-%d %H-%M-%S"));
+    std::wstring zip = desk + L"\\" + nomeBase + L".zip";
+    for (int i = 2; Existe(zip) && i < 100; i++) zip = desk + L"\\" + nomeBase + L"_" + std::to_wstring(i) + L".zip";
+    const std::wstring parcial = zip + L".parcial";
+    DeleteFileW(parcial.c_str());
+    wchar_t sys[MAX_PATH] = L"";
+    GetSystemDirectoryW(sys, MAX_PATH);
+    std::wstring base = Widen(gDataDir);
+    if (!base.empty() && base.back() == L'\\') base.pop_back();
+    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -a --format zip -c -f \"" + parcial + L"\" -C \"" + base + L"\"";
+    for (const auto& a : arqs) cmd += L" \"" + a.substr(base.size() + 1) + L"\"";   // (relative to the data folder)
+    STARTUPINFOW si { sizeof(si) };
+    PROCESS_INFORMATION pi {};
+    DWORD code = 1;
+    if (!arqs.empty() && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, base.c_str(), &si, &pi))
+    {
+        if (WaitForSingleObject(pi.hProcess, 60000) == WAIT_TIMEOUT) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 10000); }
+        else GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    if (code == 0 && Existe(parcial) && MoveFileExW(parcial.c_str(), zip.c_str(), 0)) return zip;
+    DeleteFileW(parcial.c_str());
+    return L"";
+}
+
+// sessao.txt "visto_<state>": the launcher (Pokemon Alola PC.exe) does not offer the same report again
+inline void MarcaSessaoVista()
+{
+    const std::wstring p = Widen(gDataDir + "sessao.txt");
+    auto kv = Le(p);
+    if (kv.count("estado") && kv["estado"].rfind("visto_", 0) != 0)
+    {
+        std::string all;
+        if (FILE* f = _wfopen(p.c_str(), L"rb"))
+        {
+            char b[1024];
+            while (fgets(b, sizeof(b), f)) { std::string l = b; all += l.rfind("estado=", 0) == 0 ? "estado=visto_" + l.substr(7) : l; }
+            fclose(f);
+        }
+        if (FILE* f = _wfopen(p.c_str(), L"wb")) { fwrite(all.data(), 1, all.size(), f); fclose(f); }
+    }
+}
+
+struct Estado { std::wstring pastaLog; };
+
+inline HRESULT CALLBACK Callback(HWND, UINT msg, WPARAM, LPARAM lp, LONG_PTR ref)
+{
+    if (msg == TDN_HYPERLINK_CLICKED)
+        ShellExecuteW(nullptr, L"open", ((Estado*)ref)->pastaLog.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    (void)lp;
+    return S_OK;
+}
+
+// the window (comctl32 v6 TaskDialog, through the manifest kept as resource 2 of the exe: the game itself has none);
+// returns 1 = GitHub, 2 = only the report, 0 = close; dmp = the box ticked
+inline int Janela(const std::wstring& titulo, const std::wstring& texto, const std::wstring& detalhes, bool temDmp, bool& dmp)
+{
+    wchar_t self[MAX_PATH * 2] = L"";
+    GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+    ACTCTXW ac { sizeof(ac) };
+    ac.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
+    ac.hModule = GetModuleHandleW(nullptr);
+    ac.lpResourceName = MAKEINTRESOURCEW(2);
+    ac.lpSource = self;
+    HANDLE ctx = CreateActCtxW(&ac);
+    ULONG_PTR cookie = 0;
+    const bool ativo = ctx != INVALID_HANDLE_VALUE && ActivateActCtx(ctx, &cookie);
+    typedef HRESULT(WINAPI * TDI)(const TASKDIALOGCONFIG*, int*, int*, BOOL*);
+    HMODULE cc = LoadLibraryW(L"comctl32.dll");
+    TDI tdi = cc ? (TDI)(void*)GetProcAddress(cc, "TaskDialogIndirect") : nullptr;
+    int escolha = 0;
+    if (tdi)
+    {
+        const std::wstring b1 = Widen(T("Mandar para o GitHub\nMonta um relatório (.zip) com os logs, abre a página do GitHub já preenchida e mostra o arquivo para você arrastar até ela.",
+                                        "Send to GitHub\nBuilds a report (.zip) with the logs, opens the GitHub page already filled in and shows the file so you can drag it there."));
+        const std::wstring b2 = Widen(T("Só salvar o relatório\nMonta o .zip na Área de Trabalho e abre a pasta com ele selecionado.",
+                                        "Only save the report\nBuilds the .zip on the Desktop and opens its folder."));
+        const std::wstring b3 = Widen(T("Fechar", "Close"));
+        TASKDIALOG_BUTTON bts[] = { { 1001, b1.c_str() }, { 1002, b2.c_str() }, { 1003, b3.c_str() } };
+        const std::wstring chk = Widen(T("Incluir o arquivo de memória da queda (.dmp): ajuda muito a achar o erro, mas pode conter nomes de pastas do seu PC",
+                                         "Include the crash memory file (.dmp): it helps a lot to find the error, but it may contain folder names from your PC"));
+        const std::wstring rodape = Widen(T("Os logs do jogo ficam guardados no seu PC: <a href=\"log\">abrir a pasta de logs</a>",
+                                            "The game's logs stay on your PC: <a href=\"log\">open the log folder</a>"));
+        const std::wstring verDet = Widen(T("Detalhes técnicos", "Technical details")), escDet = Widen(T("Esconder os detalhes", "Hide the details"));
+        Estado est { PastaLog() };
+        TASKDIALOGCONFIG c { sizeof(c) };
+        c.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ENABLE_HYPERLINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_SIZE_TO_CONTENT;
+        c.hInstance = GetModuleHandleW(nullptr);
+        c.pszWindowTitle = L"Alola PC";
+        c.pszMainIcon = TD_ERROR_ICON;
+        c.pszMainInstruction = titulo.c_str();
+        c.pszContent = texto.c_str();
+        c.cButtons = 3;
+        c.pButtons = bts;
+        c.nDefaultButton = 1001;
+        if (temDmp) c.pszVerificationText = chk.c_str();
+        c.pszExpandedInformation = detalhes.c_str();
+        c.pszExpandedControlText = escDet.c_str();
+        c.pszCollapsedControlText = verDet.c_str();
+        c.pszFooter = rodape.c_str();
+        c.pszFooterIcon = TD_INFORMATION_ICON;
+        c.pfCallback = Callback;
+        c.lpCallbackData = (LONG_PTR)&est;
+        int bt = 0;
+        BOOL marcado = FALSE;
+        if (SUCCEEDED(tdi(&c, &bt, nullptr, &marcado)))
+        {
+            escolha = bt == 1001 ? 1 : bt == 1002 ? 2 : 0;
+            dmp = marcado != FALSE;
+        }
+    }
+    else   // (no TaskDialog: a plain box, Yes = GitHub)
+    {
+        const std::wstring t = texto + L"\n\n" + Widen(T("Sim = mandar para o GitHub   ·   Não = só salvar o relatório", "Yes = send to GitHub   ·   No = only save the report"));
+        const int r = MessageBoxW(nullptr, (titulo + L"\n\n" + t).c_str(), L"Alola PC", MB_YESNOCANCEL | MB_ICONERROR | MB_SETFOREGROUND);
+        escolha = r == IDYES ? 1 : r == IDNO ? 2 : 0;
+    }
+    if (ativo) DeactivateActCtx(0, cookie);
+    if (ctx != INVALID_HANDLE_VALUE) ReleaseActCtx(ctx);
+    return escolha;
+}
+
+// "--relatorio-queda <summary>"
+inline int Relator(const std::wstring& resumo)
+{
+    if (const char* sa = getenv("PORTE_RELATORIO_SAIDA")) _wfreopen(Widen(sa).c_str(), L"a", stderr);   // (test aid: what it did)
+    auto kv = Le(resumo);
+    const bool erro = kv["tipo"] == "erro";
+    const unsigned long cod = erro ? 0 : strtoul(kv["codigo"].c_str(), nullptr, 16);
+    // only the files of THAT session: written at most 10 min before the summary (the crash)
+    FILETIME desde {};
+    {
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        if (GetFileAttributesExW(resumo.c_str(), GetFileExInfoStandard, &a))
+        {
+            ULARGE_INTEGER u { { a.ftLastWriteTime.dwLowDateTime, a.ftLastWriteTime.dwHighDateTime } };
+            u.QuadPart -= 10ull * 60 * 10000000;
+            desde.dwLowDateTime = u.LowPart; desde.dwHighDateTime = u.HighPart;
+        }
+    }
+    const std::wstring logPorte = MaisNovo(L"porte_*.txt", desde, 200ull << 20);
+    const std::wstring logAz = Existe(PastaLog() + L"azahar_log.txt") ? PastaLog() + L"azahar_log.txt" : L"";
+    const std::wstring dmpArq = erro ? L"" : MaisNovo(L"queda_*.dmp", desde, 100ull << 20);
+    const Sistema s = LeSistema(logPorte, logAz);
+    const std::string jogo = kv["jogo"].empty() || kv["jogo"] == "?" ? T("(não identificado)", "(not identified)") : kv["jogo"];
+    const std::string versao = kv["versao"];
+    const std::string gpu = s.gpu.empty() ? "?" : s.gpu + (s.driver.empty() ? "" : " (driver " + s.driver + ")");
+    // the error in one line (the window, the issue, the system file)
+    std::string oque;
+    if (erro) oque = kv["mensagem"];
+    else oque = NomeDoCodigo(cod) + " (" + kv["codigo"] + ") " + T("em ", "in ") + kv["modulo"] + " +" + kv["offset"] + " (thread " + kv["thread"] + ")";
+    // the system file that goes into the .zip
+    const std::wstring sistemaArq = PastaLog() + L"relatorio_sistema.txt";
+    Escreve(sistemaArq, { { "1_jogo", jogo }, { "2_versao", versao }, { "3_erro", oque }, { "4_gpu", gpu }, { "5_cpu", s.cpu }, { "6_ram", s.ram },
+                          { "7_windows", s.windows }, { "8_quando", kv["quando"] } });
+
+    const std::wstring titulo = Widen(T("Ai não, o Alola PC crashou!", "Oh no, Alola PC crashed!"));
+    std::string texto = erro ? T("O jogo parou por causa de um erro: ", "The game stopped because of an error: ") + oque + "\n\n"
+                             : T("O jogo fechou por causa de um erro inesperado. ", "The game closed because of an unexpected error. ");
+    // (21/12) the video memory ran out (relatório 222356: createSwapchainKHR ErrorOutOfHostMemory on an Intel UHD)
+    if (oque.find("ErrorOutOf") != std::string::npos || (!logAz.empty() && !DepoisDe(logAz, "ErrorOutOf").empty()))
+        texto += T("Parece que a memória da placa de vídeo acabou. Diminuir a Resolução interna (Gráficos) costuma resolver.\n\n",
+                   "Looks like your GPU ran out of memory. Lowering the internal resolution (Graphics) usually fixes it.\n\n");
+    texto += T("O que você salvou no jogo continua guardado; só o progresso desde o último save pode ter se perdido.\n\n"
+               "Gostaria de mandar isso direto ao GitHub? Assim o dev consegue arrumar esse erro nas próximas versões.",
+               "What you saved in the game is still there; only the progress since your last save may be lost.\n\n"
+               "Would you like to send this straight to GitHub? That way the dev can fix this error in the next versions.");
+    const std::string detalhes = oque + "\n" + jogo + "  ·  Alola PC " + versao + "\nGPU: " + gpu + "\nCPU: " + s.cpu + "  ·  RAM " + s.ram + "\n" + s.windows;
+
+    bool dmp = getenv("PORTE_RELATORIO_DMP") != nullptr;
+    int escolha;
+    const char* autoEsc = getenv("PORTE_RELATORIO_AUTO");
+    if (autoEsc) escolha = strcmp(autoEsc, "github") == 0 ? 1 : strcmp(autoEsc, "pasta") == 0 ? 2 : 0;
+    else escolha = Janela(titulo, Widen(texto), Widen(detalhes), !dmpArq.empty(), dmp);
+    MarcaSessaoVista();
+    fprintf(stderr, "relatorio-queda: %s | escolha %d | dmp %d\n", oque.c_str(), escolha, dmp && !dmpArq.empty());
+    if (escolha == 0) return 0;
+
+    std::vector<std::wstring> arqs;
+    auto add = [&](const std::wstring& p) { if (!p.empty() && Existe(p)) arqs.push_back(p); };
+    add(logPorte);
+    add(logAz);
+    {   // (Azahar's previous log too, when written in this session)
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        const std::wstring old = PastaLog() + L"azahar_log.old.txt";
+        if (GetFileAttributesExW(old.c_str(), GetFileExInfoStandard, &a) && CompareFileTime(&a.ftLastWriteTime, &desde) >= 0) arqs.push_back(old);
+    }
+    add(resumo);
+    add(sistemaArq);
+    add(Widen(gDataDir + "config.ini"));
+    add(Widen(gDataDir + "sessao.txt"));
+    if (dmp) add(dmpArq);
+    const std::wstring zip = FazZip(arqs);
+    const bool semAbrir = getenv("PORTE_RELATORIO_SEM_ABRIR") != nullptr;
+    fprintf(stderr, "relatorio-queda: zip %s (%zu arquivos)\n", zip.empty() ? "FALHOU" : Narrow(zip).c_str(), arqs.size());
+    if (!zip.empty() && !semAbrir)
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + zip + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+    else if (zip.empty() && !semAbrir)
+        ShellExecuteW(nullptr, L"open", PastaLog().c_str(), nullptr, nullptr, SW_SHOWNORMAL);   // (no .zip: at least the logs)
+    if (escolha == 1)
+    {
+        std::string curto = oque.substr(0, 70);   // (never cut in the middle of an accented letter)
+        while (curto.size() < oque.size() && !curto.empty() && ((unsigned char)oque[curto.size()] & 0xC0) == 0x80) curto.pop_back();
+        const std::string tituloIssue = (erro ? "[Erro] " : "[Crash] ") + jogo + " " + versao + ": " +
+                                        (erro ? curto : kv["codigo"] + T(" em ", " in ") + kv["modulo"]);
+        std::string corpo = T("**O que você estava fazendo quando o jogo crashou?**\n(escreva aqui: andando, em batalha, num menu, depois de quanto tempo...)\n\n"
+                              "**Acontece sempre no mesmo lugar?**\n(sim / não / não sei)\n\n",
+                              "**What were you doing when the game crashed?**\n(write here: walking, in a battle, in a menu, after how long...)\n\n"
+                              "**Does it always happen in the same place?**\n(yes / no / not sure)\n\n");
+        corpo += T("---\n**Relatório automático do Alola PC**\n", "---\n**Automatic Alola PC report**\n");
+        corpo += "- " + std::string(T("Jogo", "Game")) + ": " + jogo + "\n- " + T("Versão", "Version") + ": " + versao + "\n- " + T("Erro", "Error") + ": " + oque +
+                 "\n- GPU: " + gpu + "\n- CPU: " + s.cpu + "\n- RAM: " + s.ram + "\n- Windows: " + s.windows + "\n\n";
+        corpo += zip.empty() ? T("📎 Não consegui criar o .zip: arraste para cá os arquivos da pasta de logs do jogo (porte_*.txt e azahar_log.txt).",
+                                 "📎 The .zip could not be made: drag the files of the game's log folder here (porte_*.txt and azahar_log.txt).")
+                             : T("📎 Arraste para esta caixa o arquivo \"", "📎 Drag the file \"") + Narrow(zip.substr(zip.find_last_of(L'\\') + 1)) +
+                                   T("\" que abriu na pasta ao lado.", "\" that opened in the folder next to this page into this box.");
+        const std::string url = std::string(kRepoIssues) + "?title=" + UrlCodifica(tituloIssue) + "&body=" + UrlCodifica(corpo);
+        fprintf(stderr, "relatorio-queda: github %s\n", url.c_str());
+        if (!semAbrir) ShellExecuteW(nullptr, L"open", Widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+    return 0;
+}
+
+} // namespace Queda

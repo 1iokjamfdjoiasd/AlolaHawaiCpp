@@ -225,6 +225,8 @@ static u64 sMemChangedPairs = 0, sMemChangedDraws = 0, sTexChangedDraws = 0;
 // again) - off by default (diagnosis: PORTE_INTERP_MEMCHECK=1)
 static const bool sMemCheck = getenv("PORTE_INTERP_MEMCHECK") && atoi(getenv("PORTE_INTERP_MEMCHECK")) != 0;
 static u64 sHudKept = 0;   // 2D draws not mixed (something other than the position changed)
+// (17/12) the paired draws shown as they are ("com salto"), by cause, for the log line of each second
+static u64 sSalOsso = 0, sSal2D = 0, sSalPart = 0, sSalCorte = 0; static u64 s2DSeguro = 0;   // (17/12) 2D draws mixed by PORTE_INTERP_2DSEGURO
 
 struct OpDraw
 {
@@ -1179,7 +1181,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
         static const u32 stepMax = getenv("PORTE_INTERP_PASSOMAX") ? (u32)atoi(getenv("PORTE_INTERP_PASSOMAX")) : 16;   // (test)
         const bool groupStep = !noGroup && grp[i] >= 0 && grpViolent[grp[i]];
         const bool step = var != 1 || d.regs.pipeline.num_vertices <= stepMax || groupStep;
-        if (!RotGroups(p, d, L.pairRot[i], isRot, step ? &violent : nullptr)) { L.pairState[i] = 2; L.pairRot[i].clear(); continue; }
+        if (!RotGroups(p, d, L.pairRot[i], isRot, step ? &violent : nullptr)) { L.pairState[i] = 2; L.pairRot[i].clear(); sSalOsso++; continue; }
         // (22/11) a small draw that moves MANY bones is a piece of a bigger skinned model (Lillie's red strap: 12 vertices,
         // 20 bones), not a loose object like the beach shadows: stepping it whole in the middle made it pop in and out at
         // every game frame (the bag "at 30 FPS"). It is mixed like the rest of the body. PORTE_INTERP_PEQOSSOS=<n> (default 8)
@@ -1187,7 +1189,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
         if (step && violent && var == 1 && !groupStep && L.pairRot[i].size() > smallBones)
         {
             violent = false;
-            if (!RotGroups(p, d, L.pairRot[i], isRot, nullptr)) { L.pairState[i] = 2; L.pairRot[i].clear(); continue; }
+            if (!RotGroups(p, d, L.pairRot[i], isRot, nullptr)) { L.pairState[i] = 2; L.pairRot[i].clear(); sSalOsso++; continue; }
         }
         // (11/12, Astra 11-12 "sombras que saltam") the contact shadows are drawn in batches (small quads, <= 16 vertices,
         // one group of rows per shadow - 4 to 20 groups measured) and the game hands a group to ANOTHER character now and
@@ -1431,7 +1433,45 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
             bool onlyPos = d.hud;
             for (const u16 c : L.pairDiff[i])
                 if ((c & 3) != 3) { onlyPos = false; break; }
-            if (!onlyPos) { L.pairDiff[i].clear(); L.pairState[i] = 2; sHudKept++; }
+            // (17/12, estudo dos menus 2D) PORTE_INTERP_DIAG2D=<from s>,<to s>: every 2D draw left unmixed, with the
+            // uniform components that changed (c<row>.<xyzw>: old -> new), to learn which ones are safe to mix
+            static double d2A = -1, d2B = 0;
+            if (d2A < 0) { d2A = 0; if (const char* e = getenv("PORTE_INTERP_DIAG2D")) sscanf(e, "%lf,%lf", &d2A, &d2B); }
+            if (!onlyPos && d2B > 0)
+            {
+                const double agora = SDL_GetTicks64() / 1000.0;
+                if (agora >= d2A && agora <= d2B)
+                {
+                    std::string t;
+                    int k = 0;
+                    for (const u16 c : L.pairDiff[i])
+                    {
+                        if (k++ >= 16) { t += " ..."; break; }
+                        char b[96];
+                        snprintf(b, sizeof b, " c%d.%c:%g>%g", c >> 2, "xyzw"[c & 3], (double)p.uf[c >> 2][c & 3], (double)d.uf[c >> 2][c & 3]);
+                        t += b;
+                    }
+                    fprintf(stderr, "diag2d: t=%.2f prog %016llx vert %u hud %d mudaram %zu:%s\n", agora, (unsigned long long)d.prog,
+                            (unsigned)d.regs.pipeline.num_vertices, (int)d.hud, L.pairDiff[i].size(), t.c_str());
+                }
+            }
+            // (17/12, estudo dos menus 2D) PORTE_INTERP_2DSEGURO=1 (test, OFF by default): a 2D draw is also mixed when
+            // everything that changed is in the layout's position table (c32-c57) with small steps (<= 64 px: something
+            // sliding / bouncing, not a jump), or when nothing changed at all. A letter that changes moves its texture
+            // coordinates / index (c9), which is outside the table: still shown as it is (the 22/11 garbled digits)
+            static const bool seguro2d = getenv("PORTE_INTERP_2DSEGURO") && atoi(getenv("PORTE_INTERP_2DSEGURO")) != 0;
+            if (!onlyPos && seguro2d)
+            {
+                bool ok = true;
+                for (const u16 c : L.pairDiff[i])
+                {
+                    const int r = c >> 2;
+                    const float a = p.uf[r][c & 3], b = d.uf[r][c & 3];
+                    if (r < 32 || r > 57 || !std::isfinite(a) || !std::isfinite(b) || std::fabs(b - a) > 64.0f) { ok = false; break; }
+                }
+                if (ok) { onlyPos = true; s2DSeguro++; }
+            }
+            if (!onlyPos) { L.pairDiff[i].clear(); L.pairState[i] = 2; sHudKept++; sSal2D++; }
         }
     }
     // (22/11) PARTICLES: many identical small draws (same mesh, texture and shader; 24-64 vertices) in one picture - the
@@ -1478,6 +1518,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear();
                 sPartMark[i] = 1;
                 sParticles++;
+                sSalPart++;
                 // (diagnosis, 11/12) PORTE_INTERP_DIAGPART=<from s>,<to s>: the draws taken as particles
                 {
                     static double pA = -1, pB = -1;
@@ -1690,7 +1731,7 @@ static void CheckCut(FrameList& L)
     if (!cut) return;
     sCamCuts++;
     for (size_t i = 0; i < L.drawsUsed; i++)
-        if (L.pairState[i] == 1 || L.pairState[i] == 3) { L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear(); }
+        if (L.pairState[i] == 1 || L.pairState[i] == 3) { L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear(); sSalCorte++; }
 }
 
 // the uniforms draw i of L gets at t (mixed with its previous version in "with"; with == nullptr: as recorded)
@@ -3436,10 +3477,16 @@ static void BeforeSwapMix()
         // a single hitch (loading an area, compiling a shader) is not the speed of the game: it does not enter the
         // average (it kept the budget low for seconds); three in a row are (the game really is slow)
         static int hitches = 0;
-        const double expect = gap >= 1 && gap <= 6 ? gap / 60.0 : sPeriodEmu;
+        // (0.8.1, Astra 13-12-ultrasun-199729) fast-forward: above ~234% the pictures come faster than 1/70 s and the
+        // fixed floor threw EVERY one away (the period stayed at the old value: the in-between pictures were timed for
+        // a picture that had already come). Above 105% the expected time, the floor and the hitch follow the game's
+        // real speed (sSpeed, the core's clock); at normal speed nothing changes
+        const double vel = sSpeed > 1.05 ? std::min(sSpeed, 8.0) : 1.0;
+        const double expect = (gap >= 1 && gap <= 6 ? gap / 60.0 : sPeriodEmu) / vel;
         const bool hitch = p > expect * 1.5;
         hitches = hitch ? hitches + 1 : 0;
-        if (p > 1.0 / 70 && p < 0.2 && (!hitch || hitches >= 3)) sPeriod = sPeriod * 0.8 + p * 0.2;
+        const double piso = vel > 1.0 ? std::min(1.0 / 70, expect * 0.5) : 1.0 / 70;
+        if (p > piso && p < 0.2 && (!hitch || hitches >= 3)) sPeriod = sPeriod * 0.8 + p * 0.2;
     }
     sLastPicTime = now;
     sTimedUntil = 0;   // (if nothing is generated below, the normal pictures show)
@@ -3985,6 +4032,12 @@ void OnFrameEnd(bool newImage)
         }
         if (sCutRot || sCutMove || sCutScale || sCutRow || sCamCuts || sTurnArounds) fprintf(stderr, "interp: motivos de salto: giro %llu, translação %llu, escala %llu, linhas que ficam no valor novo %llu, cortes de câmera %llu (%llu por zoom, %llu por salto, câmera: %llu giro, %llu salto), viradas bruscas %llu\n", (unsigned long long)sCutRot, (unsigned long long)sCutMove, (unsigned long long)sCutScale, (unsigned long long)sCutRow, (unsigned long long)sCamCuts, (unsigned long long)sCutZoom, (unsigned long long)sCutJump, (unsigned long long)sCutCamRot, (unsigned long long)sCutCamJump, (unsigned long long)sTurnArounds);
         sCutZoom = sCutJump = sCutCamRot = sCutCamJump = 0;
+        if (sSalOsso || sSal2D || sSalPart || sSalCorte)
+            fprintf(stderr, "interp: com salto por causa: osso que saltou/girou %llu, 2D %llu, partículas %llu, corte de câmera %llu\n",
+                    (unsigned long long)sSalOsso, (unsigned long long)sSal2D, (unsigned long long)sSalPart, (unsigned long long)sSalCorte);
+        if (s2DSeguro) fprintf(stderr, "interp: 2D seguro misturados %llu (PORTE_INTERP_2DSEGURO)\n", (unsigned long long)s2DSeguro);
+        s2DSeguro = 0;
+        sSalOsso = sSal2D = sSalPart = sSalCorte = 0;
         if (sAsyncDropped) fprintf(stderr, "interp: %llu imagens do meio não feitas: shader de um efeito novo ainda compilando\n", (unsigned long long)sAsyncDropped);
         sAsyncDropped = 0;
         if (sOffscreenDropped) fprintf(stderr, "interp: %llu pares sem imagens do meio: desenho em buffer fora da tela sem limpeza (efeito de brilho)\n", (unsigned long long)sOffscreenDropped);

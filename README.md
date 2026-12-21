@@ -36,7 +36,8 @@ The launcher checks GitHub for releases and offers an **Update** button. It back
 
 ## Playing on PC
 
-- **Graphics** — Choose a higher internal resolution, 16:9 widescreen and FXAA. Frame interpolation smooths motion while preserving the game's timing at 100% speed. The number of extra frames varies by scene and hardware.
+- **Graphics** — Choose a higher internal resolution, 16:9 widescreen and FXAA. Frame interpolation smooths motion while preserving the game's timing at 100% speed. The number of extra frames varies by scene and hardware. With the xBRZ texture filter, **Sharp text** (on by default) keeps the game's letters crisp and free of halos.
+- **Graphics card** — On PCs with more than one GPU (e.g. laptops with integrated and dedicated graphics), the launcher asks once which one to use; the game uses the dedicated one by default. Change it under **Graphics → Image → Graphics card**. The game also warns when the GPU is integrated or its video memory is low or almost full.
 - **Controls** — Use a keyboard or controller, with Xbox or PlayStation prompts in the game's menus. For motion controls such as Poké Finder, use a supported controller's gyroscope or the right stick.
 - **Photo mode** — Press **F9** with interpolation enabled to pause and explore the current frame with a free camera. Hide the interface and press **F12** to take a screenshot.
 - **PC menu** — Press **Esc** or the controller's Guide button for screen layouts, audio, controls, save states and achievements. The menu is available in English and Portuguese.
@@ -48,9 +49,9 @@ Alola PC supports **RomFS file replacements**, including compatible fan translat
 
 1. Launch the game you want to mod. Press **Esc → Home** and scroll past the save states to **Mods**.
 2. Click **Open the mods folder**. Extract the mod there so its folder contains `romfs` directly. For example, `My Translation/romfs/a/...`. Do not put the `romfs` folder by itself in the mods folder: since v0.7.1 the menu shows **romfs folder missing** for it and explains what to move.
-3. Select the mod in **Home → Mods**, turn it on and choose **Home → Restart**.
+3. Turn mods on in **Home → Mods** (or on the launcher's **Mods** page) and choose **Home → Restart**.
 
-Only one mod can be active per game. To turn it off, choose **Original game (no mod)** and restart. Check that the translation matches your game and update version. Mods that require executable patches such as `exefs`, `code.ips` or `code.bin` are unsupported.
+Since v0.9 several mods can be active at once. When two of them change the same file, the one higher in the list wins; reorder them in the list. **Turn all off** goes back to the original game. Check that the translation matches your game and update version. Mods that require executable patches such as `exefs`, `code.ips` or `code.bin` are unsupported.
 
 ## How it works
 
@@ -66,11 +67,11 @@ I work on this project in my free time, mainly so my friends and I can play. Onc
 
 ### Bug reports
 
-Please [open an issue](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/issues) with your game, game update version, Alola PC version, and steps to reproduce the issue. For performance problems, include the scene, speed limit, CPU clock setting and interpolation target. If you use a mod, mention which one.
+Please [open an issue](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/issues) with your game, game update version, Alola PC version, and steps to reproduce the issue. If the game crashes, its crash window can open a pre-filled issue and a .zip with the logs for you (no names or paths in it). For performance problems, include the scene, speed limit, CPU clock setting and interpolation target. If you use a mod, mention which one.
 
 ### Anonymous data (optional)
 
-The launcher asks once whether you want to send anonymous data, and nothing is sent unless you answer **Yes**. With Yes, starting a game sends only the port's version and which of the four games, at most once a day. No ID, name, hardware details, ROM or save data are ever sent. You can change your answer at the top right of the launcher.
+The launcher asks once whether you want to send anonymous data, and nothing is sent unless you answer **Yes**. With Yes, starting a game sends only the port's version, which of the four games and whether it runs game update 1.0 or 1.2, at most once a day. No ID, name, hardware details, ROM or save data are ever sent. You can change your answer at the top right of the launcher.
 
 ## Building from source
 

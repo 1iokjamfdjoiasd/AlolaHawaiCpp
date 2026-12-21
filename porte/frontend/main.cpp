@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <bitset>
 #include <array>
 #include <set>
 #include <sstream>
@@ -48,6 +49,7 @@ namespace AudioCore { extern std::atomic<int> g_porte_audio_falhas; }   // (16/1
 #include "core/frontend/emu_window.h"
 #include "core/frontend/image_interface.h"
 #include "core/hle/service/service.h"
+#include "core/hle/service/cfg/cfg.h"   // (20/12, issue #34: the system language for tests)
 #include "core/loader/loader.h"
 #include "core/savestate.h"
 #include "core/core_timing.h"
@@ -67,6 +69,7 @@ namespace AudioCore { extern std::atomic<int> g_porte_audio_falhas; }   // (16/1
 #include "geocap.h"
 #include "interp_rec.h"
 #include "porte_log.h"
+#include "placas_video.h"   // (21/12) the graphics cards: log, choice, low video memory notices
 #include "core/hle/service/am/am.h"   // (v0.7) PORTE_INSTALAR_CIA: the 1.2 update into the game's data folder (installer)
 #include "discord_rpc.h"   // (22/11) Sistema > Discord   // (22/11) Sistema > Log avançado
 #include "common/porte_counters.h"
@@ -139,7 +142,8 @@ static std::filesystem::path P(const std::string& s) { return std::filesystem::p
 static std::string gDataDir;   // ends with a backslash
 static std::string DataDir()
 {
-    if (const char* over = getenv("PORTE_DATA")) return std::string(over) + "\\";   // testing aid
+    // testing aid, and (0.9) the launcher's precompile: read as UTF-16 (a "C:\Users\João" stays right)
+    if (const wchar_t* over = _wgetenv(L"PORTE_DATA"); over && *over) return Narrow(over) + "\\";
     // (09/12) RecompLauncher: everything the game writes (config, saves, states, logs) goes in the data folder it gives
     // (it moves, backs up and uninstalls the game as one folder)
     if (const wchar_t* rl = _wgetenv(L"RECOMPLAUNCHER_DATA"); rl && *rl)
@@ -174,6 +178,39 @@ enum Hot { H_Save, H_Load, H_Layout, H_Swap, H_Fps, H_Full, H_Shot, H_Turbo, H_P
 static const int kDefaultHot[H_Count] = { SDL_SCANCODE_F5, SDL_SCANCODE_F8, SDL_SCANCODE_F6, SDL_SCANCODE_F7,
                                           SDL_SCANCODE_F10, SDL_SCANCODE_F11, SDL_SCANCODE_F12, SDL_SCANCODE_TAB, SDL_SCANCODE_F9,
                                           SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_E };
+// (20/12, issue #34) the keys of the screen editor and of the photo mode: every one can be changed in Controles (only Esc
+// is fixed: it always cancels / leaves). By the key's place (scancode); left and right Shift / Ctrl / Alt count as one.
+// The defaults are keys every keyboard has (the opacity was [ ], which is another key outside the US layout)
+enum Tecla { TE_Cima, TE_Baixo, TE_Esq, TE_Dir, TE_Rapido, TE_Tela, TE_CentroH, TE_CentroV, TE_OpacMenos, TE_OpacMais,
+             TE_Encher, TE_Camada, TE_Ocultar, TE_Recorte, TE_SemRecorte, TE_Ajuda, TE_Salvar,
+             TF_Frente, TF_Tras, TF_Esq, TF_Dir, TF_Subir, TF_Descer, TF_Rapido, TF_GiraEsq, TF_GiraDir, TF_GiraCima, TF_GiraBaixo,
+             TF_Interface, TF_Camera, T_Count };
+static const int kDefaultTecla[T_Count] = {
+    SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_TAB,
+    SDL_SCANCODE_H, SDL_SCANCODE_V, SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_PAGEUP, SDL_SCANCODE_F, SDL_SCANCODE_C, SDL_SCANCODE_O,
+    SDL_SCANCODE_R, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_F1, SDL_SCANCODE_RETURN,
+    SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE, SDL_SCANCODE_LCTRL, SDL_SCANCODE_LSHIFT,
+    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_H, SDL_SCANCODE_BACKSPACE };
+static const char* const kTeclaId[T_Count] = {
+    "editor_cima", "editor_baixo", "editor_esquerda", "editor_direita", "editor_rapido", "editor_qual_tela", "editor_centro_h",
+    "editor_centro_v", "editor_opacidade_menos", "editor_opacidade_mais", "editor_janela_inteira", "editor_camada", "editor_esconder",
+    "editor_recorte", "editor_sem_recorte", "editor_ajuda", "editor_salvar",
+    "foto_frente", "foto_tras", "foto_esquerda", "foto_direita", "foto_subir", "foto_descer", "foto_rapido", "foto_gira_esquerda",
+    "foto_gira_direita", "foto_gira_cima", "foto_gira_baixo", "foto_interface", "foto_camera_do_jogo" };
+static const char* const kTeclaPt[T_Count] = {
+    "Mover para cima", "Mover para baixo", "Mover para a esquerda", "Mover para a direita", "Passo maior (segurar)",
+    "Qual tela as setas movem", "Centralizar na horizontal", "Centralizar na vertical", "Tela de baixo mais transparente",
+    "Tela de baixo mais opaca", "Tela sob o mouse na janela inteira", "Qual tela fica por cima", "Esconder uma das telas",
+    "Recorte (segurar e arrastar)", "Tirar o recorte", "Lista de controles", "Salvar",
+    "Andar para a frente", "Andar para trás", "Andar para a esquerda", "Andar para a direita", "Subir", "Descer",
+    "Mais rápido (segurar)", "Girar para a esquerda", "Girar para a direita", "Girar para cima", "Girar para baixo",
+    "Mostrar / esconder a interface", "Voltar à câmera do jogo" };
+static const char* const kTeclaEn[T_Count] = {
+    "Move up", "Move down", "Move left", "Move right", "Bigger step (hold)", "Which screen the arrows move", "Centre across",
+    "Centre up and down", "Bottom screen more transparent", "Bottom screen more opaque", "Screen under the mouse fills the window",
+    "Which screen is on top", "Hide one of the screens", "Crop (hold and drag)", "Remove the crop", "Controls list", "Save",
+    "Move forward", "Move back", "Move left", "Move right", "Up", "Down", "Faster (hold)", "Turn left", "Turn right", "Turn up",
+    "Turn down", "Show / hide the interface", "Back to the game's camera" };
 static const char* kBtnName[B_Count] = { "A", "B", "X", "Y", "↑", "↓", "←", "→", "L", "R", "ZL", "ZR", "Start", "Select", "Home",
                                          "Circle Pad ↑", "Circle Pad ↓", "Circle Pad ←", "Circle Pad →", "Circle Pad devagar" };
 static const int kDefaultKeys[B_Count] = {
@@ -204,6 +241,7 @@ struct Config
     int interpFps = 200;     // Ultra Moon: interpolation inside the game -- 0 = off (original 30), 60..240, -1 = the monitor's rate
     bool vsync = true;       // wait for the monitor when showing a frame (no tearing line)
     bool pauseInMenu = false; // the game keeps running behind the menu unless this is on
+    int achAviso = 0;          // (0.9) achievement notices: 0 = full (card + sound), 1 = quiet (no sound), 2 = off
     bool pauseUnfocused = false; // pause the game while another program has the focus
     bool muteUnfocused = false;  // no sound while another program has the focus
     bool muteTurbo = false;      // no sound while fast-forwarding
@@ -216,6 +254,7 @@ struct Config
     int sharpness = 0;           // picture sharpening, % (0..100)
     bool fxaa = false;           // FXAA on the game picture
     bool semBorrao = true;       // (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon)
+    bool textosNitidos = true;   // (21/12, 0.9) Gráficos > Texturas > Textos nítidos: the filters skip the font sheet
     bool autoBudget = true;      // interpolation: lower the extra pictures when the game falls behind
     bool autoSaveExit = false;   // save state "automático" (slot 11) when the game is closed
     bool autoLoadStart = false;  // ... and load it when the game opens
@@ -232,6 +271,11 @@ struct Config
     bool rotomMinimapa = true;   // (v0.8) with Tela única: walking shows the Rotom map as a minimap in a corner      // (v0.8) Tela única: the layout follows what the game waits for (tela_unica.h)
     bool discord = true;         // Sistema > Discord: shows the game / scene on the Discord profile
     std::string discordId;       // config.ini "discord_id" (Application ID of the Discord developer portal)
+    // (21/12) Gráficos > Placa de vídeo: the card chosen (its Vulkan UUID; the name when the UUID changes, e.g. a new
+    // driver); empty = automatic (the dedicated one). Read when the game opens (the launcher asks it on PCs with 2+ cards)
+    std::string placaUuid, placaNome;
+    std::string placaAvisada;    // the card whose "low video memory" notice was already shown (once per card)
+    bool placaPerguntada = false; // the launcher asked (or the player chose here): the launcher does not ask again
     bool logAdv = true;          // Sistema > Log avançado (vale ao reiniciar). (12/12) LIGADO por padrão: os relatórios do
                                  // RecompLauncher (pasta log) chegavam só com o log do Azahar, sem FPS/engasgos/configuração
     bool rewindOn = false;       // rewind: states kept in memory every rewindEvery seconds (off by default: each point stops the game ~0.2 s)
@@ -257,9 +301,55 @@ struct Config
         std::copy(std::begin(kDefaultKeys), std::end(kDefaultKeys), keys);
         std::copy(std::begin(kDefaultPad), std::end(kDefaultPad), pad);
         std::copy(std::begin(kDefaultHot), std::end(kDefaultHot), hot);
+        std::copy(std::begin(kDefaultTecla), std::end(kDefaultTecla), tecla);
     }
+    int tecla[T_Count];      // (20/12) the editor's and the photo mode's keys
 };
 static Config gCfg;
+// (20/12) is this key the one set for <t>? (left / right Shift, Ctrl, Alt and the two Enters as one)
+static int TeclaPar(int sc)
+{
+    switch (sc)
+    {
+    case SDL_SCANCODE_LSHIFT: return SDL_SCANCODE_RSHIFT;
+    case SDL_SCANCODE_RSHIFT: return SDL_SCANCODE_LSHIFT;
+    case SDL_SCANCODE_LCTRL: return SDL_SCANCODE_RCTRL;
+    case SDL_SCANCODE_RCTRL: return SDL_SCANCODE_LCTRL;
+    case SDL_SCANCODE_LALT: return SDL_SCANCODE_RALT;
+    case SDL_SCANCODE_RALT: return SDL_SCANCODE_LALT;
+    case SDL_SCANCODE_RETURN: return SDL_SCANCODE_KP_ENTER;
+    case SDL_SCANCODE_KP_ENTER: return SDL_SCANCODE_RETURN;
+    default: return -1;
+    }
+}
+static bool EhTecla(int t, int sc) { const int k = gCfg.tecla[t]; return sc == k || sc == TeclaPar(k); }
+static bool TeclaSegura(int t)
+{
+    const Uint8* ks = SDL_GetKeyboardState(nullptr);
+    const int k = gCfg.tecla[t], p = TeclaPar(k);
+    return (k > 0 && k < SDL_NUM_SCANCODES && ks[k]) || (p > 0 && ks[p]);
+}
+static std::string T(const char* pt, const char* en);
+static std::string TeclaNome(int t)   // (friendly names: arrows, Enter, Shift, Espaço, Page Up)
+{
+    switch (gCfg.tecla[t])
+    {
+    case SDL_SCANCODE_UP: return "↑";
+    case SDL_SCANCODE_DOWN: return "↓";
+    case SDL_SCANCODE_LEFT: return "←";
+    case SDL_SCANCODE_RIGHT: return "→";
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return "Enter";
+    case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: return "Shift";
+    case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return "Ctrl";
+    case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: return "Alt";
+    case SDL_SCANCODE_SPACE: return T("Espaço", "Space");
+    case SDL_SCANCODE_PAGEUP: return "Page Up";
+    case SDL_SCANCODE_PAGEDOWN: return "Page Down";
+    default: break;
+    }
+    const char* n = SDL_GetScancodeName((SDL_Scancode)gCfg.tecla[t]);
+    return n && *n ? n : "?";
+}
 
 static bool EN() { return gCfg.lang == 1; }
 static std::string BtnName(int b) { return b == B_Count - 1 && EN() ? std::string("Circle Pad slow") : std::string(kBtnName[b]); }
@@ -271,6 +361,7 @@ static bool gTelaUnicaAtiva = false;
 static struct { int layout; bool swap; u16 c[8]; u16 opac; } gTelaAntes {};
 static int gLayoutKeep = -1;       // the player's layout while a temporary one is shown (modo foto)   // the player's resolution while fast-forward lowers it (-1 = not lowered)
 static std::string T(const char* pt, const char* en) { return EN() ? en : pt; }
+static std::string T(const std::string& pt, const std::string& en) { return EN() ? en : pt; }   // (21/12: texts with names in them)
 
 // Azahar settings stored as numbers: name, read, write
 struct NumSetting { const char* key; std::function<int()> get; std::function<void(int)> set; };
@@ -339,7 +430,7 @@ static const std::map<std::string, std::array<int, 15>> kCenasPadrao = {
     { "app::photo::TrainerPhotoUppShootFrameView", { 0, 0, 999, 1000, 0, 606, 295, 394, 50, 0, 0, 0, 0, 1000, 1000 } },
     { "app::tool::InfoWindowBookType", { 0, 0, 999, 1000, 0, 298, 294, 390, 50, 0, 0, 0, 0, 1000, 1000 } },
     { "app::tool::InfoWindowSheetType", { 0, 0, 999, 1000, 807, 669, 190, 244, 92, 0, 0, 0, 0, 1000, 1000 } },
-    { "app::tool::MenuWindow", { 0, 0, 999, 1000, 0, 0, 154, 203, 92, 0, 0, 0, 0, 1000, 1000 } },
+    { "app::tool::MenuWindow", { 0, 0, 999, 1000, 254, 175, 481, 630, 92, 0, 0, 0, 0, 1000, 1000 } },   // (21/12, do dono: centralizada e maior)
     { "app::tool::PaneListView", { 0, 0, 999, 1000, 634, 514, 365, 486, 92, 0, 0, 0, 0, 1000, 1000 } },
     { "app::tool::TimerIconUIView", { 0, 0, 999, 1000, 0, 350, 232, 306, 50, 0, 0, 0, 0, 1000, 1000 } },
     { "campo", { 0, 0, 999, 1000, 5, 9, 173, 160, 92, 0, 0, 0, 0, 1000, 1000 } },
@@ -392,6 +483,7 @@ static void LoadConfig()
     gCfg.widescreen = num("tela_16_9", gCfg.widescreen) != 0;
     gCfg.vsync = num("vsync", gCfg.vsync) != 0;
     gCfg.pauseInMenu = num("pausar_no_menu", gCfg.pauseInMenu) != 0;
+    gCfg.achAviso = std::clamp(num("avisos_conquista", gCfg.achAviso), 0, 2);
     gCfg.pauseUnfocused = num("pausar_sem_foco", gCfg.pauseUnfocused) != 0;
     gCfg.muteUnfocused = num("mudo_sem_foco", gCfg.muteUnfocused) != 0;
     gCfg.muteTurbo = num("mudo_ao_acelerar", gCfg.muteTurbo) != 0;
@@ -404,6 +496,8 @@ static void LoadConfig()
     gCfg.sharpness = std::clamp(num("nitidez", gCfg.sharpness), 0, 100);
     gCfg.fxaa = num("fxaa", gCfg.fxaa) != 0;
     gCfg.semBorrao = num("remover_borrao", gCfg.semBorrao) != 0;
+    gCfg.textosNitidos = num("textos_nitidos", gCfg.textosNitidos) != 0;
+    Common::g_porte_textos_nitidos = gCfg.textosNitidos;
     gCfg.autoBudget = num("orcamento_auto", gCfg.autoBudget) != 0;
     gCfg.autoSaveExit = num("salvar_ao_sair", gCfg.autoSaveExit) != 0;
     gCfg.autoLoadStart = num("continuar_ao_abrir", gCfg.autoLoadStart) != 0;
@@ -430,6 +524,13 @@ static void LoadConfig()
     gCfg.logAdv = num("log_avancado", gCfg.logAdv) != 0;
     gCfg.discord = num("discord", gCfg.discord) != 0;
     if (auto it = kv.find("discord_id"); it != kv.end()) gCfg.discordId = it->second;
+    {   // (21/12)
+        auto str = [&](const char* k) { auto it = kv.find(k); std::string v = it == kv.end() ? "" : it->second; while (!v.empty() && (v.back() == 13 || v.back() == 32)) v.pop_back(); return v; };
+        gCfg.placaUuid = str("placa_video");
+        gCfg.placaNome = str("placa_video_nome");
+        gCfg.placaAvisada = str("placa_video_avisada");
+        gCfg.placaPerguntada = num("placa_video_perguntada", 0) != 0;
+    }
 #if !PORTE_REWIND_HABILITADO
     gCfg.rewindOn = false;   // (disabled in the code: a "rewind=1" left in config.ini does nothing)
 #endif
@@ -440,6 +541,7 @@ static void LoadConfig()
     Settings::values.input_type.SetValue((AudioCore::InputType)std::clamp(num("microfone", (int)Settings::values.input_type.GetValue()), 0, 4));
     if (auto it = kv.find("microfone_aparelho"); it != kv.end() && !it->second.empty()) Settings::values.input_device.SetValue(it->second);
     for (int i = 0; i < H_Count; i++) gCfg.hot[i] = num(("atalho_" + std::to_string(i)).c_str(), gCfg.hot[i]);
+    for (int i = 0; i < T_Count; i++) gCfg.tecla[i] = num(("tecla_" + std::string(kTeclaId[i])).c_str(), gCfg.tecla[i]);   // (20/12)
     if (auto it = kv.find("saida_som"); it != kv.end() && !it->second.empty()) Settings::values.output_device.SetValue(it->second);   // Som > Saída de som
     gCfg.turboRes = std::clamp(num("resolucao_acelerar", gCfg.turboRes), 0, 4);
     gCfg.stateSlot = std::clamp(num("slot_estado", gCfg.stateSlot), 1, 10);
@@ -509,7 +611,7 @@ static void SaveConfigNow()
     f << "# " << kVersion << "\n"
       << "idioma=" << gCfg.lang << "\n" << "tema=" << gCfg.theme << "\n" << "tema_menu=" << gCfg.temaMenu << "\n" << "destaque_menu=" << gCfg.destaque << "\n" << "transparencia_menu=" << gCfg.glass << "\n"
       << "mostrar_fps=" << gCfg.showFps << "\n" << "turbo_alterna=" << gCfg.turboToggle << "\n"
-      << "gerar_quadros=" << gCfg.frameGen << "\n" << "fps_gerador=" << gCfg.fgRate << "\n" << "interpolacao_fps=" << gCfg.interpFps << "\n" << "tela_16_9=" << gCfg.widescreen << "\n" << "vsync=" << gCfg.vsync << "\n" << "pausar_no_menu=" << gCfg.pauseInMenu << "\n" << "resolucao_acelerar=" << gCfg.turboRes << "\n"
+      << "gerar_quadros=" << gCfg.frameGen << "\n" << "fps_gerador=" << gCfg.fgRate << "\n" << "interpolacao_fps=" << gCfg.interpFps << "\n" << "tela_16_9=" << gCfg.widescreen << "\n" << "vsync=" << gCfg.vsync << "\n" << "pausar_no_menu=" << gCfg.pauseInMenu << "\n" << "avisos_conquista=" << gCfg.achAviso << "\n" << "resolucao_acelerar=" << gCfg.turboRes << "\n"
       << "slot_estado=" << gCfg.stateSlot << "\n" << "janela_w=" << gCfg.winW << "\n" << "janela_h=" << gCfg.winH << "\n"
       << "tela_cheia=" << gCfg.fullscreen << "\n" << "cor_fundo=" << gCfg.bgColor << "\n"
       << "duas_janelas=" << gCfg.dualWindow << "\n" << "janela2_x=" << gCfg.win2x << "\n" << "janela2_y=" << gCfg.win2y << "\n"
@@ -518,15 +620,18 @@ static void SaveConfigNow()
       << "mudo_ao_acelerar=" << gCfg.muteTurbo << "\n" << "modo_tela_cheia=" << gCfg.fsMode << "\n"
       << "zona_morta=" << gCfg.deadzone << "\n" << "prioridade=" << gCfg.priority << "\n"
       << "brilho=" << gCfg.brightness << "\n" << "gama=" << gCfg.gamma << "\n"
-      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n" << "remover_borrao=" << gCfg.semBorrao << "\n"
+      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n" << "remover_borrao=" << gCfg.semBorrao << "\n" << "textos_nitidos=" << gCfg.textosNitidos << "\n"
       << "orcamento_auto=" << gCfg.autoBudget << "\n" << "salvar_ao_sair=" << gCfg.autoSaveExit << "\n"
       << "continuar_ao_abrir=" << gCfg.autoLoadStart << "\n" << "backup_save=" << gCfg.saveBackup << "\n"
       << "escala_menu=" << gCfg.uiScale << "\n" << "cor_destaque=" << gCfg.accent << "\n" << "animacoes_menu=" << gCfg.menuAnim << "\n"
       << "captura_alta=" << gCfg.shotHiRes << "\n" << "shaders_padrao_v2=1\n" << "shaders_padrao_v3=1\n" << "log_padrao_v1=1\n";
     for (int i = 0; i < H_Count; i++) f << "atalho_" << i << "=" << gCfg.hot[i] << "\n";
+    for (int i = 0; i < T_Count; i++) f << "tecla_" << kTeclaId[i] << "=" << gCfg.tecla[i] << "\n";   // (20/12)
     f << "saida_som=" << Settings::values.output_device.GetValue() << "\n";
     f << "log_avancado=" << gCfg.logAdv << "\n";
     f << "discord=" << gCfg.discord << "\n" << "discord_id=" << gCfg.discordId << "\n";
+    f << "placa_video=" << gCfg.placaUuid << "\n" << "placa_video_nome=" << gCfg.placaNome << "\n" << "placa_video_avisada=" << gCfg.placaAvisada << "\n"
+      << "placa_video_perguntada=" << gCfg.placaPerguntada << "\n";   // (21/12)
     f << "rewind=" << gCfg.rewindOn << "\n" << "rewind_intervalo=" << gCfg.rewindEvery << "\n" << "rewind_segundos=" << gCfg.rewindKeep << "\n";
     f << "tela_unica=" << gCfg.telaUnica << "\n" << "rotom_minimapa=" << gCfg.rotomMinimapa << "\n" << "acelerar_batalhas=" << gCfg.turboBattle << "\n" << "acelerar_so_batalha=" << gCfg.turboOnlyBattle << "\n";
     for (const auto& [k, a] : gCenas)
@@ -1073,11 +1178,14 @@ static std::string Utf16Name(const u8* p, int maxChars)
 }
 
 static double NowSec();
-static int gMenuDiscoGen = 0;   // (0.5) bumped when a state is saved / loaded or the mod changes: the caches below read again
+// (0.5) bumped when a state is saved / loaded or the mod changes: the caches below read again
+// (0.8.1, Astra V02) atomic: bumped by the main thread while the presenter builds the menu
+static std::atomic<int> gMenuDiscoGen{ 0 };
 template <class V, class F> static const V& Cacheado(V& val, double& at, int& gen, F&& ler)
 {
     const double now = NowSec();
-    if (at <= 0 || now - at > 1.5 || gen != gMenuDiscoGen) { val = ler(); at = now; gen = gMenuDiscoGen; }
+    const int g = gMenuDiscoGen.load();
+    if (at <= 0 || now - at > 1.5 || gen != g) { val = ler(); at = now; gen = g; }
     return val;
 }
 struct GameSaveInfo { bool ok = false; std::string name; int game = 0, hours = 0, minutes = 0, caught = 0, species = 0, stamps = 0; u32 money = 0; };
@@ -1132,16 +1240,49 @@ static std::string SaveBackupDir() { return gDataDir + "backups\\" + (Jogos::gAt
 static void Toast(const std::string& s, Uint64 ms);
 static void ToastT(const std::string& titulo, const std::string& s, Uint64 ms);
 struct BackupInfo { std::string path, quando; GameSaveInfo g; };
+// (0.8.1, Astra S08) a folder's entries with no exception anywhere: the increment and the type checks take an
+// error_code too (a folder that stops being readable midway ends the list instead of the menu)
+template <class F> static bool PastaItens(const std::filesystem::path& dir, F&& f)   // true: the whole folder was listed
+{
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), fim; !ec && it != fim; it.increment(ec))
+        f(*it);
+    return !ec;
+}
+static bool EhArquivo(const std::filesystem::directory_entry& e) { std::error_code ec; return e.is_regular_file(ec); }
+static bool EhPasta(const std::filesystem::directory_entry& e) { std::error_code ec; return e.is_directory(ec); }
+static bool EhBackupDoSave(const std::filesystem::directory_entry& e)   // main_*.bin (not a .parcial)
+{
+    return EhArquivo(e) && e.path().filename().wstring().rfind(L"main_", 0) == 0 && e.path().extension() == L".bin";
+}
+// (0.8.1, Astra S07) a save-sized file read whole; a far bigger file (a wrong one put in the folder) is not read at all
+// (a save of these games is under 1 MB)
+static bool LerSaveLimitado(const std::filesystem::path& p, std::vector<u8>& d)
+{
+    d.clear();
+    std::error_code ec;
+    const std::uintmax_t n = std::filesystem::file_size(p, ec);
+    if (ec || n > (4u << 20)) return false;
+    std::ifstream in(p, std::ios::binary);
+    if (!in) return false;
+    d.resize((size_t)n);
+    in.read((char*)d.data(), (std::streamsize)n);
+    if (in.gcount() != (std::streamsize)n) { d.clear(); return false; }
+    return true;
+}
 static std::vector<BackupInfo> ListaBackupsDisco()
 {
     namespace fs = std::filesystem;
     std::vector<BackupInfo> out;
-    std::error_code ec;
     std::vector<fs::path> files;
-    for (const auto& e : fs::directory_iterator(fs::path(Widen(SaveBackupDir())), ec))
-        if (e.is_regular_file() && e.path().filename().wstring().rfind(L"main_", 0) == 0 && e.path().extension() == L".bin")
-            files.push_back(e.path());
+    PastaItens(fs::path(Widen(SaveBackupDir())), [&](const fs::directory_entry& e) { if (EhBackupDoSave(e)) files.push_back(e.path()); });
     std::sort(files.rbegin(), files.rend());
+    // (0.8.1, Astra P01) each backup's summary is kept with its size and time: the menu used to read EVERY copy again
+    // every 1.5 s (10 saves = ~4.4 MB) on the thread that draws; now only a new or changed file is read
+    struct Resumo { std::uintmax_t tam = 0; fs::file_time_type quando {}; GameSaveInfo g; };
+    static std::map<std::wstring, Resumo> cache;
+    std::map<std::wstring, Resumo> novo;
+    static unsigned long long lidos = 0;
     for (const fs::path& f : files)
     {
         BackupInfo b;
@@ -1149,11 +1290,23 @@ static std::vector<BackupInfo> ListaBackupsDisco()
         const std::string n = Narrow(f.filename().wstring());   // main_YYYYMMDD_HHMMSS.bin
         if (n.size() >= 20)
             b.quando = n.substr(11, 2) + "/" + n.substr(9, 2) + "/" + n.substr(5, 4) + "  " + n.substr(14, 2) + ":" + n.substr(16, 2);
-        std::ifstream in(f, std::ios::binary);
-        std::vector<u8> d((std::istreambuf_iterator<char>(in)), {});
-        b.g = ResumoDoSave(d);
+        std::error_code e1, e2;
+        const std::uintmax_t tam = fs::file_size(f, e1);
+        const fs::file_time_type t = fs::last_write_time(f, e2);
+        const auto it = cache.find(f.wstring());
+        if (!e1 && !e2 && it != cache.end() && it->second.tam == tam && it->second.quando == t)
+            b.g = it->second.g;
+        else
+        {
+            std::vector<u8> d;
+            if (LerSaveLimitado(f, d)) b.g = ResumoDoSave(d);   // (too big / unreadable: listed as not a valid save)
+            lidos++;
+        }
+        if (!e1 && !e2) novo[f.wstring()] = { tam, t, b.g };
         out.push_back(std::move(b));
     }
+    cache.swap(novo);   // (copies that are gone leave the cache too)
+    if (getenv("PORTE_BACKUPS_DIAG")) fprintf(stderr, "backups: %zu na lista, %llu lidos do disco até agora\n", out.size(), lidos);
     return out;
 }
 static std::vector<BackupInfo> ListaBackups()
@@ -1230,15 +1383,12 @@ static Bk BackupGameSaveR()
     const fs::path dir(Widen(SaveBackupDir()));
     fs::create_directories(dir, ec);
     std::vector<fs::path> old;
-    for (const auto& e : fs::directory_iterator(dir, ec))
-        if (e.is_regular_file() && e.path().filename().wstring().rfind(L"main_", 0) == 0 && e.path().extension() == L".bin")   // (not a .parcial)
-            old.push_back(e.path());
+    const bool listaInteira = PastaItens(dir, [&](const fs::directory_entry& e) { if (EhBackupDoSave(e)) old.push_back(e.path()); });   // (0.8.1, S08)
     std::sort(old.begin(), old.end());
     if (!old.empty())
     {
-        std::ifstream g(old.back(), std::ios::binary);
-        std::vector<u8> last((std::istreambuf_iterator<char>(g)), {});
-        if (last == d) return Bk::Igual;   // (unchanged)
+        std::vector<u8> last;   // (0.8.1, S07: a wrong huge file there is not read; it just is not "equal")
+        if (LerSaveLimitado(old.back(), last) && last == d) return Bk::Igual;   // (unchanged)
     }
     char base[64];
     const time_t t = time(nullptr);
@@ -1272,7 +1422,8 @@ static Bk BackupGameSaveR()
         return Bk::Falhou;
     }
     old.push_back(fin);
-    while (old.size() > 10) { fs::remove(old.front(), ec); old.erase(old.begin()); }
+    // (0.8.1, Astra S08) the oldest copies go only when the folder was listed whole (a partial list decides nothing)
+    while (listaInteira && old.size() > 10) { fs::remove(old.front(), ec); old.erase(old.begin()); }
     fprintf(stderr, "save: backup %s\n", name.c_str());
     return Bk::Feito;
 }
@@ -1280,6 +1431,7 @@ static Bk BackupGameSaveR()
 // game's files). The library <data>\mods\<game>\<name>\ keeps the others; turning one on moves it into place (the one
 // that was there goes back to the library). Code mods (exefs) do not work here: the game's code is recompiled.
 namespace fs_m = std::filesystem;
+#include "mods_multi.h"   // (0.9) several mods at once: the list + the built folder
 static fs_m::path ModActiveDir()
 {
     char b[32];
@@ -1297,13 +1449,10 @@ static std::string ModActiveName()
 }
 static std::string ModActiveNameDisco()
 {
-    std::error_code ec;
-    const fs_m::path a = ModActiveDir();
-    if (!fs_m::exists(a, ec)) return "";
-    std::ifstream f(a / "porte_mod_nome.txt");
-    std::string n;
-    std::getline(f, n);
-    return n.empty() ? T("(instalado à mão)", "(installed by hand)") : n;
+    // (0.9) the mods on the list, joined ("" = none): compared with the list at start ("Ativo" / "Ativo ao reiniciar")
+    std::string s;
+    for (const auto& n : Mods::LeAtivos(ModLibDir())) s += (s.empty() ? "" : " + ") + n;
+    return s;
 }
 static bool ModHasCode(const fs_m::path& dir)
 {
@@ -1330,9 +1479,7 @@ static std::vector<std::string> ModList()
 static std::vector<std::string> ModListDisco()
 {
     std::vector<std::string> out;
-    std::error_code ec;
-    for (const auto& e : fs_m::directory_iterator(ModLibDir(), ec))
-        if (e.is_directory()) out.push_back(Narrow(e.path().filename().wstring()));
+    PastaItens(ModLibDir(), [&](const fs_m::directory_entry& e) { if (EhPasta(e)) out.push_back(Narrow(e.path().filename().wstring())); });   // (0.8.1, S08)
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -1346,81 +1493,88 @@ static bool NomeDeModSeguro(const std::string& n)
     if (n.back() == '.' || n.back() == ' ') return false;
     return true;
 }
-// turns on the library's mod 'name' ("" = none: the original game); true when something changed
+
+// (0.9) the list of mods turned on (ativos.txt): ModSet("name") = only that one (the test aid PORTE_MOD_TESTE), "" = none
 static bool ModSet(const std::string& name)
 {
     gMenuDiscoGen++;
-    std::error_code ec;
-    const fs_m::path act = ModActiveDir(), lib = ModLibDir();
-    fs_m::create_directories(lib, ec);
-    if (!name.empty() && !NomeDeModSeguro(name)) { fprintf(stderr, "mods: nome recusado (%s)\n", name.c_str()); return false; }
-    // (04/12, v0.3, Astra 6ª #22) the chosen mod must exist before the active one is moved away
-    const fs_m::path src = name.empty() ? fs_m::path() : lib / fs_m::path(Widen(name));
-    if (!name.empty() && !fs_m::is_directory(src, ec)) { fprintf(stderr, "mods: %s não existe na biblioteca\n", name.c_str()); return false; }
-    // a mod without romfs\ is refused BEFORE the active one is moved away (the active one stays as it is)
     gModErro.clear();
-    if (!name.empty() && !ModTemRomfs(src) && !ModHasCode(src))
+    if (!name.empty() && (!NomeDeModSeguro(name) || !ModTemRomfs(ModLibDir() / fs_m::path(Widen(name)))))
     {
-        std::string dica;   // one level below? (zips from GitHub often come with one more folder around)
-        for (const auto& e : fs_m::directory_iterator(src, ec))
-            if (e.is_directory() && ModTemRomfs(e.path())) { dica = Narrow(e.path().filename().wstring()); break; }
-        if (_wcsicmp(src.filename().c_str(), L"romfs") == 0)
-            gModErro = T("Esta pasta é o próprio romfs: crie uma pasta com o nome do mod e ponha o romfs dentro dela",
-                         "This folder is the romfs itself: make a folder with the mod's name and put the romfs inside it");
-        else if (!dica.empty())
-            gModErro = T("O romfs está um nível abaixo: mova a pasta \"", "The romfs is one level below: move the \"") + dica +
-                       T("\" para a pasta de mods", "\" folder into the mods folder");
-        else
-            gModErro = T("Falta a pasta romfs dentro do mod (mods\\<jogo>\\NomeDoMod\\romfs\\...)",
-                         "The mod has no romfs folder inside (mods\\<game>\\ModName\\romfs\\...)");
-        fprintf(stderr, "mods: %s recusado: sem romfs\\ nem romfs_ext\\ dentro%s%s\n", name.c_str(), dica.empty() ? "" : "; está em ",
-                dica.c_str());
+        gModErro = T("Falta a pasta romfs dentro do mod (mods\\<jogo>\\NomeDoMod\\romfs\\...)", "The mod has no romfs folder inside (mods\\<game>\\ModName\\romfs\\...)");
         return false;
     }
-    fs_m::path back;   // where the previously active mod went (empty: there was none)
-    if (fs_m::exists(act, ec))
+    const bool ok = Mods::GravaAtivos(ModLibDir(), name.empty() ? std::vector<std::string>() : std::vector<std::string> { name });
+    fprintf(stderr, "mods: ligados agora = %s\n", name.empty() ? "(nenhum)" : name.c_str());
+    return ok;
+}
+// (0.9) turns one mod on (at the end of the list: the ones already on keep winning) or off; true when it changed
+static bool ModAlterna(const std::string& name)
+{
+    gMenuDiscoGen++;
+    gModErro.clear();
+    const fs_m::path dir = ModLibDir() / fs_m::path(Widen(name));
+    auto v = Mods::LeAtivos(ModLibDir());
+    const auto it = std::find(v.begin(), v.end(), name);
+    if (it != v.end()) v.erase(it);
+    else
     {
-        std::string old;
-        { std::ifstream f(act / "porte_mod_nome.txt"); std::getline(f, old); }
-        while (!old.empty() && (old.back() == '\r' || old.back() == ' ')) old.pop_back();
-        // a name from the file that is not one plain folder name is not used as a path (it went outside the library)
-        if (!old.empty() && !NomeDeModSeguro(old)) { fprintf(stderr, "mods: nome do mod ativo recusado (%s)\n", old.c_str()); old.clear(); }
-        if (old.empty()) { char b[48]; const time_t t = time(nullptr); strftime(b, sizeof(b), "mod_antigo_%Y%m%d_%H%M%S", localtime(&t)); old = b; }
-        back = lib / fs_m::path(Widen(old));
-        for (int i = 2; fs_m::exists(back, ec) && i < 100; i++) back = lib / fs_m::path(Widen(old + "_" + std::to_string(i)));
-        fs_m::rename(act, back, ec);
-        if (ec) { fprintf(stderr, "mods: não deu para tirar o mod ativo (%s)\n", ec.message().c_str()); return false; }
-    }
-    if (!name.empty())
-    {
-        fs_m::create_directories(act.parent_path(), ec);
-        fs_m::rename(src, act, ec);
-        if (ec)
+        if (!NomeDeModSeguro(name)) return false;
+        if (!ModTemRomfs(dir))
         {
-            fprintf(stderr, "mods: não deu para ligar %s (%s)\n", name.c_str(), ec.message().c_str());
-            std::error_code ec2;
-            if (!back.empty()) fs_m::rename(back, act, ec2);   // the previous mod goes back in use
+            std::string dica;   // one level below? (zips from GitHub often come with one more folder around)
+            PastaItens(dir, [&](const fs_m::directory_entry& e) { if (dica.empty() && EhPasta(e) && ModTemRomfs(e.path())) dica = Narrow(e.path().filename().wstring()); });
+            if (_wcsicmp(dir.filename().c_str(), L"romfs") == 0)
+                gModErro = T("Esta pasta é o próprio romfs: crie uma pasta com o nome do mod e ponha o romfs dentro dela",
+                             "This folder is the romfs itself: make a folder with the mod's name and put the romfs inside it");
+            else if (!dica.empty())
+                gModErro = T("O romfs está um nível abaixo: mova a pasta \"", "The romfs is one level below: move the \"") + dica +
+                           T("\" para a pasta de mods", "\" folder into the mods folder");
+            else
+                gModErro = T("Falta a pasta romfs dentro do mod (mods\\<jogo>\\NomeDoMod\\romfs\\...)",
+                             "The mod has no romfs folder inside (mods\\<game>\\ModName\\romfs\\...)");
             return false;
         }
-        std::ofstream(act / "porte_mod_nome.txt") << name;
+        v.push_back(name);
     }
-    fprintf(stderr, "mods: ativo agora = %s\n", name.empty() ? "(nenhum)" : name.c_str());
-    return true;
+    return Mods::GravaAtivos(ModLibDir(), v);
+}
+// (0.9) moves a mod that is on up (d < 0: wins over more) or down the list
+static bool ModMove(const std::string& name, int d)
+{
+    auto v = Mods::LeAtivos(ModLibDir());
+    const auto it = std::find(v.begin(), v.end(), name);
+    if (it == v.end()) return false;
+    const int i = (int)(it - v.begin()), j = std::clamp(i + (d < 0 ? -1 : 1), 0, (int)v.size() - 1);
+    if (i == j) return false;
+    std::swap(v[i], v[j]);
+    gMenuDiscoGen++;
+    return Mods::GravaAtivos(ModLibDir(), v);
 }
 static void ModReadme()
 {
     std::error_code ec;
     fs_m::create_directories(ModLibDir(), ec);
     const fs_m::path r = ModLibDir() / "LEIA-ME.txt";
-    if (fs_m::exists(r, ec)) return;
     std::ofstream f(r);
     f << "Mods / Mods\n\nCada mod fica numa pasta aqui dentro, com a pasta romfs\\ do mod (texturas, modelos, textos).\n"
          "Exemplo / Example: NomeDoMod\\romfs\\a\\0\\3\\2  (NÃO / NOT: romfs\\a\\0\\3\\2 direto aqui / directly here)\n"
-         "Ligue no menu do jogo (Esc > Jogo > Mods) e reinicie o jogo. Só um mod fica ativo por vez.\n"
+         "Ligue quantos quiser no menu do jogo (Esc > Jogo > Mods) ou no launcher, e reinicie o jogo. Quando dois mods mudam o\n"
+         "mesmo arquivo, ganha o que está mais acima na lista (ativos.txt). Nada é copiado: o jogo junta os mods com links.\n"
          "Mods de código (pasta exefs\\ ou code.ips) NÃO funcionam: o código do jogo é recompilado.\n\n"
          "Each mod is a folder in here, with the mod's romfs\\ folder (textures, models, text).\n"
-         "Turn it on in the game menu (Esc > Game > Mods) and restart the game. One mod at a time.\n"
+         "Turn on as many as you like in the game menu (Esc > Game > Mods) or in the launcher, and restart the game. When two\n"
+         "mods change the same file, the one higher on the list (ativos.txt) wins. Nothing is copied: the game links them.\n"
          "Code mods (exefs\\ folder or code.ips) do NOT work: the game's code is recompiled.\n";
+}
+// (0.9) builds the folder the emulator reads (before the ROM loads and before a restart)
+static Mods::Relato ModMonta(u64 tid, const char* nomeJogo)
+{
+    char b[32];
+    snprintf(b, sizeof(b), "%016llX", (unsigned long long)tid);
+    const fs_m::path act = fs_m::path(Widen(FileUtil::GetUserPath(FileUtil::UserPath::LoadDir) + "mods/" + b));
+    const fs_m::path lib = fs_m::path(Widen(gDataDir + "mods\\" + std::string(nomeJogo)));
+    return Mods::Monta(act, lib);
 }
 // Saves > Batalhas: battles counted since the counter started (the Battle module coming in), one file per game
 static std::string StatsPath() { return gDataDir + "estatisticas" + (Jogos::gAtual ? Narrow(Jogos::gAtual->sufixo) : std::string()) + ".txt"; }
@@ -1475,7 +1629,8 @@ struct MenuItem
 // (16/12) the tags of features still being finished (drawn as a small pill next to the name, explained in the description)
 enum { S_Nenhum = 0, S_Beta, S_Instavel, S_Experimental, S_Novo };
 // (0.5) the kinds of things on a tab
-enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress, K_Slider };
+enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress, K_Slider,
+       K_AchSum, K_Ach, K_Filtro };   // (20/12) the Conquistas tab: the summary, an achievement card, a filter pill
 static double NowSec();   // (defined with the presentation code)
 static void OptsArr(MenuItem& m, const char* const* names, int n, int idx)
 {
@@ -1518,6 +1673,7 @@ struct Menu
     int waitKey = -1;   // remapping: which button waits for a key
     int waitPad = -1;   // remapping: which button waits for a controller button
     int waitHot = -1;   // remapping: which shortcut waits for a key
+    int waitTecla = -1; // (20/12) remapping: which editor / photo mode key waits for a key
     std::vector<Rect> tabRects, itemRects, valueRects;
     std::vector<Rect> leftRects, rightRects;   // the < > buttons of numeric settings
     Rect btnRects[2] {};                       // Continue, Quit game
@@ -1551,13 +1707,136 @@ static std::string gToast;
 static std::string gToastTitulo;   // (0.5) the word in the coloured part of the notice ("SALVO"...); empty: "AVISO"
 static Uint64 gToastUntil = 0;
 static void Toast(const std::string& s, Uint64 ms = 2500);
-static void ToastT(const std::string& titulo, const std::string& s, Uint64 ms = 2500) { Toast(s, ms); gToastTitulo = titulo; }
+// (0.8.1, Astra V01) the title is set under the same lock as the text (the presenter read it half written)
+static void ToastT(const std::string& titulo, const std::string& s, Uint64 ms = 2500)
+{
+    std::lock_guard<std::recursive_mutex> lk(gUiMutex);
+    Toast(s, ms);
+    gToastTitulo = titulo;
+}
 static void Toast(const std::string& s, Uint64 ms)
 {
     std::lock_guard<std::recursive_mutex> lk(gUiMutex);
+    if (s != gToast) fprintf(stderr, "aviso na tela: %s\n", s.c_str());   // (20/12: in the log too, for tests and bug reports)
     gToast = s;
     gToastTitulo.clear();
     gToastUntil = SDL_GetTicks64() + ms;
+}
+
+// (21/12) the graphics cards (placas_video.h). Relatório 222356 (notebook with Intel UHD, "slow down from time to time")
+// had no word about the card in the logs: now every card is listed in the log, the one used too (in Azahar's log as
+// well), the player picks it (Gráficos > Placa de vídeo; the launcher asks the first time on PCs with 2+ cards) and the
+// game warns when the card is integrated / has little memory, and when the video memory in use gets near the budget.
+// (test) PORTE_GPU=<index> forces a card; PORTE_TESTE_PLACA=integrada|pouca|cheia simulates the notices (nothing else).
+static std::vector<PlacasVideo::Placa> gPlacas;
+static int gPlacaUsada = -1;
+static std::string PlacaChave(const PlacasVideo::Placa& p) { return p.temUuid ? p.Uuid() : p.nome; }
+static std::string GBl(unsigned long long b)   // "7,8 GB" in Portuguese, "7.8 GB" in English (the log keeps the dot)
+{
+    std::string s = PlacasVideo::GB(b);
+    if (!EN()) for (char& c : s) if (c == '.') c = ',';
+    return s;
+}
+static void EscolhePlacaVideo()
+{
+    static bool feito = false;
+    if (feito) return;
+    feito = true;
+    gPlacas = PlacasVideo::Lista();
+    fprintf(stderr, "placas de vídeo (Vulkan): %zu\n", gPlacas.size());
+    for (const auto& p : gPlacas)
+    {
+        fprintf(stderr, "  [%d] %s | %s | driver %s | memória própria %s | %04X:%04X\n", p.indice, p.nome.c_str(), p.TipoPt(), p.Driver().c_str(),
+                p.Integrada() ? "(usa a RAM)" : p.Vram() ? PlacasVideo::GB(p.Vram()).c_str() : "?", p.vendor, p.device);
+        LOG_INFO(Frontend, "porte: placa [{}] {} | {} | driver {} | {}", p.indice, p.nome, p.TipoPt(), p.Driver(),
+                 p.Integrada() ? std::string("usa a RAM") : PlacasVideo::GB(p.Vram()));
+    }
+    bool achou = false;
+    int i = PlacasVideo::Escolhe(gPlacas, gCfg.placaUuid, gCfg.placaNome, &achou);
+    std::string porque = achou ? "escolhida pelo jogador"
+                       : gCfg.placaUuid.empty() && gCfg.placaNome.empty() ? "automática" : "a escolhida não está mais no PC: automática";
+    if (const char* e = getenv("PORTE_GPU")) { i = atoi(e); porque = "PORTE_GPU"; }
+    if (gPlacas.empty()) { fprintf(stderr, "placa de vídeo usada: ? (nenhuma placa Vulkan encontrada)\n"); return; }
+    if (i < 0 || i >= (int)gPlacas.size()) i = 0;
+    gPlacaUsada = i;
+    Settings::values.physical_device.SetValue((u32)i);   // (read when the renderer is made, inside system.Load)
+    const auto& p = gPlacas[i];
+    fprintf(stderr, "placa de vídeo usada: %s (driver %s, %s) [%d de %zu, %s]\n", p.nome.c_str(), p.Driver().c_str(), p.TipoPt(), i,
+            gPlacas.size(), porque.c_str());
+    LOG_INFO(Frontend, "porte: placa de vídeo usada: {} (driver {}, {}) [{} de {}, {}]", p.nome, p.Driver(), p.TipoPt(), i, gPlacas.size(), porque);
+    // (test) PORTE_TESTE_PLACA=duas: a second, fake card AFTER the choice - only the menu shows it (never drawn with)
+    if (const char* t = getenv("PORTE_TESTE_PLACA"); t && !strcmp(t, "duas") && PlacasVideo::Reais(gPlacas) < 2)
+    {
+        PlacasVideo::Placa f;
+        f.indice = (int)gPlacas.size();
+        f.nome = "Intel(R) UHD Graphics (teste)";
+        f.vendor = 0x8086;
+        f.tipo = 1;
+        f.temUuid = true;
+        memset(f.uuid, 0xAB, 16);
+        gPlacas.push_back(f);
+        fprintf(stderr, "placas de vídeo: (teste) placa falsa acrescentada só ao menu: %s\n", f.nome.c_str());
+    }
+}
+// called from the main loop: the notice once per card (8 s after the game opens) and the memory in use every 3 s
+static void AvisosPlacaVideo()
+{
+    if (gPlacaUsada < 0 || getenv("PORTE_HIDDEN") && !getenv("PORTE_TESTE_PLACA")) return;
+    static const double inicio = CfgNow();
+    static double proxUso = 0, ultimoAvisoCheia = -1e9, ultimoLogCheia = -1e9, ultimoLogUso = 0;
+    const double agora = CfgNow();
+    PlacasVideo::Placa p = gPlacas[gPlacaUsada];
+    const char* teste = getenv("PORTE_TESTE_PLACA");
+    if (teste && !strcmp(teste, "integrada")) p.tipo = 1;
+    if (teste && !strcmp(teste, "pouca")) { p.tipo = 2; p.vramDxgi = 2ull << 30; }
+    static bool avisou = false;
+    if (!avisou && agora - inicio > 8)
+    {
+        avisou = true;
+        const bool pouca = p.Dedicada() && p.Vram() && p.Vram() < (3ull << 30);
+        if ((p.Integrada() || pouca) && (gCfg.placaAvisada != PlacaChave(p) || teste))
+        {
+            const int rec = PlacasVideo::Recomendada(gPlacas);
+            if (p.Integrada() && rec != gPlacaUsada && gPlacas[rec].Dedicada())
+                ToastT(T("PLACA INTEGRADA", "INTEGRATED GPU"),
+                       T("O PC também tem a " + gPlacas[rec].nome + ": troque em Gráficos > Placa de vídeo",
+                         "This PC also has the " + gPlacas[rec].nome + ": switch in Graphics > Graphics card"), 12000);
+            else if (p.Integrada())
+                ToastT(T("PLACA INTEGRADA", "INTEGRATED GPU"),
+                       T(p.nome + " é integrada: se ficar lento, use Resolução 1x ou 2x e 30 FPS",
+                         "Looks like you are on integrated graphics (" + p.nome + "). Slow? Try 1x-2x resolution and 30 FPS"), 12000);
+            else
+                ToastT(T("POUCA MEMÓRIA DE VÍDEO", "LOW VRAM"),
+                       T("A sua placa tem " + GBl(p.Vram()) + ": se travar, diminua a Resolução interna",
+                         "Looks like your GPU's VRAM is low (" + GBl(p.Vram()) + "). Stutters? Lower the internal resolution"), 12000);
+            if (!teste) { gCfg.placaAvisada = PlacaChave(p); SaveConfig(); }
+        }
+    }
+    if (agora < proxUso) return;
+    proxUso = agora + 3;
+    PlacasVideo::Uso u = PlacasVideo::UsoMemoria(gPlacas[gPlacaUsada]);
+    if (teste && !strcmp(teste, "cheia")) { u.ok = true; u.orcamento = 2ull << 30; u.usado = u.orcamento * 95 / 100; }
+    if (!u.ok) return;
+    if (agora - ultimoLogUso >= 60)   // (the log: once a minute, for the reports)
+    {
+        ultimoLogUso = agora;
+        fprintf(stderr, "memória de vídeo: %s de %s em uso (%d%%)\n", PlacasVideo::GB(u.usado).c_str(), PlacasVideo::GB(u.orcamento).c_str(), (int)(u.usado * 100 / u.orcamento));
+    }
+    if (u.usado * 100 >= u.orcamento * 90)
+    {
+        if (agora - ultimoLogCheia >= 30)
+        {
+            ultimoLogCheia = agora;
+            fprintf(stderr, "AVISO: memória de vídeo quase cheia: %s de %s (%d%%)\n", PlacasVideo::GB(u.usado).c_str(), PlacasVideo::GB(u.orcamento).c_str(), (int)(u.usado * 100 / u.orcamento));
+        }
+        if (agora - ultimoAvisoCheia >= 600 && agora - inicio > 8)   // (at most every 10 minutes)
+        {
+            ultimoAvisoCheia = agora;
+            ToastT(T("MEMÓRIA DE VÍDEO", "VRAM"),
+                   T("Quase cheia (" + GBl(u.usado) + " de " + GBl(u.orcamento) + "): se travar, diminua a Resolução interna",
+                     "Looks like your GPU's VRAM is almost full (" + GBl(u.usado) + " of " + GBl(u.orcamento) + "). Lower the internal resolution"), 10000);
+        }
+    }
 }
 
 // (03/12) a newer version on GitHub: checked once, in the background, 15 s after the game starts. Found: a notice
@@ -1606,8 +1885,8 @@ static bool HttpGetTexto(const std::wstring& url, std::string& out)
 }
 // (10/12, v0.6) the anonymous count moved here from the launcher (the launcher no longer sends anything): ONLY with the
 // consent the launcher asks for (%APPDATA%\Pokemon Ultra Moon\telemetria.txt consentimento=1), at most once a day,
-// two answers to the project's Google Form - the version and which game. Nothing else
-static void ContagemAnonima(const std::string& jogo)
+// answers to the project's Google Form - the version, which game and (0.8.1) whether it runs as 1.0 or 1.2. Nothing else
+static void ContagemAnonima(const std::string& jogo, const std::string& versaoJogo)
 {
     wchar_t ad[MAX_PATH * 2] = L"";
     if (!GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2)) return;
@@ -1652,7 +1931,10 @@ static void ContagemAnonima(const std::string& jogo)
         }
         return o;
     };
-    const std::string corpo = std::string("entry.1530753237=") + enc(PORTE_VERSAO) + "&entry.1605608381=" + enc(jogo);
+    // (0.8.1) a third answer, "Versão do jogo": 1.0 or 1.2 (an optional question of the form: older versions that send
+    // only the first two keep counting, their row just has it empty; tested 19/12)
+    const std::string corpo = std::string("entry.1530753237=") + enc(PORTE_VERSAO) + "&entry.1605608381=" + enc(jogo) +
+                              "&entry.1931603696=" + enc(versaoJogo);
     const std::string url8 = teste ? teste : "https://docs.google.com/forms/d/e/1FAIpQLScbcFpuaVoFVPO8xEZPCNEhJaxjqgdH2bAhaduGyH1B4rqAjQ/formResponse";
     std::thread([corpo, url = std::wstring(url8.begin(), url8.end())] {
         URL_COMPONENTS u { sizeof(u) };
@@ -1756,63 +2038,162 @@ static std::function<void(int)> Cycle(Settings::SwitchableSetting<E>& s, int cou
 // save file is a copy written when the player saves), so the passport stamps and the Pokédex can be read every half
 // second.
 // ---------------------------------------------------------------------------
+// (0.9) the achievements follow the game's own story, each with a difficulty (like the PlayStation's bronze / silver /
+// gold): Normal, Avançado, Lendário, and one Mestre de Alola for all the others. Read live from the game's memory:
+// passport stamps (Misc), the Z-Crystals in the bag (MyItem: each trial captain / kahuna gives one), ride flags
+// (EventWork), the party, the Pokédex and two records (Record). The 5 story ids of before (melemele ... campeao) stay,
+// so what was unlocked is kept; the old count / Pokédex / Battle Tree ones are no longer listed.
+enum AchKind
+{
+    AK_Selo,       // passport stamp <arg> (0 official trainer, 1-4 islands, 5 island challenge = champion)
+    AK_Cristal,    // Z-Crystal item <arg> in the bag's Z-Crystal pouch
+    AK_Montaria,   // ride <arg> unlocked (1 Tauros ... 5 Lapras ... 7 Charizard; 0 = the Ride Pager)
+    AK_Montarias,  // all seven rides
+    AK_Time,       // <arg> Pokémon in the party
+    AK_Captura,    // "Pokémon caught" record >= <arg>
+    AK_Parceiro,   // a starter's final form in the Pokédex (Decidueye, Incineroar, Primarina)
+    AK_Lendario,   // the cover legendary in the Pokédex (Solgaleo or Lunala)
+    AK_Fenda,      // "Ultra Wormhole travels" record >= <arg> (Ultra Sun / Ultra Moon)
+    AK_Mestre,     // every other achievement of this game
+    // (20/12) DESAFIOS (tier 4): extra, outside the 100% and the Mestre de Alola
+    AK_DRelampago, // beat a trainer in less than <arg> seconds (battle scene start -> end)
+    AK_DIntacto,   // beat a trainer with no fainted Pokémon of yours ("Own Fainted" record unchanged)
+    AK_DStruggle,  // win a battle where Struggle was used ("Times Struggle used" went up)
+    AK_DStatus,    // win a battle with a Pokémon of yours standing with a status (the live party, read after it)
+    AK_DNiveis,    // "Levels Raised" record up <arg> since the challenge first appeared (the start kept in the file)
+    AK_DRecorde,   // record <arg> >= meta (120 = the best of the three Battle Tree streaks)
+    AK_DCamas,     // the 8 bed records from <arg> (Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu, Lusamine) all > 0
+};
 struct Achievement
 {
     const char* id;
     const char* pt; const char* en;
     const char* descPt; const char* descEn;
-    int kind, arg;   // 0 = passport stamp arg (emblem: island number arg), 1 = stamp arg (star), 2 = stamp arg (crown),
-                     // 3 = Pokémon caught >= arg
+    int kind, arg, tier;   // tier: 0 Normal, 1 Avançado, 2 Lendário, 3 Mestre de Alola, 4 Desafio (extra)
+    bool soUltra;          // only in Ultra Sun / Ultra Moon
+    int meta = 0;          // (20/12) AK_DRecorde: the value to reach
 };
 static const Achievement kAch[] = {
-    { "melemele", "Provações de Melemele", "Melemele trials", "Complete as provações de Melemele e vença o kahuna Hala",
-      "Complete the Melemele trials and beat Kahuna Hala", 0, 1 },
-    { "akala", "Provações de Akala", "Akala trials", "Complete as provações de Akala e vença a kahuna Olivia",
-      "Complete the Akala trials and beat Kahuna Olivia", 0, 2 },
-    { "ulaula", "Provações de Ula'ula", "Ula'ula trials", "Complete as provações de Ula'ula e vença o kahuna Nanu",
-      "Complete the Ula'ula trials and beat Kahuna Nanu", 0, 3 },
-    { "poni", "Provações de Poni", "Poni trials", "Complete as provações de Poni e vença a kahuna Hapu",
-      "Complete the Poni trials and beat Kahuna Hapu", 0, 4 },
+    // Normal
+    { "inicio", "Começo da jornada", "The journey begins", "Torne-se um treinador Pokémon oficial em Alola",
+      "Become an official Pokémon Trainer in Alola", AK_Selo, 0, 0, false },
+    { "captura1", "Primeira captura", "First catch", "Capture o seu primeiro Pokémon", "Catch your first Pokémon", AK_Captura, 1, 0, false },
+    { "ilima", "Provação de Ilima", "Ilima's trial", "Vença a provação do capitão Ilima (Cristal Normalium Z)",
+      "Clear Captain Ilima's trial (Normalium Z)", AK_Cristal, 807, 0, false },
+    { "melemele", "Grande provação de Melemele", "Melemele grand trial", "Vença o kahuna Hala e complete as provações de Melemele",
+      "Beat Kahuna Hala and complete the Melemele trials", AK_Selo, 1, 0, false },
+    { "ridepager", "Ride Pager", "Ride Pager", "Ganhe o Ride Pager e chame o Tauros pela primeira vez",
+      "Get the Ride Pager and call Tauros for the first time", AK_Montaria, 1, 0, false },
+    { "lana", "Provação de Lana", "Lana's trial", "Vença a provação da capitã Lana (Cristal Waterium Z)",
+      "Clear Captain Lana's trial (Waterium Z)", AK_Cristal, 809, 0, false },
+    { "kiawe", "Provação de Kiawe", "Kiawe's trial", "Vença a provação do capitão Kiawe (Cristal Firium Z)",
+      "Clear Captain Kiawe's trial (Firium Z)", AK_Cristal, 808, 0, false },
+    { "mallow", "Provação de Mallow", "Mallow's trial", "Vença a provação da capitã Mallow (Cristal Grassium Z)",
+      "Clear Captain Mallow's trial (Grassium Z)", AK_Cristal, 811, 0, false },
+    { "time6", "Time completo", "Full team", "Tenha 6 Pokémon no seu time", "Have 6 Pokémon in your party", AK_Time, 6, 0, false },
+    { "lapras", "Navegando", "Setting sail", "Libere o Lapras para navegar pelo mar", "Unlock Lapras to ride across the sea", AK_Montaria, 5, 0, false },
+    // Avançado
+    { "akala", "Grande provação de Akala", "Akala grand trial", "Vença a kahuna Olivia e complete as provações de Akala",
+      "Beat Kahuna Olivia and complete the Akala trials", AK_Selo, 2, 1, false },
+    { "sophocles", "Provação de Sophocles", "Sophocles's trial", "Vença a provação do capitão Sophocles (Cristal Electrium Z)",
+      "Clear Captain Sophocles's trial (Electrium Z)", AK_Cristal, 810, 1, false },
+    { "acerola", "Provação de Acerola", "Acerola's trial", "Vença a provação da capitã Acerola (Cristal Ghostium Z)",
+      "Clear Captain Acerola's trial (Ghostium Z)", AK_Cristal, 820, 1, false },
+    { "ulaula", "Grande provação de Ula'ula", "Ula'ula grand trial", "Vença o kahuna Nanu e complete as provações de Ula'ula",
+      "Beat Kahuna Nanu and complete the Ula'ula trials", AK_Selo, 3, 1, false },
+    { "parceiro", "Parceiro evoluído", "Partner evolved", "Leve o seu Pokémon inicial até a forma final",
+      "Bring your starter Pokémon to its final form", AK_Parceiro, 0, 1, false },
+    { "charizard", "Voando", "Taking flight", "Libere o Charizard para voar entre as ilhas", "Unlock Charizard to fly between the islands",
+      AK_Montaria, 7, 1, false },
+    { "montarias", "Todas as montarias", "Every ride", "Libere as sete montarias do Ride Pager", "Unlock all seven Ride Pager rides",
+      AK_Montarias, 0, 1, false },
+    { "mina", "Provação de Mina", "Mina's trial", "Vença a provação da capitã Mina (Cristal Fairium Z)",
+      "Clear Captain Mina's trial (Fairium Z)", AK_Cristal, 824, 1, false },
+    { "vastponi", "Provação do Cânion de Vast Poni", "Vast Poni Canyon trial", "Vença a provação do Cânion de Vast Poni (Cristal Dragonium Z)",
+      "Clear the Vast Poni Canyon trial (Dragonium Z)", AK_Cristal, 821, 1, false },
+    { "ultrafenda", "Além da ultrafenda", "Beyond the Ultra Wormhole", "Entre numa ultrafenda pela primeira vez",
+      "Go through an Ultra Wormhole for the first time", AK_Fenda, 1, 1, true },
+    // Lendário
+    { "poni", "Grande provação de Poni", "Poni grand trial", "Vença a kahuna Hapu e complete as provações de Poni",
+      "Beat Kahuna Hapu and complete the Poni trials", AK_Selo, 4, 2, false },
+    { "lendario", "O lendário da capa", "The cover legend", "Capture o Pokémon lendário do seu jogo (Solgaleo ou Lunala)",
+      "Catch your game's legendary Pokémon (Solgaleo or Lunala)", AK_Lendario, 0, 2, false },
+    { "necrozma", "Luz de Ultra Megalópolis", "Light of Ultra Megalopolis", "Vença o Ultra Necrozma (Cristal Ultranecrozium Z)",
+      "Defeat Ultra Necrozma (Ultranecrozium Z)", AK_Cristal, 929, 2, true },
     { "campeao", "Campeão de Alola", "Alola Champion", "Complete o desafio das ilhas e vença a Liga Pokémon",
-      "Complete the island challenge and win the Pokémon League", 2, 5 },
-    { "dex_alola", "Pokédex de Alola completa", "Alola Pokédex complete", "Ganhe o selo da Pokédex de Alola no Passaporte de Treinador",
-      "Earn the Alola Pokédex stamp in the Trainer Passport", 1, 10 },
-    { "arvore", "Mestre da Árvore de Batalha", "Battle Tree master", "Vença 50 batalhas simples seguidas na Árvore de Batalha",
-      "Win 50 single battles in a row at the Battle Tree", 1, 11 },
-    { "pokedex10", "Primeiros passos", "First steps", "Capture 10 Pokémon diferentes", "Catch 10 different Pokémon", 3, 10 },
-    { "pokedex50", "Colecionador", "Collector", "Capture 50 Pokémon diferentes", "Catch 50 different Pokémon", 3, 50 },
-    { "pokedex100", "Pesquisador", "Researcher", "Capture 100 Pokémon diferentes", "Catch 100 different Pokémon", 3, 100 },
-    { "pokedex200", "Professor Pokémon", "Pokémon Professor", "Capture 200 Pokémon diferentes", "Catch 200 different Pokémon", 3, 200 },
-    { "pokedex400", "Lenda de Alola", "Alola Legend", "Capture 400 Pokémon diferentes", "Catch 400 different Pokémon", 3, 400 },
+      "Complete the island challenge and win the Pokémon League", AK_Selo, 5, 2, false },
+    // Mestre de Alola
+    { "mestre", "Mestre de Alola", "Alola Master", "Desbloqueie todas as outras conquistas deste jogo",
+      "Unlock every other achievement of this game", AK_Mestre, 0, 3, false },
+    // (20/12) Desafios: optional, outside the 100% (the ids start with "d_")
+    { "d_relampago", "Relâmpago", "Lightning fast", "Vença uma batalha contra um treinador em menos de 30 segundos",
+      "Beat a trainer in less than 30 seconds", AK_DRelampago, 30, 4, false },
+    { "d_intacto", "Sem um arranhão", "Not a scratch", "Vença um treinador sem nenhum Pokémon seu desmaiar",
+      "Beat a trainer without any of your Pokémon fainting", AK_DIntacto, 0, 4, false },
+    { "d_struggle", "Na raça", "Against all odds", "Vença uma batalha usando Struggle", "Win a battle using Struggle", AK_DStruggle, 0, 4, false },
+    { "d_status", "Vencendo no sufoco", "Winning while hurting",
+      "Vença uma batalha com um Pokémon seu envenenado, queimado, paralisado, dormindo ou congelado",
+      "Win a battle with one of your Pokémon poisoned, burned, paralyzed, asleep or frozen", AK_DStatus, 0, 4, false },
+    { "d_niveis", "Treinador dedicado", "Dedicated trainer", "Suba 50 níveis nos seus Pokémon (contados desde que o desafio apareceu)",
+      "Raise your Pokémon 50 levels (counted since the challenge appeared)", AK_DNiveis, 50, 4, false },
+    { "d_brilho", "Brilhou!", "Shiny!", "Encontre um Pokémon brilhante (shiny)", "Encounter a shiny Pokémon", AK_DRecorde, 127, 4, false, 1 },
+    { "d_camas", "Turnê das camas", "Bed tour", "Deite na cama de Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu e Lusamine",
+      "Lie down in the beds of Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu and Lusamine", AK_DCamas, 145, 4, false },
+    { "d_pirueta", "Rei da pirueta", "Pirouette king", "Dê 100 piruetas no Festival Plaza", "Twirl 100 times in Festival Plaza", AK_DRecorde, 51, 4, false, 100 },
+    { "d_malasada", "Fã de malasada", "Malasada fan", "Coma 10 vezes na loja de malasadas", "Eat 10 times at the Malasada Shop", AK_DRecorde, 139, 4, false, 10 },
+    { "d_torre", "Torre de Batalha", "Battle Tree", "Faça uma sequência de 20 vitórias na Torre de Batalha",
+      "Win 20 battles in a row at the Battle Tree", AK_DRecorde, 120, 4, false, 20 },
+    { "d_surf", "Rei do Mantine Surf", "Mantine Surf king", "Faça 3.000 BP numa rodada de Mantine Surf",
+      "Score 3,000 BP in one Mantine Surf run", AK_DRecorde, 198, 4, true, 3000 },
+    { "d_fenda", "Viajante das fendas", "Wormhole voyager", "Viaje 3.000 anos-luz ou mais num Ultra Wormhole",
+      "Travel 3,000 light-years or more in an Ultra Wormhole", AK_DRecorde, 197, 4, true, 3000 },
 };
 constexpr int kAchCount = (int)std::size(kAch);
-static const int kAchTier[kAchCount] = { 0, 0, 1, 1,   // trials: Melemele, Akala bronze; Ula'ula, Poni silver
-                                         2, 2, 2,      // champion, Alola Pokédex, Battle Tree
-                                         0, 0, 1, 1, 2 };   // Pokédex 10, 50 bronze, 100, 200 silver, 400 gold
+static bool AchDesafio(int i) { return kAch[i].tier == 4; }   // (20/12) outside the 100% and the Mestre de Alola
+static int AchTier(int i) { return kAch[std::clamp(i, 0, kAchCount - 1)].tier; }
 static Color AchTierColor(int i, bool dark = false)
 {
-    static const Color c[3][2] = { { { 0.85f, 0.55f, 0.30f, 1 }, { 0.56f, 0.33f, 0.15f, 1 } },     // bronze
-                                   { { 0.86f, 0.88f, 0.92f, 1 }, { 0.55f, 0.58f, 0.65f, 1 } },     // silver
-                                   { { 0.98f, 0.77f, 0.20f, 1 }, { 0.76f, 0.53f, 0.08f, 1 } } };   // gold
-    return c[std::clamp(kAchTier[std::clamp(i, 0, kAchCount - 1)], 0, 2)][dark ? 1 : 0];
+    static const Color c[5][2] = { { { 0.85f, 0.55f, 0.30f, 1 }, { 0.56f, 0.33f, 0.15f, 1 } },     // Normal: bronze
+                                   { { 0.86f, 0.88f, 0.92f, 1 }, { 0.55f, 0.58f, 0.65f, 1 } },     // Avançado: silver
+                                   { { 0.98f, 0.77f, 0.20f, 1 }, { 0.76f, 0.53f, 0.08f, 1 } },     // Lendário: gold
+                                   { { 0.72f, 0.86f, 0.98f, 1 }, { 0.42f, 0.50f, 0.78f, 1 } },     // Mestre: platinum
+                                   { { 0.94f, 0.36f, 0.47f, 1 }, { 0.68f, 0.11f, 0.26f, 1 } } };   // Desafio: ruby
+    return c[std::clamp(AchTier(i), 0, 4)][dark ? 1 : 0];
 }
-static std::string AchTierName(int i)
+static std::string AchTierNameOf(int tier)
 {
-    switch (kAchTier[std::clamp(i, 0, kAchCount - 1)])
+    switch (tier)
     {
-    case 0: return T("Bronze", "Bronze");
-    case 1: return T("Prata", "Silver");
-    default: return T("Ouro", "Gold");
+    case 0: return T("Normal", "Normal");
+    case 1: return T("Avançado", "Advanced");
+    case 2: return T("Lendário", "Legendary");
+    case 4: return T("Desafio", "Challenge");
+    default: return T("Mestre de Alola", "Alola Master");
     }
 }
+static std::string AchTierName(int i) { return AchTierNameOf(AchTier(i)); }
+#include "conquista_som.h"   // (0.9) the sound of each difficulty (built-in, or a .wav of your own)
 
 // where the blocks are in the game's memory: the trainer block (MyStatus) is looked for in FCRAM (physical memory)
 // and the others sit at fixed distances from it (measured with PORTE_DUMPRAMAT on Ultra Moon and Sun: in memory the
 // blocks follow each other with small headers, not at the file's offsets). The two families differ only by the
 // UnionPokemon block (0x104 / 0x30C bytes) between the Pokédex and Misc.
-struct AlolaMem { u32 zukanRel, miscRel; int species; };
-static const AlolaMem kMemSM { 0x14F0, 0x27EC, 802 };
-static const AlolaMem kMemUSUM { 0x14F0, 0x29F4, 807 };
+// (0.9) measured the same way on 19/12 (every block of the save file looked for in a FCRAM copy and found at 100%, on
+// Ultra Moon and Sun; script achar_blocos.py in estudo/conquistas_09): the bag (MyItem) sits BEFORE the trainer,
+// the party right after it, EventWork after the party, the records far ahead. Z-Crystal pouch and ride flags from
+// PKHeX (PlayerBag7*, flags_sm / flags_usum: Ride Pager + 7 rides), records list from PKHeX's Records.cs
+struct AlolaMem
+{
+    u32 zukanRel, miscRel; int species;
+    u32 itemBack;            // the bag: this far BEFORE the trainer block
+    u32 zOff; int zSlots;    // the Z-Crystal pouch inside the bag (u32 per slot: item = low 10 bits)
+    u32 partyRel, eventRel;  // the party (count byte at +0x618), EventWork (flags from +0x7D0)
+    int rideFlag;            // the Ride Pager flag (the 7 rides follow it)
+    u32 recordRel;           // the records: 100 x s32, then 100 x u16
+    bool ultra;
+};
+static const AlolaMem kMemSM { 0x14F0, 0x27EC, 802, 0xE9C, 0xD68, 30, 0xCC, 0x6EC, 3113, 0x66E68, false };
+static const AlolaMem kMemUSUM { 0x14F0, 0x29F4, 807, 0xEE4, 0xD70, 35, 0xCC, 0x6EC, 4073, 0x67230, true };
 static const AlolaMem* MemOfTitle(u32 title)
 {
     if (title == 0x00164800 || title == 0x00175E00) return &kMemSM;     // Sun, Moon
@@ -1828,12 +2209,19 @@ struct AchState
     bool live = false;                      // reading the game's memory right now
     u32 my = ~0u;                           // trainer block: offset in FCRAM (~0 = not found yet)
     int stamps = -1, caught = -1;
+    // (0.9) what the achievements read, live
+    std::bitset<1024> cristais;             // Z-Crystal items in the bag
+    int rides = 0;                          // bit 0 = Ride Pager, 1..7 = the rides
+    int party = 0, capturas = 0, fendas = 0;
+    bool parceiro = false, lendario = false, ultra = false;
     std::vector<int> queue;                 // unlocked, waiting to be shown
     int showing = -1;                       // the one on screen (kAchCount = "several at once")
     int several = 0;
     Uint64 showSince = 0;
     Uint64 nextRead = 0, nextScan = 0;
     size_t scanPos = 0;   // (12/12) a varredura da FCRAM em pedaços: onde a passada atual parou
+    long long recs[200] = {};   // (20/12) the records (Record block), -1 = not readable
+    bool recsOk = false;
 };
 static AchState gAch;   // the lists are read by the presenter thread: gUiMutex
 
@@ -1861,7 +2249,7 @@ static void AchLoadPics()
     const int W = Porte::kPicsW, C = Porte::kPicCell, per = W / C;
     gAchPics.assign((size_t)W * W * 4, 0);
     Frontend::ImageInterface img;
-    for (int i = 0; i < kAchCount && i < per * per; i++)
+    for (int i = 0; i < kAchCount && i < per * (Porte::kMiniY / C); i++)   // (the bottom half: the states' miniatures)
     {
         std::ifstream f(P(AchPicDir() + kAch[i].id + ".png"), std::ios::binary);
         if (!f) continue;
@@ -1932,18 +2320,16 @@ static void AchIconDraw(int i, bool locked, float x, float y, float s, float alp
     FillRect({ x + s * 0.43f, y + s * 0.56f, s * 0.14f, s * 0.18f }, dark);
     RoundRect({ x + s * 0.22f, y + s * 0.74f, s * 0.56f, s * 0.22f }, s * 0.06f, main);
     FillRect({ x + s * 0.22f, y + s * 0.86f, s * 0.56f, s * 0.04f }, dark);
-    // what it is, on the bowl: gym number, star (all badges), crown (champion), Pokédex count
+    // (0.9) what it is, on the bowl: the island number (grand trials), "Z" (a trial's Z-Crystal), a star (rides, the
+    // partner, the first steps), a number (party, first catch), a crown (champion, the legend, the master)
     const float bx = x + s * 0.30f, by = y + s * 0.07f, bw = s * 0.40f;
     auto shape = [&](int id, const Rect& r, Color c) { gUi.shape = (float)id; Quad(r, 3, c); };
-    if (a.kind == 0 || a.kind == 3)
-    {
-        const std::string n = std::to_string(a.arg);
+    auto letra = [&](const std::string& n) {
         const float ls = Fit(n, s * 0.40f, bw);
         Text(n, x + s / 2, y + s * 0.27f - ls * 0.54f, ls, mark, 1);
-    }
-    else if (a.kind == 1) shape(4, { bx, by, bw, bw }, mark);
-    else
-    {
+    };
+    auto estrela = [&] { shape(4, { bx, by, bw, bw }, mark); };
+    auto coroa = [&] {
         const float cw = bw, cx = bx, cy = by + bw * 0.62f;
         for (int k = 0; k < 3; k++)
         {
@@ -1951,9 +2337,29 @@ static void AchIconDraw(int i, bool locked, float x, float y, float s, float alp
             shape(5, { tx, cy - th + bw * 0.06f, tw, th }, mark);
         }
         FillRect({ cx, cy, cw, bw * 0.16f }, mark);
+    };
+    switch (a.kind)
+    {
+    case AK_Selo: if (a.arg >= 1 && a.arg <= 4) letra(std::to_string(a.arg)); else if (a.arg == 5) coroa(); else estrela(); break;
+    case AK_Cristal: if (a.tier >= 2) coroa(); else letra("Z"); break;
+    case AK_Time: letra(std::to_string(a.arg)); break;
+    case AK_Captura: letra("1"); break;
+    case AK_Fenda: letra("U"); break;
+    case AK_Lendario: case AK_Mestre: coroa(); break;
+    case AK_DRelampago: letra("30"); break;                 // (20/12) the challenges
+    case AK_DIntacto: letra("0"); break;
+    case AK_DStruggle: letra("!"); break;
+    case AK_DStatus: letra("+"); break;
+    case AK_DNiveis: letra("50"); break;
+    case AK_DCamas: letra("8"); break;
+    case AK_DRecorde: if (a.arg == 127) estrela(); else if (a.arg == 197) letra("U"); else letra(std::to_string(a.meta >= 1000 ? a.meta / 1000 : a.meta) + (a.meta >= 1000 ? "k" : "")); break;
+    default: estrela(); break;   // rides, the partner
     }
 }
 
+// (0.9) Ultra-only achievements count only in Ultra Sun / Ultra Moon
+static bool AchUltra() { const AlolaMem* M = MemOfTitle((u32)(gProgramId & 0xFFFFFFFF)); return M && M->ultra; }
+static bool AchAplica(int i) { return !kAch[i].soUltra || AchUltra(); }
 static std::string AchName(int i) { return EN() ? kAch[i].en : kAch[i].pt; }
 static std::string AchDesc(int i) { return EN() ? kAch[i].descEn : kAch[i].descPt; }
 
@@ -1961,6 +2367,7 @@ static void AchLoad()
 {
     std::lock_guard<std::recursive_mutex> lk(gUiMutex);
     gAch.loaded = true;
+    if (!getenv("PORTE_HIDDEN") || getenv("PORTE_ACH_SOM")) AchSom::PreparaTodos(gDataDir);   // (0.9) the sounds, in the background
     std::ifstream f(P(AchPath()));
     for (std::string line; std::getline(f, line);)
         if (auto eq = line.find('='); eq != std::string::npos && line[0] != '#')
@@ -1997,17 +2404,129 @@ static void AchUnlock(const std::vector<int>& now, bool quiet)
     const long long t = (long long)std::time(nullptr);
     for (int i : now) gAch.got[kAch[i].id] = t;
     AchSave();
-    if (quiet) { gAch.several = (int)now.size(); gAch.queue.push_back(kAchCount); }   // one card: "N achievements"
+    if (quiet)   // one card: "N achievements" (and the Mestre de Alola's celebration, when it came in the batch)
+    {
+        gAch.several = (int)now.size();
+        gAch.queue.push_back(kAchCount);
+        for (int i : now) if (kAch[i].kind == AK_Mestre) gAch.queue.push_back(i);
+    }
     else gAch.queue.insert(gAch.queue.end(), now.begin(), now.end());
     for (int i : now) fprintf(stderr, "conquista: %s (t=%.1f)\n", kAch[i].id, SDL_GetTicks64() / 1000.0);
 }
 
+static bool gInBattle = false;   // (the battle scene: set by the scene detector in the main loop)
+// (20/12) a battle that ended, waiting for the live party to be read (AchVarre)
+struct DesafioBatalha
+{
+    bool pendente = false;
+    Uint64 lerEm = 0, duracao = 0;
+    bool treinador = false;
+    long long derrotados = 0, struggle = 0, desmaiados = 0;
+    u32 ec[6] = {};
+    int n = 0;
+};
+static DesafioBatalha gDesafio;
+// (20/12) the LIVE party after a battle: every Pokémon is an object in memory whose main part (0xE8 bytes, encrypted like
+// in the save) starts with its encryption constant and whose battle part (status, level, HP: 0x1C bytes, the same
+// LCG restarted) sits 0x158 bytes later. The game keeps several copies (the party, the battle's, a snapshot of before
+// the battle): for each Pokémon the most common reading wins. FCRAM is gone through 8 MB per pass of the main loop
+// (no thread: a state load replaces the memory), then the battle challenges are decided
+static void AchVarre(Core::System& system)
+{
+    struct Leitura { u32 st; u16 hp, hpMax; };
+    static bool ativa = false;
+    static size_t pos = 0, tam = 0;
+    static const u8* base = nullptr;
+    static Uint64 t0 = 0;
+    static std::vector<Leitura> lidas[6];
+    if (!gDesafio.pendente) return;
+    if (!ativa)
+    {
+        if (SDL_GetTicks64() < gDesafio.lerEm) return;
+        if (!system.IsPoweredOn() || !gDesafio.n) { gDesafio.pendente = false; return; }
+        base = system.Memory().GetFCRAMPointer(0);
+        tam = Settings::values.is_new_3ds.GetValue() ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
+        pos = 0;
+        for (auto& v : lidas) v.clear();
+        t0 = SDL_GetTicks64();
+        ativa = true;
+    }
+    if (!base || !system.IsPoweredOn() || system.Memory().GetFCRAMPointer(0) != base)   // (a state was loaded meanwhile)
+    {
+        ativa = false;
+        gDesafio.pendente = false;
+        fprintf(stderr, "conquistas: leitura do time cancelada (a memória mudou)\n");
+        return;
+    }
+    const size_t limite = tam - 0x174, fim = std::min(limite, pos + ((size_t)8 << 20));
+    for (size_t o = pos; o < fim; o += 4)
+    {
+        u32 v;
+        memcpy(&v, base + o, 4);
+        int k = -1;
+        for (int q = 0; q < gDesafio.n; q++) if (v == gDesafio.ec[q]) { k = q; break; }
+        if (k < 0) continue;
+        u16 chk, soma = 0;
+        memcpy(&chk, base + o + 6, 2);
+        u32 sd = v;
+        for (int i = 8; i < 0xE8; i += 2) { sd = sd * 0x41C64E6Du + 0x6073u; u16 w; memcpy(&w, base + o + i, 2); soma = (u16)(soma + (w ^ (u16)(sd >> 16))); }
+        if (soma != chk) continue;
+        u16 c[6];
+        sd = v;
+        for (int i = 0; i < 6; i++) { sd = sd * 0x41C64E6Du + 0x6073u; u16 w; memcpy(&w, base + o + 0x158 + i * 2, 2); c[i] = w ^ (u16)(sd >> 16); }
+        const int nv = c[2] & 0xFF;
+        if (nv < 1 || nv > 100 || !c[5] || c[4] > c[5]) continue;
+        lidas[k].push_back({ (u32)c[0] | ((u32)c[1] << 16), c[4], c[5] });
+    }
+    pos = fim;
+    if (pos < limite) return;
+    ativa = false;
+    gDesafio.pendente = false;
+    int lidos = 0;
+    bool vivo = false, comStatus = false;
+    std::string t;
+    for (int k = 0; k < gDesafio.n; k++)
+    {
+        if (lidas[k].empty()) { t += " [?]"; continue; }
+        const Leitura* melhor = nullptr;
+        int votos = 0;
+        for (const Leitura& a : lidas[k])
+        {
+            int c = 0;
+            for (const Leitura& b : lidas[k]) c += a.st == b.st && a.hp == b.hp;
+            if (c > votos) { votos = c; melhor = &a; }
+        }
+        lidos++;
+        vivo = vivo || melhor->hp > 0;
+        comStatus = comStatus || (melhor->st != 0 && melhor->hp > 0);
+        char b[64];
+        snprintf(b, sizeof(b), " [hp %u/%u st %X, %d de %d cópias]", melhor->hp, melhor->hpMax, melhor->st, votos, (int)lidas[k].size());
+        t += b;
+    }
+    const bool venceu = gDesafio.derrotados > 0 && (lidos == 0 || vivo);
+    std::vector<int> ganhou;
+    auto marca = [&](int kind) {
+        for (int i = 0; i < kAchCount; i++)
+            if (kAch[i].kind == kind && AchAplica(i) && !gAch.got.count(kAch[i].id)) ganhou.push_back(i);
+    };
+    if (venceu && gDesafio.treinador && gDesafio.duracao < 30000) marca(AK_DRelampago);
+    if (venceu && gDesafio.treinador && gDesafio.desmaiados == 0) marca(AK_DIntacto);
+    if (venceu && gDesafio.struggle > 0) marca(AK_DStruggle);
+    if (venceu && comStatus) marca(AK_DStatus);
+    fprintf(stderr, "conquistas: desafios da batalha (%.2f s de leitura): %s, time vivo lido %d/%d:%s\n", (SDL_GetTicks64() - t0) / 1000.0,
+            venceu ? "VENCEU" : "não venceu", lidos, gDesafio.n, t.c_str());
+    if (!ganhou.empty()) AchUnlock(ganhou, false);
+}
 // main thread, every pass of the loop
 static void AchTick(Core::System& system)
 {
     const Uint64 now = SDL_GetTicks64();
+    AchVarre(system);   // (20/12) a battle that ended: the live party, a piece per pass
     if (now < gAch.nextRead) return;
     gAch.nextRead = now + 500;
+    // (20/12) in the log when the live reading starts / stops (the tab shows no progress while it is off): at every return
+    static int antes = -1;
+    struct Avisa { ~Avisa() { if ((int)gAch.live != antes) { antes = gAch.live; fprintf(stderr, "conquistas: leitura ao vivo %s (time %d)\n", gAch.live ? "ligada" : "desligada", gAch.party); } } } avisa;
     const AlolaMem* M = MemOfTitle((u32)(gProgramId & 0xFFFFFFFF));
     if (!system.IsPoweredOn() || !M) { gAch.live = false; return; }
     if (!gAch.loaded) AchLoad();
@@ -2076,22 +2595,186 @@ static void AchTick(Core::System& system)
     }
     const int stamps = PassportStamps(misc[8] | (misc[9] << 8) | (misc[10] << 16) | ((u32)misc[11] << 24));
     const int caught = CountBits(fc + gAch.my + M->zukanRel + 0x88, M->species);
+
+    // (0.9) the rest of what the achievements read. Every read is checked for sense first: a block in an unexpected
+    // place (another version) unlocks nothing instead of something wrong
+    auto dentro = [&](u64 off, u64 n) { return off + n <= fcSize; };
+    std::bitset<1024> cris;
+    if (gAch.my >= M->itemBack && dentro((u64)gAch.my - M->itemBack + M->zOff, (u64)M->zSlots * 4))
+    {
+        const u8* z = fc + gAch.my - M->itemBack + M->zOff;
+        bool ok = true;
+        for (int k = 0; k < M->zSlots && ok; k++)
+        {
+            u32 v;
+            memcpy(&v, z + k * 4, 4);
+            const u32 item = v & 0x3FF;
+            if (!item) continue;
+            ok = (item >= 776 && item <= 836) || (item >= 921 && item <= 932);   // (only Z-Crystals live in this pouch)
+            if (ok) cris.set(item);
+        }
+        if (!ok) cris.reset();
+    }
+    int party = 0;
+    if (dentro((u64)gAch.my + M->partyRel + 0x618, 1)) party = fc[gAch.my + M->partyRel + 0x618];
+    if (party > 6) party = 0;
+    int rides = 0;
+    const u64 flags = (u64)gAch.my + M->eventRel + 0x7D0;
+    if (dentro(flags + ((M->rideFlag + 7) >> 3), 1))
+        for (int k = 0; k < 8; k++)
+        {
+            const int f = M->rideFlag + k;
+            if ((fc[flags + (f >> 3)] >> (f & 7)) & 1) rides |= 1 << k;
+        }
+    auto record = [&](int i) -> long long {
+        const u64 base = (u64)gAch.my + M->recordRel;
+        if (i < 100) { if (!dentro(base + i * 4, 4)) return -1; s32 v; memcpy(&v, fc + base + i * 4, 4); return v; }
+        const u64 o = base + 400 + (u64)(i - 100) * 2;
+        if (!dentro(o, 2)) return -1;
+        u16 v;
+        memcpy(&v, fc + o, 2);
+        return v;
+    };
+    // (the records make sense: steps, saves and catches are never negative or absurd)
+    const bool recOk = record(0) >= 0 && record(0) <= 999999999 && record(1) >= 0 && record(1) < 1000000 && record(6) >= 0 && record(6) <= 999999;
+    // (20/12) DESAFIOS de batalha: the records of before the battle (a snapshot from ~2.5 s before the battle scene: the
+    // battle counters go up while it starts) against the ones at its end; then the LIVE party, read ~1.5 s after it ends
+    // (AchVarre). The save block's party above is only refreshed when the game saves, so it gives only who is in it
+    long long recs[200];
+    for (int i = 0; i < 200; i++) recs[i] = recOk ? record(i) : -1;
+    {
+        struct Foto { Uint64 t; long long r[6]; };   // 4 wild battles, 5 trainer battles, 21 defeated, 103 Struggle, 105 own fainted, 6 caught
+        static std::vector<Foto> hist;
+        static bool em = false;
+        static Foto base {};
+        static Uint64 tIni = 0;
+        const Foto agora { now, { recs[4], recs[5], recs[21], recs[103], recs[105], recs[6] } };
+        if (!recOk) hist.clear();
+        else if (gInBattle && !em)
+        {
+            em = true;
+            tIni = now;
+            base = hist.empty() ? agora : hist.front();
+            for (const Foto& f : hist) if (f.t + 2500 <= now) base = f;   // (the last one at least 2.5 s old)
+            hist.clear();
+            fprintf(stderr, "conquistas: batalha COMEÇOU t=%.1f (antes: selvagens %lld, treinadores %lld, derrotados %lld)\n", now / 1000.0,
+                    base.r[0], base.r[1], base.r[2]);
+        }
+        else if (!gInBattle && em)
+        {
+            em = false;
+            gDesafio.pendente = true;
+            gDesafio.lerEm = now + 1500;
+            gDesafio.treinador = agora.r[1] > base.r[1];
+            gDesafio.derrotados = agora.r[2] - base.r[2];
+            gDesafio.struggle = agora.r[3] - base.r[3];
+            gDesafio.desmaiados = agora.r[4] - base.r[4];
+            gDesafio.duracao = now - tIni;
+            gDesafio.n = 0;
+            for (int k = 0; k < party && k < 6; k++)
+            {
+                u32 ec;
+                memcpy(&ec, fc + gAch.my + M->partyRel + (u64)k * 0x104, 4);
+                if (ec) gDesafio.ec[gDesafio.n++] = ec;
+            }
+            fprintf(stderr, "conquistas: batalha ACABOU t=%.1f: %.1f s, %s, derrotados %+lld, capturados %+lld, Struggle %+lld, desmaiados %+lld\n",
+                    now / 1000.0, gDesafio.duracao / 1000.0, gDesafio.treinador ? "contra treinador" : "selvagem", gDesafio.derrotados,
+                    agora.r[5] - base.r[5], gDesafio.struggle, gDesafio.desmaiados);
+        }
+        else if (!gInBattle)
+        {
+            hist.push_back(agora);
+            if (hist.size() > 12) hist.erase(hist.begin());
+        }
+    }
+    // (20/12, issue #34, testing aid) PORTE_POKE_IDIOMA=<n>: the trainer's language byte (MyStatus +0x35; 5 = German) set in
+    // memory once; saving in the game then writes a properly signed save in that language
+    {
+        static bool feito = false;
+        static const char* const pi = getenv("PORTE_POKE_IDIOMA");
+        if (pi && !feito && dentro((u64)gAch.my + 0x35, 1))
+        {
+            feito = true;
+            const_cast<u8*>(fc)[gAch.my + 0x35] = (u8)atoi(pi);
+            fprintf(stderr, "idioma do treinador na memória (teste): %d\n", atoi(pi));
+        }
+    }
+    // (20/12) "Treinador dedicado": the levels count from the first reading of this game (kept in the file)
+    if (recOk && recs[45] >= 0 && !gAch.got.count("_base_niveis"))
+    {
+        std::lock_guard<std::recursive_mutex> lk(gUiMutex);
+        gAch.got["_base_niveis"] = recs[45];
+        AchSave();
+    }
+    const int capturas = recOk ? (int)record(6) : 0;
+    const int fendas = recOk && M->ultra ? (int)record(188) : 0;
+    auto dono = [&](int sp) { const u8* zk = fc + gAch.my + M->zukanRel + 0x88; return ((zk[(sp - 1) >> 3] >> ((sp - 1) & 7)) & 1) != 0; };
+    const bool parceiro = dono(724) || dono(727) || dono(730);   // Decidueye, Incineroar, Primarina
+    const bool lendario = dono(791) || dono(792);                // Solgaleo, Lunala
     {
         std::lock_guard<std::recursive_mutex> lk(gUiMutex);
         gAch.live = true;
         gAch.stamps = stamps;
         gAch.caught = caught;
+        gAch.cristais = cris;
+        gAch.rides = rides;
+        gAch.party = party;
+        gAch.capturas = capturas;
+        gAch.fendas = fendas;
+        gAch.parceiro = parceiro;
+        gAch.lendario = lendario;
+        gAch.ultra = M->ultra;
+        memcpy(gAch.recs, recs, sizeof(recs));   // (20/12) the challenges' progress
+        gAch.recsOk = recOk;
     }
 
+    auto feito = [&](const Achievement& a) -> bool {
+        switch (a.kind)
+        {
+        case AK_Selo: return ((stamps >> a.arg) & 1) != 0;
+        case AK_Cristal: return a.arg > 0 && a.arg < 1024 && cris.test((size_t)a.arg);
+        case AK_Montaria: return ((rides >> a.arg) & 1) != 0;
+        case AK_Montarias: return (rides & 0xFE) == 0xFE;
+        case AK_Time: return party >= a.arg;
+        case AK_Captura: return capturas >= a.arg || caught >= a.arg;
+        case AK_Parceiro: return parceiro;
+        case AK_Lendario: return lendario;
+        case AK_Fenda: return fendas >= a.arg;
+        case AK_DRecorde:   // (20/12) the challenges told by a record
+        {
+            const long long v = a.arg == 120 ? std::max({ recs[120], recs[121], recs[122] }) : recs[a.arg];
+            return recOk && v >= a.meta;
+        }
+        case AK_DCamas:
+        {
+            if (!recOk) return false;
+            for (int k = 0; k < 8; k++) if (recs[a.arg + k] <= 0) return false;
+            return true;
+        }
+        case AK_DNiveis:
+        {
+            auto b = gAch.got.find("_base_niveis");
+            return recOk && b != gAch.got.end() && recs[45] - b->second >= a.arg;
+        }
+        default: return false;   // (the battle challenges: AchVarre)
+        }
+    };
     std::vector<int> earned;
+    int mestre = -1;
+    bool todas = true;
     for (int i = 0; i < kAchCount; i++)
     {
         const Achievement& a = kAch[i];
-        const bool ok = a.kind == 3 ? caught >= a.arg : ((stamps >> a.arg) & 1) != 0;
-        if (ok && !gAch.got.count(a.id)) earned.push_back(i);
+        if (!AchAplica(i)) continue;
+        if (a.kind == AK_Mestre) { mestre = i; continue; }
+        const bool ja = gAch.got.count(a.id) != 0;
+        const bool agora = !ja && feito(a);
+        if (agora) earned.push_back(i);
+        if (!ja && !agora && !AchDesafio(i)) todas = false;   // (20/12: the challenges are extra)
     }
+    if (mestre >= 0 && todas && !gAch.got.count(kAch[mestre].id)) earned.push_back(mestre);   // (last: after the others)
     if (earned.empty()) return;
-    // the first reading of a game already in progress: one card, not a dozen
+    // the first reading of a game already in progress: one card, not a dozen (the Mestre de Alola still celebrates)
     const bool quiet = earned.size() > 3;
     AchUnlock(earned, quiet);
 }
@@ -2101,9 +2784,65 @@ static std::string AchProgress(int i)
 {
     const Achievement& a = kAch[i];
     if (!gAch.live) return "";
-    if (a.kind == 3) return std::to_string(std::min(gAch.caught, a.arg)) + "/" + std::to_string(a.arg);
-    if (a.kind == 2) return std::to_string(__builtin_popcount((gAch.stamps >> 1) & 0xF)) + T("/4 ilhas", "/4 islands");
-    return "";
+    switch (a.kind)
+    {
+    case AK_Montarias: return std::to_string(__builtin_popcount(gAch.rides & 0xFE)) + T("/7 montarias", "/7 rides");
+    case AK_DRecorde:   // (20/12) the challenges
+    {
+        if (!gAch.recsOk || a.meta <= 1) return "";
+        const long long v = a.arg == 120 ? std::max({ gAch.recs[120], gAch.recs[121], gAch.recs[122] }) : gAch.recs[a.arg];
+        return std::to_string(std::clamp(v, 0LL, (long long)a.meta)) + "/" + std::to_string(a.meta);
+    }
+    case AK_DCamas:
+    {
+        if (!gAch.recsOk) return "";
+        int n = 0;
+        for (int k = 0; k < 8; k++) n += gAch.recs[a.arg + k] > 0;
+        return std::to_string(n) + T("/8 camas", "/8 beds");
+    }
+    case AK_DNiveis:
+    {
+        auto b = gAch.got.find("_base_niveis");
+        if (!gAch.recsOk || b == gAch.got.end()) return "";
+        return std::to_string(std::clamp(gAch.recs[45] - b->second, 0LL, (long long)a.arg)) + "/" + std::to_string(a.arg) + T(" níveis", " levels");
+    }
+    case AK_Time: return std::to_string(gAch.party) + "/" + std::to_string(a.arg) + T(" no time", " in the party");
+    case AK_Selo: return a.arg == 5 ? std::to_string(__builtin_popcount((gAch.stamps >> 1) & 0xF)) + T("/4 ilhas", "/4 islands") : "";
+    case AK_Mestre:
+    {
+        int n = 0, t = 0;
+        for (int j = 0; j < kAchCount; j++)
+            if (AchAplica(j) && kAch[j].kind != AK_Mestre && !AchDesafio(j)) { t++; n += gAch.got.count(kAch[j].id) ? 1 : 0; }
+        return std::to_string(n) + "/" + std::to_string(t);
+    }
+    default: return "";
+    }
+}
+
+// (20/12) the Conquistas tab: which ones are shown (0 all, 1 unlocked, 2 still to go), the colour of a difficulty, the
+// date of an unlocked one ("20/12/2026", with the time when longo) and how far a locked one is (0..1, -1 = no count)
+static int gAchFiltro = 0;
+static Color AchCorNivel(int tier, bool dark)
+{
+    for (int i = 0; i < kAchCount; i++) if (kAch[i].tier == tier) return AchTierColor(i, dark);
+    return AchTierColor(0, dark);
+}
+static std::string AchData(int i, bool longo)
+{
+    auto g = gAch.got.find(kAch[i].id);
+    if (g == gAch.got.end()) return "";
+    const time_t t0 = (time_t)g->second;
+    tm lt {};
+    localtime_s(&lt, &t0);
+    char d[48];
+    strftime(d, sizeof(d), longo ? (EN() ? "%Y-%m-%d at %H:%M" : "%d/%m/%Y às %H:%M") : (EN() ? "%Y-%m-%d" : "%d/%m/%Y"), &lt);
+    return d;
+}
+static float AchFracao(int i)
+{
+    int a = 0, b = 0;
+    const std::string p = AchProgress(i);
+    return !p.empty() && sscanf(p.c_str(), "%d/%d", &a, &b) == 2 && b > 0 ? std::clamp(a / (float)b, 0.f, 1.f) : -1.f;
 }
 
 struct App;   // forward
@@ -2254,7 +2993,7 @@ static void ToggleFullscreenFocused()
     SetFullscreen(!gCfg.fullscreen);
 }
 
-static bool gInBattle = false;
+// (gInBattle: declared with the achievements, 20/12)
 static TelaUnica::Detector gTelaDet;                                     // (v0.8) the game's UI views (tela_unica.h)
 static TelaUnica::Momento gMomento = TelaUnica::Momento::Desconhecido;   // (v0.8) what the player is looking at now   // the Battle module is loaded (scene detector, every pass)
 // (v0.7, Astra áudio #2) ONE answer to "is it fast-forwarding now": the speed, the mute and the log all use it (the
@@ -2433,22 +3172,51 @@ static void ConfereSalvar()
         gSalvandoSlot = -1;
     }
 }
+// (0.8.1, Astra F09) the photo mode pauses the core: a save / load asked there would only happen after leaving it
+static bool FotoLigada();
+static bool RecusaNaFoto()
+{
+    if (!FotoLigada()) return false;
+    Toast(T("Saia do modo foto para salvar ou carregar um estado", "Leave photo mode to save or load a state"));
+    fprintf(stderr, "estado: recusado no modo foto\n");
+    return true;
+}
+// (0.8.1, Astra S14) a state made by another build (an Azahar emulator .cst put in the folder): the core refuses it
+// without touching the game; asked anyway, its answer used to end the session as "A emulação parou"
+static bool EstadoDeOutraCompilacao(int slot)
+{
+    return Core::GetSaveStateInfo(gProgramId, 0, (u32)slot).status == Core::SaveStateInfo::ValidationStatus::BuildMismatch;
+}
 static void SaveState(int slot)
 {
+    if (RecusaNaFoto()) return;
     if (!PedeSalvar(slot, true))
         Toast(T("Não foi possível salvar o estado agora", "Could not save the state now"));
 }
 static void LoadState(int slot)
 {
+    if (RecusaNaFoto()) return;
     auto info = Core::GetSaveStateInfo(gProgramId, 0, (u32)slot);
     if (info.time == 0) { Toast(T("O slot ", "Slot ") + std::to_string(slot) + T(" está vazio", " is empty")); return; }
+    if (EstadoDeOutraCompilacao(slot))
+    {
+        Toast(T("Esse estado foi feito por outro programa (outro emulador ou versão) e não pode ser carregado aqui",
+                "That state was made by another program (another emulator or build) and cannot be loaded here"), 5000);
+        fprintf(stderr, "estado %d: de outra compilação (%s), recusado\n", slot, info.build_name.c_str());
+        return;
+    }
     if (!EstadoDaVersao(slot))
     {
         Toast(T("Esse estado foi salvo em outra versão do jogo (antes ou depois da atualização) e não pode ser carregado",
                 "That state was saved in another version of the game (before or after the update) and cannot be loaded"), 5000);
         return;
     }
-    Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot);
+    // (0.8.1, Astra S11) "loaded" only when the core took the request (another one pending refuses it)
+    if (!Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot))
+    {
+        Toast(T("Não foi possível carregar o estado agora", "Could not load the state now"));
+        return;
+    }
     ToastT(T("CARREGADO", "LOADED"), slot == 11 ? T("Estado automático", "Automatic state") : T("Estado ", "State ") + std::to_string(slot));
 }
 static std::string SlotTextDisco(int slot);
@@ -2606,19 +3374,32 @@ static void FinishShot()
         }
         return;
     }
-    FILE* f = _wfopen(Widen(gShotFile).c_str(), L"wb");
-    if (!f) return;
-    const u32 size = (u32)gShot.size();
-    u8 h[54] = { 'B', 'M' };
-    auto put32 = [&](int at, u32 v) { memcpy(h + at, &v, 4); };
-    put32(2, 54 + size); put32(10, 54); put32(14, 40); put32(18, gShotW); put32(22, gShotH);
-    h[26] = 1; h[28] = 32; put32(34, size);
-    fwrite(h, 1, 54, f);
-    // (the Vulkan renderer hands the rows top-down; a BMP is bottom-up: written from the last row - the pictures came
-    // out upside down before)
-    const size_t row = (size_t)gShotW * 4;
-    for (u32 y = gShotH; y-- > 0;) fwrite(gShot.data() + y * row, 1, row, f);
-    fclose(f);
+    // (0.8.1, Astra V04) like the miniature: written to a temporary, every write and the close checked, and only then
+    // given its name; "saved" only when it really is (a full disk said "saved" with a broken picture before)
+    const std::string tmp = gShotFile + ".gravando";
+    bool ok = false;
+    if (FILE* f = _wfopen(Widen(tmp).c_str(), L"wb"))
+    {
+        const u32 size = (u32)gShot.size();
+        u8 h[54] = { 'B', 'M' };
+        auto put32 = [&](int at, u32 v) { memcpy(h + at, &v, 4); };
+        put32(2, 54 + size); put32(10, 54); put32(14, 40); put32(18, gShotW); put32(22, gShotH);
+        h[26] = 1; h[28] = 32; put32(34, size);
+        ok = fwrite(h, 1, 54, f) == 54;
+        // (the Vulkan renderer hands the rows top-down; a BMP is bottom-up: written from the last row - the pictures
+        // came out upside down before)
+        const size_t row = (size_t)gShotW * 4;
+        for (u32 y = gShotH; y-- > 0 && ok;) ok = fwrite(gShot.data() + y * row, 1, row, f) == row;
+        ok = fclose(f) == 0 && ok;
+        ok = ok && FileUtil::Rename(tmp, gShotFile);
+        if (!ok) FileUtil::Delete(tmp);
+    }
+    if (!ok)
+    {
+        fprintf(stderr, "captura: NÃO foi salva (%s)\n", gShotFile.c_str());
+        if (!getenv("PORTE_HIDDEN")) Toast(T("A captura não foi salva (disco cheio ou sem permissão?)", "The screenshot was not saved (disk full or no permission?)"), 4000);
+        return;
+    }
     if (!getenv("PORTE_HIDDEN")) Toast(T("Captura salva em ", "Screenshot saved to ") + gShotFile.substr(gShotFile.find_last_of('\\') + 1));
 }
 // ---------------------------------------------------------------------------
@@ -2639,6 +3420,7 @@ struct PhotoState
     bool dragging = false;
 };
 static PhotoState gPhoto;
+static bool FotoLigada() { return gPhoto.on; }
 static double NowSec();
 static void PhotoApply()
 {
@@ -2706,21 +3488,22 @@ static void PhotoTick()
     const float dt = (float)std::clamp(now - gPhoto.lastT, 0.0, 0.1);
     gPhoto.lastT = now;
     const Uint8* k = SDL_GetKeyboardState(nullptr);
-    const bool fast = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+    (void)k;
+    const bool fast = TeclaSegura(TF_Rapido);   // (20/12: the keys of Controles > Teclas do modo foto)
     const float speed = (fast ? 600.f : 150.f) * dt / gPhoto.zoom;   // (game units per second)
     const float turn = 1.2f * dt / gPhoto.zoom;
-    if (k[SDL_SCANCODE_LEFT]) gPhoto.yaw += turn;
-    if (k[SDL_SCANCODE_RIGHT]) gPhoto.yaw -= turn;
-    if (k[SDL_SCANCODE_UP]) gPhoto.pitch += turn;
-    if (k[SDL_SCANCODE_DOWN]) gPhoto.pitch -= turn;
+    if (TeclaSegura(TF_GiraEsq)) gPhoto.yaw += turn;
+    if (TeclaSegura(TF_GiraDir)) gPhoto.yaw -= turn;
+    if (TeclaSegura(TF_GiraCima)) gPhoto.pitch += turn;
+    if (TeclaSegura(TF_GiraBaixo)) gPhoto.pitch -= turn;
     gPhoto.pitch = std::clamp(gPhoto.pitch, -1.5f, 1.5f);
     float mv[3] = { 0, 0, 0 };   // in the turned camera's axes: x right, y up, z back
-    if (k[SDL_SCANCODE_W]) mv[2] -= speed;
-    if (k[SDL_SCANCODE_S]) mv[2] += speed;
-    if (k[SDL_SCANCODE_A]) mv[0] -= speed;
-    if (k[SDL_SCANCODE_D]) mv[0] += speed;
-    if (k[SDL_SCANCODE_SPACE]) mv[1] += speed;
-    if (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]) mv[1] -= speed;
+    if (TeclaSegura(TF_Frente)) mv[2] -= speed;
+    if (TeclaSegura(TF_Tras)) mv[2] += speed;
+    if (TeclaSegura(TF_Esq)) mv[0] -= speed;
+    if (TeclaSegura(TF_Dir)) mv[0] += speed;
+    if (TeclaSegura(TF_Subir)) mv[1] += speed;
+    if (TeclaSegura(TF_Descer)) mv[1] -= speed;
     PhotoPad(dt, speed, turn, mv);
     if (!gPhoto.on) return;   // (B on the controller left the photo mode)
     if (mv[0] || mv[1] || mv[2])
@@ -2739,18 +3522,18 @@ static bool PhotoEvent(const SDL_Event& e)
     switch (e.type)
     {
     case SDL_KEYDOWN:
-        switch (e.key.keysym.scancode)
-        {
-        case SDL_SCANCODE_ESCAPE: StopPhoto(); return true;
-        case SDL_SCANCODE_H: if (!e.key.repeat) gPhoto.hideHud = !gPhoto.hideHud; return true;
-        case SDL_SCANCODE_BACKSPACE: PhotoReset(); return true;
-        case SDL_SCANCODE_W: case SDL_SCANCODE_A: case SDL_SCANCODE_S: case SDL_SCANCODE_D: case SDL_SCANCODE_SPACE:
-        case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT:
-        case SDL_SCANCODE_UP: case SDL_SCANCODE_DOWN: case SDL_SCANCODE_LEFT: case SDL_SCANCODE_RIGHT:
-            return true;   // (read every pass in PhotoTick)
-        default: return false;   // shortcuts (F12 picture, F9 leave...) go on
-        }
-    case SDL_KEYUP: return true;
+    {
+        const int sc = e.key.keysym.scancode;
+        if (sc == SDL_SCANCODE_ESCAPE) { StopPhoto(); return true; }   // (always Esc)
+        if (EhTecla(TF_Interface, sc)) { if (!e.key.repeat) gPhoto.hideHud = !gPhoto.hideHud; return true; }
+        if (EhTecla(TF_Camera, sc)) { PhotoReset(); return true; }
+        for (int t = TF_Frente; t <= TF_GiraBaixo; t++) if (EhTecla(t, sc)) return true;   // (read every pass in PhotoTick)
+        return false;   // shortcuts (F12 picture, F9 leave...) go on
+    }
+    case SDL_KEYUP:
+        // (0.8.1, Astra F04) letting go of a held shortcut (turbo, peek) goes on to the normal handling: eaten here,
+        // a Tab held before the photo left the turbo on (and the sound muted) after it
+        return e.key.keysym.scancode != gCfg.hot[H_Turbo] && e.key.keysym.scancode != gCfg.hot[H_Espiar];
     case SDL_MOUSEWHEEL: gPhoto.zoom = std::clamp(gPhoto.zoom * (e.wheel.y > 0 ? 1.1f : 1 / 1.1f), 0.5f, 6.0f); return true;
     case SDL_MOUSEBUTTONDOWN: if (e.button.button == SDL_BUTTON_RIGHT) gPhoto.dragging = true; return true;
     case SDL_MOUSEBUTTONUP: if (e.button.button == SDL_BUTTON_RIGHT) gPhoto.dragging = false; return true;
@@ -2815,9 +3598,18 @@ static void StartLayoutEdit()
         const auto& b = L.bottom_screen;
         u16 r[8] = { (u16)t.left, (u16)t.top, (u16)std::max(40u, t.right - t.left), (u16)std::max(24u, t.bottom - t.top),
                      (u16)b.left, (u16)b.top, (u16)std::max(32u, b.right - b.left), (u16)std::max(24u, b.bottom - b.top) };
-        if (L.bottom_screen.right <= L.bottom_screen.left)   // (only one screen shown: the bottom one gets a corner)
+        // (0.8.1, Astra F07) which screens are SHOWN comes from the layout's flags: a single-screen layout computes a
+        // full-size rectangle for the hidden screen too (before, that one became a second big screen right on top of
+        // the visible one). The hidden one starts small in a corner: the bottom one bottom right, the top one top left
+        const bool cimaVisivel = L.top_screen_enabled && t.right > t.left;
+        const bool baixoVisivel = L.bottom_screen_enabled && b.right > b.left;
+        if (!baixoVisivel)
         {
             r[6] = (u16)(L.width / 4); r[7] = (u16)(r[6] * 3 / 4); r[4] = (u16)(L.width - r[6] - 10); r[5] = (u16)(L.height - r[7] - 10);
+        }
+        else if (!cimaVisivel)
+        {
+            r[2] = (u16)(L.width / 4); r[3] = (u16)(r[2] * 3 / 5); r[0] = 10; r[1] = 10;
         }
         EditSet(r);
         lo.SetValue(Settings::LayoutOption::CustomLayout);
@@ -2825,6 +3617,12 @@ static void StartLayoutEdit()
     }
     gEdit.on = true;
     gEdit.drag = -1;
+    {
+        u16 r[8];
+        EditGet(r);
+        fprintf(stderr, "editor: aberto (disposição antes %d): cima %d,%d %dx%d  baixo %d,%d %dx%d\n", gEdit.layoutBefore,
+                r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+    }
 }
 static void TelaUnicaAplica(bool forcar);
 static void StopLayoutEdit(bool keep)
@@ -2888,8 +3686,8 @@ static void IniciaEditorCena()
     gEdit.sel = 1;
     gEdit.ajuda = false;
     Core::System::GetInstance().GPU().Renderer().UpdateCurrentFramebufferLayout();
-    Toast(T("Arraste e redimensione as telas. Enter salva para esta cena, Esc cancela. F1 mostra todos os controles",
-            "Drag and resize the screens. Enter saves for this scene, Esc cancels. F1 shows all the controls"), 6000);
+    Toast(T("Arraste e redimensione as telas. ", "Drag and resize the screens. ") + TeclaNome(TE_Salvar) + T(" salva para esta cena, Esc cancela. ", " saves for this scene, Esc cancels. ") +
+          TeclaNome(TE_Ajuda) + T(" mostra todos os controles", " shows all the controls"), 6000);
 }
 // its mouse and keys (true: used here)
 static bool LayoutEditEvent(const SDL_Event& e)
@@ -2897,9 +3695,9 @@ static bool LayoutEditEvent(const SDL_Event& e)
     if (!gEdit.on) return false;
     if (e.type == SDL_KEYDOWN)
     {
-        if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) { StopLayoutEdit(true); return true; }
-        if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) { StopLayoutEdit(false); return true; }
-        if (e.key.keysym.scancode == SDL_SCANCODE_F)   // (v0.8) the screen under the mouse fills the whole window
+        if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) { StopLayoutEdit(false); return true; }   // (always Esc)
+        if (EhTecla(TE_Salvar, e.key.keysym.scancode)) { StopLayoutEdit(true); return true; }
+        if (EhTecla(TE_Encher, e.key.keysym.scancode))   // (v0.8) the screen under the mouse fills the whole window
         {
             int mx, my;
             SDL_GetMouseState(&mx, &my);
@@ -2920,13 +3718,13 @@ static bool LayoutEditEvent(const SDL_Event& e)
             Toast(k == 0 ? T("Tela de cima na janela inteira", "Top screen fills the window") : T("Tela de baixo na janela inteira", "Bottom screen fills the window"));
             return true;
         }
-        if (!gEdit.cena.empty() && e.key.keysym.scancode == SDL_SCANCODE_C)   // (v0.8) which screen goes over the other
+        if (!gEdit.cena.empty() && EhTecla(TE_Camada, e.key.keysym.scancode))   // (v0.8) which screen goes over the other
         {
             gEdit.camada ^= 1;
             Toast(gEdit.camada ? T("Camada: a tela de cima fica por cima", "Layer: the top screen goes over") : T("Camada: a tela de baixo fica por cima", "Layer: the bottom screen goes over"));
             return true;
         }
-        if (!gEdit.cena.empty() && e.key.keysym.scancode == SDL_SCANCODE_O)   // (v0.8) hide a screen in this scene
+        if (!gEdit.cena.empty() && EhTecla(TE_Ocultar, e.key.keysym.scancode))   // (v0.8) hide a screen in this scene
         {
             gEdit.ocultar = (gEdit.ocultar + 1) % 3;
             Toast(gEdit.ocultar == 1 ? T("Nesta cena: tela de baixo escondida", "In this scene: bottom screen hidden")
@@ -2936,51 +3734,51 @@ static bool LayoutEditEvent(const SDL_Event& e)
         }
         // (16/12) more controls (F1 lists them all on the screen)
         const SDL_Scancode sc = e.key.keysym.scancode;
-        const bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+        const bool shift = TeclaSegura(TE_Rapido);
         const auto& L0 = gWindow.GetFramebufferLayout();
         auto aplica = [] { ApplyLive(); Core::System::GetInstance().GPU().Renderer().UpdateCurrentFramebufferLayout(); };
-        if (sc == SDL_SCANCODE_F1) { gEdit.ajuda = !gEdit.ajuda; return true; }
-        if (sc == SDL_SCANCODE_TAB)
+        if (EhTecla(TE_Ajuda, sc)) { gEdit.ajuda = !gEdit.ajuda; return true; }
+        if (EhTecla(TE_Tela, sc))
         {
             gEdit.sel ^= 1;
-            Toast(gEdit.sel ? T("Setas, H e V mexem na tela de baixo", "Arrows, H and V move the bottom screen") : T("Setas, H e V mexem na tela de cima", "Arrows, H and V move the top screen"));
+            Toast(gEdit.sel ? T("Agora você mexe na tela de baixo", "Now you move the bottom screen") : T("Agora você mexe na tela de cima", "Now you move the top screen"));
             return true;
         }
-        if (sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_RIGHT || sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_DOWN)
+        if (EhTecla(TE_Esq, sc) || EhTecla(TE_Dir, sc) || EhTecla(TE_Cima, sc) || EhTecla(TE_Baixo, sc))
         {
             u16 r[8];
             EditGet(r);
             const int k = gEdit.sel, step = shift ? 10 : 1;
             int x = r[k * 4], y = r[k * 4 + 1];
-            if (sc == SDL_SCANCODE_LEFT) x -= step; else if (sc == SDL_SCANCODE_RIGHT) x += step;
-            else if (sc == SDL_SCANCODE_UP) y -= step; else y += step;
+            if (EhTecla(TE_Esq, sc)) x -= step; else if (EhTecla(TE_Dir, sc)) x += step;
+            else if (EhTecla(TE_Cima, sc)) y -= step; else y += step;
             r[k * 4] = (u16)std::clamp(x, 0, std::max(0, (int)L0.width - 20));
             r[k * 4 + 1] = (u16)std::clamp(y, 0, std::max(0, (int)L0.height - 20));
             EditSet(r);
             aplica();
             return true;
         }
-        if (sc == SDL_SCANCODE_H || sc == SDL_SCANCODE_V)   // centred across / up and down
+        if (EhTecla(TE_CentroH, sc) || EhTecla(TE_CentroV, sc))   // centred across / up and down
         {
             u16 r[8];
             EditGet(r);
             const int k = gEdit.sel;
-            if (sc == SDL_SCANCODE_H) r[k * 4] = (u16)std::max(0, ((int)L0.width - r[k * 4 + 2]) / 2);
+            if (EhTecla(TE_CentroH, sc)) r[k * 4] = (u16)std::max(0, ((int)L0.width - r[k * 4 + 2]) / 2);
             else r[k * 4 + 1] = (u16)std::max(0, ((int)L0.height - r[k * 4 + 3]) / 2);
             EditSet(r);
             aplica();
             return true;
         }
-        if (sc == SDL_SCANCODE_LEFTBRACKET || sc == SDL_SCANCODE_RIGHTBRACKET)   // the bottom screen's opacity
+        if (EhTecla(TE_OpacMenos, sc) || EhTecla(TE_OpacMais, sc))   // the bottom screen's opacity
         {
             auto& op = Settings::values.custom_second_layer_opacity;
-            const int v = std::clamp((int)op.GetValue() + (sc == SDL_SCANCODE_RIGHTBRACKET ? 5 : -5), 10, 100);
+            const int v = std::clamp((int)op.GetValue() + (EhTecla(TE_OpacMais, sc) ? 5 : -5), 10, 100);
             op.SetValue((u16)v);
             aplica();
             Toast(T("Opacidade da tela de baixo: ", "Bottom screen opacity: ") + std::to_string(v) + "%");
             return true;
         }
-        if (!gEdit.cena.empty() && sc == SDL_SCANCODE_BACKSPACE)   // the whole bottom screen again (no crop)
+        if (!gEdit.cena.empty() && EhTecla(TE_SemRecorte, sc))   // the whole bottom screen again (no crop)
         {
             gEdit.crop[0] = gEdit.crop[1] = 0; gEdit.crop[2] = gEdit.crop[3] = 1;
             std::copy(gEdit.crop, gEdit.crop + 4, Layout::g_porte_recorte);
@@ -2992,7 +3790,7 @@ static bool LayoutEditEvent(const SDL_Event& e)
             Toast(T("Recorte tirado: a tela de baixo inteira", "Crop removed: the whole bottom screen"));
             return true;
         }
-        if (!gEdit.cena.empty() && sc == SDL_SCANCODE_R) return true;   // (R is held for the crop: not for the game)
+        if (!gEdit.cena.empty() && EhTecla(TE_Recorte, sc)) return true;   // (held for the crop: not for the game)
         return false;
     }
     if (e.type != SDL_MOUSEBUTTONDOWN && e.type != SDL_MOUSEBUTTONUP && e.type != SDL_MOUSEMOTION && e.type != SDL_MOUSEWHEEL) return false;
@@ -3007,7 +3805,7 @@ static bool LayoutEditEvent(const SDL_Event& e)
     const auto& L = gWindow.GetFramebufferLayout();
     // (16/12) R + drag over the bottom screen = show only that part of it (crop, like the minimap); the screen takes the
     // part's shape. A part of a part works (it narrows what is shown now)
-    const bool rHeld = !gEdit.cena.empty() && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_R];
+    const bool rHeld = !gEdit.cena.empty() && TeclaSegura(TE_Recorte);
     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && rHeld && under == 1)
     {
         gEdit.cropDrag = true;
@@ -3038,7 +3836,7 @@ static bool LayoutEditEvent(const SDL_Event& e)
         EditSet(r);
         ApplyLive();
         Core::System::GetInstance().GPU().Renderer().UpdateCurrentFramebufferLayout();
-        Toast(T("Recorte aplicado (Backspace volta a tela inteira)", "Crop applied (Backspace shows the whole screen again)"));
+        Toast(T("Recorte aplicado (", "Crop applied (") + TeclaNome(TE_SemRecorte) + T(" volta a tela inteira)", " shows the whole screen again)"));
         return true;
     }
     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && under >= 0)
@@ -3212,7 +4010,12 @@ static void ApplyInterp()
 #endif
 }
 
-static void ReiniciaJogo() { gModNoBoot = ModActiveNameDisco(); Core::System::GetInstance().SendSignal(Core::System::Signal::Reset); }
+static void ReiniciaJogo()
+{
+    if (Jogos::gAtual) ModMonta(gProgramId, Jogos::gAtual->nome);   // (0.9) the mods on the list, built before the reload
+    gModNoBoot = ModActiveNameDisco();
+    Core::System::GetInstance().SendSignal(Core::System::Signal::Reset);
+}
 
 // (v0.8) Tela única: the layout follows the moment the game's UI reports (gMomento, tela_unica.h):
 //   only the top screen     - walking, the battle turn, surfing (the bottom screen is a map / an empty background)
@@ -3618,26 +4421,36 @@ static std::vector<MenuItem> BuildItems(int page)
         {
             it.push_back(Titulo(T("MODS", "MODS")));
             it.back().selo = S_Instavel;   // (16/12) the mods manager: unstable (user, 16/12)
-            const std::string active = ModActiveName();
+            // (0.9) several at once: Enter turns a mod on / off, left / right moves it up / down the list (the first wins
+            // when two change the same file). It takes effect when the game restarts (Início > Reiniciar)
             const std::vector<std::string> mods = ModList();   // (one list: begin / end of two different temporaries crashed)
-            // (16/12) "Ativo" only when the game started with it; chosen but not restarted yet = "Ativo ao reiniciar"
-            const std::string rotAtivo = active == gModNoBoot ? T("Ativo", "Active") : T("Ativo ao reiniciar", "Active after restart");
-            it.push_back({ T("Jogo original (sem mod)", "Original game (no mod)"), active.empty() ? rotAtivo : "", nullptr,
-                           [] { if (ModSet("")) Toast(T("Sem mod: reinicie o jogo (Início > Reiniciar)", "No mod: restart the game (Home > Restart)")); }, false,
-                           T("Trocar de mod vale ao reiniciar o jogo.", "Changing the mod takes effect when the game restarts.") });
-            if (!active.empty() && std::find(mods.begin(), mods.end(), active) == mods.end())
-                it.push_back({ active, ModTemRomfs(ModActiveDir()) ? rotAtivo : T("Ativo, mas sem romfs", "Active, but no romfs"), nullptr, nullptr, false,
-                               ModTemRomfs(ModActiveDir()) ? T("O mod que está em uso agora", "The mod in use now")
-                                                           : T("Este mod não tem a pasta romfs dentro: o jogo não muda", "This mod has no romfs folder inside: the game does not change") });
-            for (const std::string& m : mods)
+            const std::vector<std::string> ativos = Mods::LeAtivos(ModLibDir());
+            const bool mudou = ModActiveName() != gModNoBoot;
+            it.push_back({ T("Mods ligados", "Mods on"), ativos.empty() ? T("nenhum (jogo original)", "none (original game)") : std::to_string(ativos.size()) +
+                           (mudou ? T(" · vale ao reiniciar", " · after restart") : ""), nullptr, nullptr, false,
+                           T("Ligue quantos quiser. Quando dois mudam o mesmo arquivo, ganha o que está mais acima (1º). Mudanças valem ao reiniciar o jogo (Início > Reiniciar).",
+                             "Turn on as many as you like. When two change the same file, the one higher up (1st) wins. Changes take effect when the game restarts (Home > Restart).") });
+            if (!ativos.empty())
+                it.push_back({ T("Desligar todos", "Turn all off"), "", nullptr, [] { if (ModSet("")) Toast(T("Sem mods: reinicie o jogo (Início > Reiniciar)", "No mods: restart the game (Home > Restart)")); }, false,
+                               T("Volta ao jogo original no próximo reinício.", "Back to the original game at the next restart.") });
+            // the ones on first (in their order), then the rest of the library
+            std::vector<std::string> ordem = ativos;
+            for (const std::string& m : mods) if (std::find(ordem.begin(), ordem.end(), m) == ordem.end()) ordem.push_back(m);
+            for (const std::string& m : ordem)
             {
                 const fs_m::path dir = ModLibDir() / fs_m::path(Widen(m));
+                const auto pos = std::find(ativos.begin(), ativos.end(), m);
+                const bool ligado = pos != ativos.end();
                 const bool code = ModHasCode(dir), semRomfs = !code && !ModTemRomfs(dir);
-                it.push_back({ m, code ? T("tem código: não funciona", "has code: will not work") : semRomfs ? T("falta a pasta romfs", "romfs folder missing") : T("Ligar", "Turn on"), nullptr,
-                               [m] { if (ModSet(m)) Toast(T("Mod ligado: reinicie o jogo (Início > Reiniciar)", "Mod on: restart the game (Home > Restart)"));
+                std::string val = ligado ? T("Ligado · ", "On · ") + std::to_string(pos - ativos.begin() + 1) + "º"
+                                         : code ? T("tem código: não funciona", "has code: will not work") : semRomfs ? T("falta a pasta romfs", "romfs folder missing") : T("Desligado", "Off");
+                it.push_back({ m, val,
+                               ligado ? std::function<void(int)>([m](int d) { ModMove(m, d); }) : std::function<void(int)>(),
+                               [m] { if (ModAlterna(m)) Toast(T("Mods mudaram: reinicie o jogo (Início > Reiniciar)", "Mods changed: restart the game (Home > Restart)"));
                                      else if (!gModErro.empty()) Toast(gModErro, 6000); }, false,
                                semRomfs ? T("O jogo só lê o mod pela pasta romfs: NomeDoMod\\romfs\\...", "The game only reads the mod through its romfs folder: ModName\\romfs\\...")
-                                        : T("Liga este mod (o que estava ativo volta para a biblioteca)", "Turns this mod on (the active one goes back to the library)") });
+                                        : ligado ? T("Enter desliga. Setas: sobe ou desce na lista (o de cima ganha nos conflitos).", "Enter turns it off. Arrows: up or down the list (the one above wins conflicts).")
+                                                 : T("Enter liga (entra no fim da lista).", "Enter turns it on (it goes to the end of the list).") });
             }
             it.push_back({ T("Abrir a pasta de mods", "Open the mods folder"), "", nullptr, [] { ModReadme(); OpenPath(Narrow(ModLibDir().wstring())); }, false,
                            T("Uma pasta por mod, com a pasta romfs do mod dentro. Mods de código (exefs) não funcionam aqui", "One folder per mod, with the mod's romfs folder inside. Code mods (exefs) do not work here") });
@@ -3833,6 +4646,40 @@ static std::vector<MenuItem> BuildItems(int page)
 
         // --- image ---
         it.push_back(Header(T("Imagem", "Image")));
+        // (21/12) the graphics card, only on PCs with two or more; applies the next time the game opens (the renderer is
+        // made once - a load state remakes it, and a card change in the middle of that is not wanted)
+        if (PlacasVideo::Reais(gPlacas) >= 2)
+        {
+            static std::vector<std::string> po, uu, nn;   // the choices, and each one's UUID / name ("" = automatic)
+            po.clear(); uu.clear(); nn.clear();
+            const int rec = PlacasVideo::Recomendada(gPlacas);
+            po.push_back(T("Automática (", "Automatic (") + gPlacas[rec].nome + ")");
+            uu.push_back(""); nn.push_back("");
+            int cur = 0;
+            for (const auto& p : gPlacas)
+            {
+                if (p.tipo == 4) continue;
+                std::string n = p.nome + " (" + (EN() ? p.TipoEn() : p.TipoPt());
+                if (p.Dedicada() && p.Vram()) n += ", " + GBl(p.Vram());
+                po.push_back(n + ")");
+                uu.push_back(p.Uuid()); nn.push_back(p.nome);
+                if ((!gCfg.placaUuid.empty() && p.Uuid() == gCfg.placaUuid) || (gCfg.placaUuid.empty() && !gCfg.placaNome.empty() && p.nome == gCfg.placaNome))
+                    cur = (int)po.size() - 1;
+            }
+            auto escolhe = [](int k) {
+                k = std::clamp(k, 0, (int)po.size() - 1);
+                gCfg.placaUuid = uu[k]; gCfg.placaNome = nn[k]; gCfg.placaPerguntada = true;
+                SaveConfig();
+                Toast(T("Placa de vídeo: vale quando o jogo abrir de novo", "Graphics card: applies when the game opens again"), 4000);
+            };
+            const int usada = PlacasVideo::Escolhe(gPlacas, gCfg.placaUuid, gCfg.placaNome);
+            it.push_back({ T("Placa de vídeo", "Graphics card"), po[cur],
+                           [cur, escolhe](int d) { escolhe((cur + d + (int)po.size()) % (int)po.size()); }, nullptr, false,
+                           T("Qual placa desenha o jogo. Automática = a dedicada (a mais forte). A integrada usa a memória do PC e é mais lenta. Vale quando o jogo abrir de novo",
+                             "Which card draws the game. Automatic = the dedicated one (the strongest). Integrated graphics share the PC's memory and are slower. Applies when the game opens again") });
+            it.back().opts = po; it.back().optIdx = cur; it.back().pick = escolhe; it.back().def = po[0];   // (Delete: back to Automática)
+            if (usada != gPlacaUsada) it.back().sub = T("Vale ao abrir o jogo de novo", "Applies when the game opens again");
+        }
         {
             const u32 f = v.resolution_factor.GetValue();
             const u32 autoF = std::max(1u, gWindow.GetFramebufferLayout().GetScalingRatio());
@@ -3888,6 +4735,12 @@ static std::vector<MenuItem> BuildItems(int page)
         static const char* tf[] = { "Nenhum", "Anime4K", "Bicúbico", "ScaleForce", "xBRZ", "MMPX" };
         static const char* tfEn[] = { "None", "Anime4K", "Bicubic", "ScaleForce", "xBRZ", "MMPX" };
         it.push_back({ T("Filtro de texturas", "Texture filter"), (EN() ? tfEn : tf)[(int)v.texture_filter.GetValue()], Cycle(v.texture_filter, 6) }); OptsArr(it.back(), EN() ? tfEn : tf, 6, (int)v.texture_filter.GetValue());
+        // (21/12, 0.9, issue #34) the filters made halos around the letters: the font sheet is left out of them
+        it.push_back({ T("Textos nítidos", "Sharp text"), OnOff(gCfg.textosNitidos),
+                       [](int) { gCfg.textosNitidos = !gCfg.textosNitidos; Common::g_porte_textos_nitidos = gCfg.textosNitidos; }, nullptr, false,
+                       T("Com o xBRZ, as letras passam por ele em modo texto: bordas nítidas e lisas, sem halo nem degraus",
+                         "With xBRZ, the letters go through it in text mode: sharp, smooth edges, no halos or steps") });
+        it.back().def = T("Ligado", "On");
         static const char* ts[] = { "Do jogo", "Pixelado", "Suave" };
         static const char* tsEn[] = { "Game controlled", "Nearest", "Linear" };
         it.push_back({ T("Amostragem de texturas", "Texture sampling"), (EN() ? tsEn : ts)[(int)v.texture_sampling.GetValue()], Cycle(v.texture_sampling, 3) }); OptsArr(it.back(), EN() ? tsEn : ts, 3, (int)v.texture_sampling.GetValue());
@@ -4356,46 +5209,107 @@ static std::vector<MenuItem> BuildItems(int page)
 
     case P_Trophies:
     {
-        int n = 0;
-        for (int i = 0; i < kAchCount; i++) n += gAch.got.count(kAch[i].id) ? 1 : 0;
-        const std::string how = gAch.live ? T("Lidas ao vivo da memória do jogo: aparecem na hora em que acontecem.",
-                                              "Read live from the game's memory: they show up the moment they happen.")
+        // (20/12) the summary (ring, the four difficulties, the last one), the filters, then the cards of each difficulty in
+        // the story's order (2 columns) and the options at the end. Ultra-only ones appear only in Ultra Sun / Ultra Moon
+        int n = 0, tot = 0, nd = 0, td = 0;
+        for (int i = 0; i < kAchCount; i++)
+        {
+            if (!AchAplica(i)) continue;
+            const bool has = gAch.got.count(kAch[i].id) != 0;
+            if (AchDesafio(i)) { td++; nd += has; continue; }   // (20/12) the challenges: extra, apart
+            tot++;
+            n += has;
+        }
+        const std::string how = gAch.live ? T("Lidas ao vivo da memória do jogo: aparecem na hora em que acontecem na história.",
+                                              "Read live from the game's memory: they show up the moment they happen in the story.")
                                           : T("Esperando o jogo carregar o save para ler o progresso.",
                                               "Waiting for the game to load the save to read the progress.");
-        it.push_back({ T("Desbloqueadas", "Unlocked"), std::to_string(n) + " / " + std::to_string(kAchCount), nullptr, nullptr, false, how });
-        it.back().kind = K_Progress;
-        it.back().bar = kAchCount ? n / (float)kAchCount : 0.f;
-        // (0.5) RECENTES (the unlocked ones, newest first), then AINDA FALTAM (with how far along each is)
-        std::vector<int> ordem;
-        for (int i = 0; i < kAchCount; i++) if (gAch.got.count(kAch[i].id)) ordem.push_back(i);
-        std::sort(ordem.begin(), ordem.end(), [](int a, int b) { return gAch.got.at(kAch[a].id) > gAch.got.at(kAch[b].id); });
-        const size_t nGot = ordem.size();
-        for (int i = 0; i < kAchCount; i++) if (!gAch.got.count(kAch[i].id)) ordem.push_back(i);
-        for (size_t q = 0; q < ordem.size(); q++)
         {
-            const int i = ordem[q];
-            if (q == 0 && nGot) it.push_back(Titulo(T("RECENTES", "RECENT")));
-            if (q == nGot) it.push_back(Titulo(T("AINDA FALTAM", "STILL TO GO")));
-            auto g = gAch.got.find(kAch[i].id);
-            std::string val;
-            if (g != gAch.got.end())
-            {
-                const time_t t = (time_t)g->second;
-                tm lt {};
-                localtime_s(&lt, &t);
-                char d[32];
-                strftime(d, sizeof(d), EN() ? "%Y-%m-%d" : "%d/%m/%Y", &lt);
-                val = d;
-            }
-            else
-            {
-                val = AchProgress(i);
-                if (val.empty()) val = T("bloqueada", "locked");
-            }
-            const bool has = g != gAch.got.end();
-            it.push_back({ PadIcon((has ? kIconAch : kIconAchLocked) + i) + " " + AchName(i), val, nullptr,
-                           has ? std::function<void()>([] {}) : nullptr, false, AchTierName(i) + "  ·  " + AchDesc(i) });   // (unlocked: drawn bright)
+            MenuItem m;
+            m.label = T("Sua jornada em Alola", "Your journey in Alola");
+            m.value = std::to_string(n) + " / " + std::to_string(tot);
+            m.bar = tot ? n / (float)tot : 0.f;
+            m.kind = K_AchSum;
+            m.hint = how + T(" Normal: o começo da jornada. Avançado: o meio e o fim da história. Lendário: os grandes momentos. "
+                             "Mestre de Alola: todas as outras.",
+                             " Normal: the start of the journey. Advanced: the middle and the end of the story. Legendary: the big moments. "
+                             "Alola Master: all the others.");
+            it.push_back(std::move(m));
         }
+        {   // the filters
+            const int cont[4] = { tot + td, n + nd, tot + td - n - nd, td };
+            const char* const nomes[4][2] = { { "Todas", "All" }, { "Desbloqueadas", "Unlocked" }, { "Faltam", "To go" }, { "Desafios", "Challenges" } };
+            for (int f = 0; f < (td ? 4 : 3); f++)
+            {
+                MenuItem m;
+                m.label = EN() ? nomes[f][1] : nomes[f][0];
+                m.value = std::to_string(cont[f]);
+                m.kind = K_Filtro;
+                m.estilo = gAchFiltro == f ? 1 : 0;
+                m.slot = f;
+                m.activate = [f] { gAchFiltro = f; };
+                m.hint = f == 0 ? T("Mostra todas as conquistas deste jogo.", "Shows every achievement of this game.")
+                       : f == 1 ? T("Só as que você já desbloqueou, com a data.", "Only the ones you already unlocked, with the date.")
+                       : f == 2 ? T("Só as que ainda faltam, com quanto já andou.", "Only the ones still to go, with how far along you are.")
+                                : T("Os desafios: extras, fora dos 100% e do Mestre de Alola.", "The challenges: extras, outside the 100% and the Alola Master.");
+                it.push_back(std::move(m));
+            }
+        }
+        if (gAchFiltro == 3 && !td) gAchFiltro = 0;
+        int mostradas = 0;
+        for (int t = 0; t < 5; t++)   // (20/12) 4 = the challenges, last
+        {
+            if (gAchFiltro == 3 && t != 4) continue;
+            std::vector<int> lista;
+            int nt = 0, tt = 0;
+            for (int i = 0; i < kAchCount; i++)
+            {
+                if (!AchAplica(i) || AchTier(i) != t) continue;
+                const bool has = gAch.got.count(kAch[i].id) != 0;
+                tt++; nt += has;
+                if (gAchFiltro == 0 || gAchFiltro == 3 || (gAchFiltro == 1) == has) lista.push_back(i);
+            }
+            if (lista.empty()) continue;
+            it.push_back(Titulo((t == 4 ? std::string(T("Desafios (extra)", "Challenges (extra)")) : AchTierNameOf(t)) + "  ·  " + std::to_string(nt) + "/" + std::to_string(tt)));
+            for (int i : lista)
+            {
+                const bool has = gAch.got.count(kAch[i].id) != 0;
+                MenuItem m;
+                m.label = AchName(i);
+                m.kind = K_Ach;
+                m.slot = i;
+                m.estilo = has ? 1 : 0;
+                m.value = has ? AchData(i, false) : AchProgress(i);
+                m.bar = has ? -1.f : AchFracao(i);
+                m.hint = AchDesc(i);
+                m.def = has ? AchData(i, true) : std::string();
+                it.push_back(std::move(m));
+                mostradas++;
+            }
+        }
+        if (!mostradas)
+            it.push_back(Paragrafo(gAchFiltro == 1 ? T("Nenhuma ainda: a primeira vem logo no começo da jornada.", "None yet: the first one comes right at the start of the journey.")
+                                                   : T("Nenhuma faltando: você desbloqueou todas!", "None to go: you unlocked them all!")));
+        it.push_back(Titulo(T("OPÇÕES", "OPTIONS")));
+        static const char* kAvisoPt[3] = { "Completo", "Discreto", "Desligado" };
+        static const char* kAvisoEn[3] = { "Full", "Quiet", "Off" };
+        it.push_back({ T("Avisos de conquista", "Achievement notices"), EN() ? kAvisoEn[gCfg.achAviso] : kAvisoPt[gCfg.achAviso],
+                       [](int d) { gCfg.achAviso = (gCfg.achAviso + (d < 0 ? 2 : 1)) % 3; SaveConfig(); }, nullptr, false,
+                       T("Completo: o aviso e o som de cada nível. Discreto: só o aviso, sem som. Desligado: nada aparece (as conquistas continuam sendo desbloqueadas).",
+                         "Full: the notice and the sound of each difficulty. Quiet: only the notice, no sound. Off: nothing shows (achievements are still unlocked).") });
+        it.back().opts = { T("Completo", "Full"), T("Discreto", "Quiet"), T("Desligado", "Off") };
+        it.back().optIdx = gCfg.achAviso;
+        it.back().pick = [](int i) { gCfg.achAviso = std::clamp(i, 0, 2); SaveConfig(); };
+        it.push_back({ T("Ouvir o som de cada nível", "Hear each difficulty's sound"), "", nullptr, [] {
+                           static int t = 0;
+                           AchSom::Toca(t, std::max(0.35f, Settings::Volume()), gDataDir);
+                           Toast(T("Som: ", "Sound: ") + AchTierNameOf(t));
+                           t = (t + 1) % 4; }, false,
+                       T("Toca um nível a cada clique (Normal, Avançado, Lendário, Mestre). Para usar os seus sons, ponha conquista_normal.wav, "
+                         "conquista_avancado.wav, conquista_lendario.wav e conquista_mestre.wav na pasta sons\\ dos dados do jogo e reabra o jogo.",
+                         "Plays one difficulty per click (Normal, Advanced, Legendary, Master). To use your own sounds, put conquista_normal.wav, "
+                         "conquista_avancado.wav, conquista_lendario.wav and conquista_mestre.wav in the sons\\ folder of the game's data and reopen the game.") });
+        it.back().kind = K_Action;
         break;
     }
 
@@ -4463,6 +5377,20 @@ static std::vector<MenuItem> BuildItems(int page)
                                T("Enter e depois a tecla (Esc cancela). Esc e F1 sempre abrem o menu", "Enter, then the key (Esc cancels). Esc and F1 always open the menu") });
             it.push_back({ T("Restaurar atalhos padrão", "Restore default shortcuts"), "", nullptr, [] {
                 std::copy(std::begin(kDefaultHot), std::end(kDefaultHot), gCfg.hot); SaveConfig(); Toast(T("Atalhos restaurados", "Shortcuts restored")); } });
+        }
+        // (20/12, issue #34) every key of the screen editor and of the photo mode (Esc is fixed: cancels / leaves)
+        for (int grupo = 0; grupo < 2; grupo++)
+        {
+            it.push_back(Header(grupo == 0 ? T("Teclas do editor de telas", "Screen editor keys") : T("Teclas do modo foto", "Photo mode keys")));
+            const int ini = grupo == 0 ? 0 : TF_Frente, fim = grupo == 0 ? TF_Frente : T_Count;
+            for (int t = ini; t < fim; t++)
+                it.push_back({ EN() ? kTeclaEn[t] : kTeclaPt[t], gMenu.waitTecla == t ? T("aperte uma tecla…", "press a key…") : TeclaNome(t), nullptr,
+                               [t] { gMenu.waitTecla = t; }, false,
+                               T("Enter e depois a tecla (Esc cancela). Uma tecla já usada neste modo troca de lugar com esta. Esc sempre cancela / sai",
+                                 "Enter, then the key (Esc cancels). A key already used in this mode swaps places with this one. Esc always cancels / leaves") });
+            it.push_back({ grupo == 0 ? T("Restaurar teclas do editor", "Restore the editor keys") : T("Restaurar teclas do modo foto", "Restore the photo mode keys"),
+                           "", nullptr, [ini, fim] {
+                std::copy(kDefaultTecla + ini, kDefaultTecla + fim, gCfg.tecla + ini); SaveConfig(); Toast(T("Teclas restauradas", "Keys restored")); } });
         }
         it.push_back(Header(T("Teclado", "Keyboard")));
         for (int b = 0; b < B_Count; b++)
@@ -4918,11 +5846,14 @@ static void DrawMenu(int w, int h)
             case K_Hero: ih = 128 * s; break;
             case K_Progress: case K_Slider: ih = 86 * s; break;
             case K_Action: case K_Chip: case K_Back: cols = 0; ih = (kind == K_Action ? 46 : 42) * s; break;   // in a row, as wide as the text
+            case K_AchSum: ih = (wv >= 700 * s ? 150 : 250) * s; break;          // (20/12) Conquistas: the summary
+            case K_Ach: cols = wv >= 560 * s ? 2 : 1; ih = 104 * s; gap = 12 * s; break;
+            case K_Filtro: cols = 0; ih = 40 * s; gap = 8 * s; break;
             default: break;
             }
             // the run of things of the same kind
             int e = k;
-            while (e < (int)idx.size() && items[idx[e]].kind == kind && (kind != K_Title && kind != K_Text && kind != K_Hero && kind != K_Progress && kind != K_Slider || e == k)) e++;
+            while (e < (int)idx.size() && items[idx[e]].kind == kind && (kind != K_Title && kind != K_Text && kind != K_Hero && kind != K_Progress && kind != K_Slider && kind != K_AchSum || e == k)) e++;
             if (cols == 0)   // pills / buttons: wrapped like words
             {
                 float x = x0;
@@ -4931,7 +5862,7 @@ static void DrawMenu(int w, int h)
                     const MenuItem& mm = items[idx[q]];
                     const float fs = (kind == K_Action ? 16 : 15) * s;
                     float pw = TextWidth(SemTecla(mm.label), fs, F_Bold) + 36 * s;
-                    if (kind == K_Chip) pw += TextWidth(mm.value, fs, F_Text) + 8 * s;
+                    if (kind == K_Chip || kind == K_Filtro) pw += TextWidth(mm.value, fs, F_Text) + 8 * s;
                     if (kind == K_Back) pw = TextWidth("‹  " + mm.label, fs, F_Bold) + 36 * s;
                     if (kind == K_Action && !mm.value.empty()) pw += TextWidth(mm.value, 13 * s, F_Bold) + 14 * s;
                     pw = std::min(pw, wv);
@@ -4985,6 +5916,14 @@ static void DrawMenu(int w, int h)
         if (gMenu.sel > 0 && items[gMenu.sel - 1].kind == K_Title && L[gMenu.sel - 1].y < r.y) top = L[gMenu.sel - 1].y;
         if (top - gMenu.scrollY < 0) gMenu.scrollY = top;
         if (r.y + r.h - gMenu.scrollY > V.h) gMenu.scrollY = r.y + r.h - V.h;
+        // (20/12) Conquistas: tall cards; only whole things are drawn, so the view starts at the top of a card or title
+        // (no empty band where half a card would be). The wheel moves the selection, never the scroll: safe
+        if (gMenu.page == P_Trophies && gMenu.scrollY > 0)
+        {
+            float topo = 1e9f;
+            for (int i = 0; i < n; i++) if (L[i].w > 0 && L[i].y >= gMenu.scrollY - 0.5f) topo = std::min(topo, L[i].y);
+            if (topo < 1e9f && topo <= r.y) gMenu.scrollY = topo;
+        }
     }
     gMenu.scrollY = std::clamp(gMenu.scrollY, 0.f, std::max(0.f, contentH - V.h));
     gMenu.itemRects.assign(n, Rect { 0, 0, 0, 0 });
@@ -5120,6 +6059,125 @@ static void DrawMenu(int w, int h)
             }
             break;
         }
+        case K_Filtro:   // (20/12) Conquistas: a filter pill (the chosen one in the accent colour)
+        {
+            const bool on = it.estilo == 1;
+            if (sel) Box({ r.x - 4 * s, r.y - 4 * s, r.w + 8 * s, r.h + 8 * s }, (r.h + 8 * s) / 2, pal.card, ring, 3 * s);
+            RoundRect(r, r.h / 2, on ? pal.accent : hv ? Mix(pal.chip, pal.accent, 0.12f) : pal.chip);
+            const float fs = 15 * s, ty = r.y + (r.h - fs) / 2 - 1 * s;
+            const Color tc = on ? pal.onHeader : pal.text;
+            Text(it.label, r.x + 18 * s, ty, fs, tc, 0, F_Bold);
+            Text(it.value, r.x + r.w - 18 * s, ty, fs, WithAlpha(tc, 0.7f), 2, F_Text);
+            break;
+        }
+        case K_AchSum:   // (20/12) Conquistas: the ring, the words, the four difficulties (on the right, or below when narrow)
+        {
+            if (sel) Box({ r.x - 4 * s, r.y - 4 * s, r.w + 8 * s, r.h + 8 * s }, 28 * s, pal.card, ring, 3 * s);
+            RoundRect(r, 24 * s, pal.row);
+            int nt[4] = {}, tt[4] = {}, ult = -1, nd = 0, td = 0;
+            long long ultT = 0;
+            for (int a = 0; a < kAchCount; a++)
+            {
+                if (!AchAplica(a)) continue;
+                const int t = AchTier(a);
+                auto g = gAch.got.find(kAch[a].id);
+                if (t > 3) { td++; nd += g != gAch.got.end(); continue; }   // (20/12) the challenges: their own line
+                tt[t]++;
+                if (g != gAch.got.end()) { nt[t]++; if ((long long)g->second >= ultT) { ultT = (long long)g->second; ult = a; } }
+            }
+            const bool largo = r.h < 200 * s;
+            const float R = 50 * s, cx = r.x + 24 * s + R, cy = r.y + (largo ? r.h / 2 : 26 * s + R);
+            const float f = std::clamp(it.bar, 0.f, 1.f);
+            const int pts = 120;
+            for (int k = 0; k < pts; k++)
+            {
+                const float u = (k + 0.5f) / pts, ang = -1.5707963f + 6.2831853f * u;
+                Disc(cx + cosf(ang) * R, cy + sinf(ang) * R, 6 * s, u <= f ? pal.accent : pal.chip);
+            }
+            const std::string pc = std::to_string((int)std::lround(f * 100)) + "%";
+            Text(pc, cx, cy - 22 * s, Fit(pc, 32 * s, R * 1.45f), pal.text, 1, F_Title);
+            Text(it.value, cx, cy + 14 * s, 13 * s, pal.dim, 1, F_Bold);
+            const float tierW = largo ? 250 * s : 0;
+            const float tx = cx + R + 30 * s, tw = r.x + r.w - 24 * s - tierW - (largo ? 24 * s : 0) - tx;
+            float ty = r.y + (largo ? 22 * s : 34 * s);
+            Text(it.label, tx, ty, Fit(it.label, 24 * s, tw), pal.asideTitle, 0, F_Title);
+            ty += 36 * s;
+            int n = 0, t = 0;
+            for (int k = 0; k < 4; k++) { n += nt[k]; t += tt[k]; }
+            const std::string linha = std::to_string(n) + T(" de ", " of ") + std::to_string(t) + T(" conquistas", " achievements");
+            Text(linha, tx, ty, Fit(linha, 15 * s, tw), pal.text, 0, F_Bold);
+            ty += 26 * s;
+            const std::string u = ult >= 0 ? T("Última: ", "Latest: ") + AchName(ult) + "  ·  " + AchData(ult, false)
+                                 : std::string(gAch.live ? T("A primeira vem logo no começo da jornada.", "The first one comes right at the start of the journey.")
+                                                         : T("Esperando o jogo carregar o save...", "Waiting for the game to load the save..."));
+            Text(u, tx, ty, Fit(u, 13 * s, tw), pal.dim, 0, F_Bold);
+            if (td)
+            {
+                ty += 22 * s;
+                const std::string dz = T("Desafios extras: ", "Extra challenges: ") + std::to_string(nd) + "/" + std::to_string(td);
+                Disc(tx + 6 * s, ty + 8 * s, 6 * s, AchCorNivel(4, true));
+                Text(dz, tx + 18 * s, ty, Fit(dz, 13 * s, tw - 18 * s), AchCorNivel(4, true), 0, F_Bold);
+            }
+            const float bw = largo ? tierW : (r.w - 48 * s - 20 * s) / 2;
+            for (int k = 0; k < 4; k++)
+            {
+                if (!tt[k]) continue;
+                const float x = largo ? r.x + r.w - 24 * s - tierW : r.x + 24 * s + (k % 2) * (bw + 20 * s);
+                const float y = largo ? r.y + 16 * s + k * 30 * s : cy + R + 24 * s + (k / 2) * 36 * s;
+                const Color forte = AchCorNivel(k, true);
+                Disc(x + 8 * s, y + 9 * s, 8 * s, forte);
+                Disc(x + 8 * s, y + 9 * s, 5 * s, AchCorNivel(k, false));
+                const std::string nm = AchTierNameOf(k), c = std::to_string(nt[k]) + "/" + std::to_string(tt[k]);
+                Text(nm, x + 24 * s, y + 1 * s, Fit(nm, 13 * s, bw - 80 * s), pal.text, 0, F_Bold);
+                Text(c, x + bw, y + 1 * s, 13 * s, pal.dim, 2, F_Bold);
+                const Rect bar { x + 24 * s, y + 21 * s, bw - 24 * s, 6 * s };
+                RoundRect(bar, 3 * s, pal.chip);
+                const float ff = nt[k] / (float)tt[k];
+                if (ff > 0) RoundRect({ bar.x, bar.y, std::max(bar.h, bar.w * ff), bar.h }, 3 * s, forte);
+            }
+            break;
+        }
+        case K_Ach:   // (20/12) Conquistas: an achievement card (the emblem in a disc of its difficulty, the name, what to do, the state)
+        {
+            const int a = std::clamp(it.slot, 0, kAchCount - 1);
+            const bool has = it.estilo == 1;
+            const float rad = 20 * s;
+            if (sel) Box({ r.x - 4 * s, r.y - 4 * s, r.w + 8 * s, r.h + 8 * s }, rad + 4 * s, pal.card, ring, 3 * s);
+            Color bg = has ? pal.row : Mix(pal.row, pal.card, 0.6f);
+            if (hv && !sel) bg = Mix(bg, pal.accent, 0.07f);
+            if (has) RoundRect(r, rad, bg);
+            else Box(r, rad, bg, WithAlpha(pal.text, 0.08f), 1.5f * s);
+            const float D = 68 * s, ex = r.x + 16 * s, ey = r.y + (r.h - D) / 2;
+            if (has)   // a rim of the difficulty's strong colour, inside a light mix of it
+            {
+                Disc(ex + D / 2, ey + D / 2, D / 2, AchTierColor(a, true));
+                Disc(ex + D / 2, ey + D / 2, D / 2 - 2.5f * s, Mix(bg, AchTierColor(a), pal.dark ? 0.30f : 0.42f));
+            }
+            else Disc(ex + D / 2, ey + D / 2, D / 2, Mix(bg, pal.text, 0.06f));
+            const float E = 44 * s;
+            AchIconDraw(a, !has, ex + (D - E) / 2, ey + (D - E) / 2 - 1 * s, E, has ? 1.f : 0.7f);
+            const float tx = ex + D + 14 * s, tw = r.x + r.w - 16 * s - tx;
+            Text(it.label, tx, r.y + 14 * s, Fit(it.label, 16 * s, tw), has ? pal.text : WithAlpha(pal.text, 0.72f), 0, F_Bold);
+            const auto ls = Wrap(it.hint, 12.5f * s, tw);
+            for (int k = 0; k < (int)ls.size() && k < 2; k++)
+                Text(k == 1 && ls.size() > 2 ? ls[k] + "..." : ls[k], tx, r.y + 37 * s + k * 16 * s, 12.5f * s, pal.dim, 0, F_Text);
+            const float sy = r.y + r.h - 25 * s;
+            if (has)
+            {
+                Disc(tx + 5 * s, sy + 7.5f * s, 5 * s, pal.value);
+                Text(it.value, tx + 16 * s, sy, 12.5f * s, pal.value, 0, F_Bold);
+            }
+            else if (it.bar >= 0)
+            {
+                const float lw = TextWidth(it.value, 12 * s, F_Bold);
+                const Rect bar { tx, sy + 5 * s, std::max(40 * s, tw - lw - 12 * s), 6 * s };
+                RoundRect(bar, 3 * s, pal.chip);
+                if (it.bar > 0) RoundRect({ bar.x, bar.y, std::max(bar.h, bar.w * it.bar), bar.h }, 3 * s, AchTierColor(a, true));
+                Text(it.value, r.x + r.w - 16 * s, sy, 12 * s, pal.dim, 2, F_Bold);
+            }
+            else Text(T("Bloqueada", "Locked"), tx, sy, 12.5f * s, WithAlpha(pal.dim, 0.85f), 0, F_Bold);
+            break;
+        }
         case K_Hero:
         {
             RoundRect(r, 24 * s, pal.accent);
@@ -5223,7 +6281,62 @@ static void DrawMenu(int w, int h)
 
     // ---- the description (right): what the selected thing is
     RoundRect(A, 24 * s, pal.aside);
-    if (gMenu.sel < n)
+    if (gMenu.sel < n && items[gMenu.sel].kind == K_Ach)   // (20/12) Conquistas: the chosen achievement
+    {
+        const MenuItem& it = items[gMenu.sel];
+        const int a = std::clamp(it.slot, 0, kAchCount - 1);
+        const bool has = it.estilo == 1;
+        const float px = A.x + 20 * s, pw = A.w - 40 * s, cx = A.x + A.w / 2;
+        float yy = A.y + 20 * s;
+        Text(T("CONQUISTA", "ACHIEVEMENT"), px, yy, 12 * s, pal.h2, 0, F_Bold);
+        yy += 26 * s;
+        const float D = std::min(pw * 0.6f, 116 * s), E = D * 0.62f;
+        if (has)
+        {
+            Disc(cx, yy + D / 2, D / 2, AchTierColor(a, true));
+            Disc(cx, yy + D / 2, D / 2 - 3.5f * s, Mix(pal.aside, AchTierColor(a), pal.dark ? 0.32f : 0.45f));
+        }
+        else Disc(cx, yy + D / 2, D / 2, Mix(pal.aside, pal.text, 0.07f));
+        AchIconDraw(a, !has, cx - E / 2, yy + (D - E) / 2 - 2 * s, E, has ? 1.f : 0.75f);
+        yy += D + 14 * s;
+        for (const std::string& l : Wrap(it.label, 22 * s, pw)) { Text(l, cx, yy, Fit(l, 22 * s, pw), pal.asideTitle, 1, F_Title); yy += 28 * s; }
+        yy += 4 * s;
+        {
+            const std::string nm = AchTierName(a);
+            const float w = TextWidth(nm, 12 * s, F_Bold) + 22 * s;
+            RoundRect({ cx - w / 2, yy, w, 22 * s }, 11 * s, AchTierColor(a, true));
+            Text(nm, cx, yy + 4 * s, 12 * s, Hex(0xffffff), 1, F_Bold);
+            yy += 36 * s;
+        }
+        for (const std::string& l : Wrap(it.hint, 14 * s, pw)) { Text(l, px, yy, 14 * s, pal.asideText, 0, F_Text); yy += 20 * s; }
+        yy += 12 * s;
+        if (has)
+        {
+            Text(T("DESBLOQUEADA", "UNLOCKED"), px, yy, 12 * s, pal.h2, 0, F_Bold);
+            yy += 20 * s;
+            Text(it.def, px, yy, Fit(it.def, 15 * s, pw), pal.value, 0, F_Bold);
+        }
+        else if (it.bar >= 0)
+        {
+            Text(T("PROGRESSO", "PROGRESS"), px, yy, 12 * s, pal.h2, 0, F_Bold);
+            yy += 20 * s;
+            Text(it.value, px, yy, Fit(it.value, 15 * s, pw), pal.asideTitle, 0, F_Bold);
+            yy += 26 * s;
+            const Rect bar { px, yy, pw, 8 * s };
+            RoundRect(bar, 4 * s, WithAlpha(pal.text, 0.10f));
+            if (it.bar > 0) RoundRect({ bar.x, bar.y, std::max(bar.h, bar.w * it.bar), bar.h }, 4 * s, AchTierColor(a, true));
+        }
+        else
+        {
+            Text(T("AINDA BLOQUEADA", "STILL LOCKED"), px, yy, 12 * s, pal.h2, 0, F_Bold);
+            yy += 20 * s;
+            const std::string quando = AchDesafio(a) ? T("Desafio extra: não é preciso para os 100% nem para o Mestre de Alola.", "Extra challenge: not needed for the 100% nor the Alola Master.")
+                                                     : T("Acontece jogando a história: o aviso aparece na hora.", "It happens as you play the story: the notice shows up right away.");
+            for (const std::string& l : Wrap(quando, 13 * s, pw))
+            { Text(l, px, yy, 13 * s, pal.dim, 0, F_Bold); yy += 18 * s; }
+        }
+    }
+    else if (gMenu.sel < n)
     {
         const MenuItem& it = items[gMenu.sel];
         const float px = A.x + 20 * s, pw = A.w - 40 * s;
@@ -5231,7 +6344,7 @@ static void DrawMenu(int w, int h)
         Text(T("SOBRE ESTA OPÇÃO", "ABOUT THIS OPTION"), px, yy, 12 * s, pal.h2, 0, F_Bold);
         yy += 24 * s;
         std::string titulo = it.kind == K_Back ? it.value : SemTecla(it.label);
-        if (it.kind == K_Card || it.kind == K_Info || it.kind == K_Progress) titulo = it.label;
+        if (it.kind == K_Card || it.kind == K_Info || it.kind == K_Progress || it.kind == K_AchSum || it.kind == K_Filtro) titulo = it.label;
         for (char& ch : titulo) ch = (char)toupper((unsigned char)ch);
         // (accented capitals: the Latin-1 lower case letters up)
         std::string up;
@@ -5378,18 +6491,23 @@ static void DrawOverlay(int w, int h)
         if (gEdit.ajuda)   // (16/12) F1: every key of the editor
         {
             const bool cena = !gEdit.cena.empty();
+            // (20/12) with the keys set in Controles > Teclas do editor de telas
+            auto K = [](int t) { return TeclaNome(t); };
             std::vector<std::string> ls = {
                 T("Arrastar = mover a tela  ·  Roda = tamanho  ·  Ctrl + roda = tamanho fino", "Drag = move a screen  ·  Wheel = size  ·  Ctrl + wheel = fine size"),
-                T("Setas = mover 1 pixel (Shift: 10)  ·  Tab = qual tela as setas movem", "Arrows = move 1 pixel (Shift: 10)  ·  Tab = which screen the arrows move"),
-                T("H = centralizar na horizontal  ·  V = centralizar na vertical", "H = centre across  ·  V = centre up and down"),
-                T("Colchetes [  ] = opacidade da tela de baixo  ·  F = a tela sob o mouse na janela inteira", "Brackets [  ] = bottom screen opacity  ·  F = the screen under the mouse fills the window") };
+                K(TE_Cima) + "/" + K(TE_Baixo) + "/" + K(TE_Esq) + "/" + K(TE_Dir) + T(" = mover 1 pixel (", " = move 1 pixel (") + K(TE_Rapido) +
+                    T(": 10)  ·  ", ": 10)  ·  ") + K(TE_Tela) + T(" = qual tela elas movem", " = which screen they move"),
+                K(TE_CentroH) + T(" = centralizar na horizontal  ·  ", " = centre across  ·  ") + K(TE_CentroV) + T(" = centralizar na vertical", " = centre up and down"),
+                K(TE_OpacMenos) + " / " + K(TE_OpacMais) + T(" = opacidade da tela de baixo  ·  ", " = bottom screen opacity  ·  ") + K(TE_Encher) +
+                    T(" = a tela sob o mouse na janela inteira", " = the screen under the mouse fills the window") };
             if (cena)
             {
-                ls.push_back(T("R + arrastar na tela de baixo = mostrar só aquele pedaço  ·  Backspace = tela inteira de novo",
-                               "R + drag on the bottom screen = show only that part  ·  Backspace = the whole screen again"));
-                ls.push_back(T("C = qual tela fica por cima  ·  O = esconder uma das telas", "C = which screen is on top  ·  O = hide one of the screens"));
+                ls.push_back(K(TE_Recorte) + T(" + arrastar na tela de baixo = mostrar só aquele pedaço  ·  ", " + drag on the bottom screen = show only that part  ·  ") +
+                             K(TE_SemRecorte) + T(" = tela inteira de novo", " = the whole screen again"));
+                ls.push_back(K(TE_Camada) + T(" = qual tela fica por cima  ·  ", " = which screen is on top  ·  ") + K(TE_Ocultar) + T(" = esconder uma das telas", " = hide one of the screens"));
             }
-            ls.push_back(T("Enter = salvar  ·  Esc = cancelar  ·  F1 = fechar esta lista", "Enter = save  ·  Esc = cancel  ·  F1 = close this list"));
+            ls.push_back(K(TE_Salvar) + T(" = salvar  ·  Esc = cancelar  ·  ", " = save  ·  Esc = cancel  ·  ") + K(TE_Ajuda) + T(" = fechar esta lista", " = close this list"));
+            ls.push_back(T("Todas estas teclas mudam em Controles > Teclas do editor de telas", "All these keys can be changed in Controls > Screen editor keys"));
             const float fs = 14 * s, lh = 22 * s;
             float mw = 0;
             for (const std::string& l : ls) mw = std::max(mw, TextWidth(l, fs, F_Bold));
@@ -5460,9 +6578,11 @@ static void DrawOverlay(int w, int h)
         botao(b3, w3, pal.danger, Hex(0xfff8ec));
         if (NowSec() < gPhoto.hintUntil)
         {
-            const std::string hint = T("WASD andar · Espaço/Ctrl subir/descer · Shift rápido · setas/botão direito girar · Backspace câmera do jogo · ",
-                                       "WASD move · Space/Ctrl up/down · Shift fast · arrows/right button turn · Backspace game camera · ") +
-                                     HotName(H_Photo) + T("/Esc sair", "/Esc leave");
+            auto K = [](int t) { return TeclaNome(t); };   // (20/12) the keys set in Controles
+            const std::string hint = K(TF_Frente) + K(TF_Esq) + K(TF_Tras) + K(TF_Dir) + T(" andar · ", " move · ") + K(TF_Subir) + "/" + K(TF_Descer) +
+                                     T(" subir/descer · ", " up/down · ") + K(TF_Rapido) + T(" rápido · ", " fast · ") + K(TF_GiraEsq) + "/" + K(TF_GiraDir) + "/" +
+                                     K(TF_GiraCima) + "/" + K(TF_GiraBaixo) + T(" ou botão direito girar · ", " or right button turn · ") + K(TF_Camera) +
+                                     T(" câmera do jogo · ", " game camera · ") + HotName(H_Photo) + T("/Esc sair", "/Esc leave");
             const float hs = Fit(hint, 13 * s, w - 60 * s), hw = TextWidth(hint, hs, F_Bold);
             const Rect hr { (w - hw) / 2 - 16 * s, bar.y - hs - 28 * s, hw + 32 * s, hs + 16 * s };
             RoundRect(hr, 999, WithAlpha(pal.card, 0.92f));
@@ -5510,41 +6630,88 @@ static void DrawOverlay(int w, int h)
         Text(t, r.x + 16 * s, r.y + (r.h - ts) / 2 - 1 * s, ts, pal.onHeader, 0, F_Title);
         topRight += r.h + 10 * s;
     }
-    // achievement card: slides in at the top right, stays a few seconds (waits while the menu is open)
+    // (0.9) achievement notices by difficulty: Normal and Avançado = the card at the top right; Lendário = a bigger card
+    // with a golden glow; Mestre de Alola = a celebration in the middle of the screen (once per game). The sound of the
+    // difficulty plays when it starts showing. They wait while the menu is open and while a battle goes on (never over
+    // the move choice). Sistema > Conquistas > Avisos: Completo / Discreto (no sound) / Desligado
     {
         const Uint64 now = SDL_GetTicks64();
-        constexpr Uint64 kShow = 4500;
+        auto ehMestre = [](int i) { return i >= 0 && i < kAchCount && kAch[i].kind == AK_Mestre; };
+        auto tierDe = [](int i) { return i >= 0 && i < kAchCount ? AchTier(i) : 0; };
+        const Uint64 kShow = ehMestre(gAch.showing) ? 6500 : tierDe(gAch.showing) >= 2 ? 5500 : 4500;
+        if (gCfg.achAviso == 2) { gAch.queue.clear(); gAch.showing = -1; }   // (off: nothing shows, nothing waits)
         if (gAch.showing >= 0 && gMenu.open) gAch.showSince = now;   // (0.5) never over the open menu: it waits, from the start
         if (gAch.showing >= 0 && now - gAch.showSince > kShow) gAch.showing = -1;
-        if (gAch.showing < 0 && !gAch.queue.empty() && !gMenu.open)
+        if (gAch.showing < 0 && !gAch.queue.empty() && !gMenu.open && !gInBattle)
         {
             gAch.showing = gAch.queue.front();
             gAch.queue.erase(gAch.queue.begin());
             gAch.showSince = now;
+            if (gCfg.achAviso == 0 && (!getenv("PORTE_HIDDEN") || getenv("PORTE_ACH_SOM")))   // (background tests: silent)
+                AchSom::Toca(gAch.showing >= kAchCount ? 0 : std::min(tierDe(gAch.showing), 4) == 4 ? 2 : tierDe(gAch.showing), Settings::Volume(), gDataDir);
         }
         if (gAch.showing >= 0 && !gMenu.open)
         {
             const float age = (float)(now - gAch.showSince);
-            const float in = std::clamp(age / 250.f, 0.f, 1.f), out = std::clamp((kShow - age) / 400.f, 0.f, 1.f);
+            const float in = std::clamp(age / 250.f, 0.f, 1.f), out = std::clamp(((float)kShow - age) / 400.f, 0.f, 1.f);
             const float k = std::min(in, out), ease = 1 - (1 - k) * (1 - k);
-            const bool many = gAch.showing >= kAchCount;
-            const std::string l1 = many ? T("Conquistas desbloqueadas!", "Achievements unlocked!")
-                                        : T("Troféu de ", "") + AchTierName(gAch.showing) + T(" desbloqueado!", " trophy unlocked!");
-            const std::string l2 = many ? std::to_string(gAch.several) + T(" do seu progresso no jogo", " from your progress in the game") : AchName(gAch.showing);
-            const float s1 = u * 0.62f, s2 = u * 0.95f, icon = u * 1.5f;
-            const float tw = std::max(TextWidth(l1, s1), TextWidth(l2, s2));
-            const float cw = std::min((float)w - u, tw + icon * 1.6f + u * 1.9f), ch = u * 2.9f;
-            const float top = topRight;   // (0.5) below the FPS counter and the fast-forward mark
-            const Rect r { w - cw - u * 0.6f + (1 - ease) * (cw + u), top, cw, ch };
-            const Color tier = many ? Color { 0.98f, 0.77f, 0.20f, 1 } : AchTierColor(gAch.showing);
-            RoundRect({ r.x - 2, r.y - 2, r.w + 4, r.h + 4 }, u * 0.6f, WithAlpha(tier, 0.85f * k));
-            RoundRect(r, u * 0.55f, WithAlpha(th.panel, 0.97f * k));
-            const float em = ch - u * 0.9f;   // the emblem: as tall as the card allows
-            if (many) Text(PadIcon(kIconTrophy), r.x + u * 0.5f, r.y + (ch - icon) / 2 - icon * 0.05f, icon, WithAlpha(th.text, k));
-            else AchIconDraw(gAch.showing, false, r.x + u * 0.55f, r.y + (ch - em) / 2, em, k);
-            const float tx = r.x + u * 0.5f + (many ? PadIconWidth(kIconTrophy, icon) : em + u * 0.25f) + u * 0.3f;
-            Text(l1, tx, r.y + u * 0.45f, Fit(l1, s1, r.x + r.w - tx - u * 0.5f), WithAlpha(tier, k));
-            Text(l2, tx, r.y + u * 1.25f, Fit(l2, s2, r.x + r.w - tx - u * 0.5f), WithAlpha(th.text, k));
+            if (ehMestre(gAch.showing))
+            {
+                // the celebration: the screen darkens a little, the big emblem with a pulsing platinum glow, the title
+                const float kin = std::clamp(age / 600.f, 0.f, 1.f), kk = std::min(kin, out);
+                FillRect({ 0, 0, (float)w, (float)h }, Color { 0, 0, 0, 0.55f * kk });
+                const float es = std::min((float)w, (float)h) * 0.24f * (0.85f + 0.15f * EaseOut(kin));
+                const float cx = w * 0.5f, cy = h * 0.42f;
+                const Color pl = AchTierColor(gAch.showing);
+                const float pulso = 0.5f + 0.5f * std::sin(age / 260.f);
+                for (int g = 3; g >= 1; g--)   // (glow rings)
+                {
+                    const float gs = es * (1.0f + 0.18f * g + 0.05f * pulso);
+                    RoundRect({ cx - gs / 2, cy - gs / 2, gs, gs }, gs / 2, WithAlpha(pl, (0.10f + 0.05f * pulso) * kk / g));
+                }
+                AchIconDraw(gAch.showing, false, cx - es / 2, cy - es / 2, es, kk);
+                const std::string t1 = T("MESTRE DE ALOLA", "ALOLA MASTER");
+                const std::string t2 = T("Todas as conquistas de ", "Every achievement of ") + std::string(Jogos::gAtual ? Jogos::gAtual->nome : "Alola");
+                const float s1 = std::min(w * 0.075f, Fit(t1, u * 2.6f, w * 0.85f)), s2 = std::min(u * 1.1f, Fit(t2, u * 1.1f, w * 0.85f));
+                Text(t1, cx, cy + es * 0.62f, s1, WithAlpha(pl, kk), 1, F_Title);
+                Text(t2, cx, cy + es * 0.62f + s1 * 1.15f, s2, WithAlpha(Color { 1, 1, 1, 1 }, 0.92f * kk), 1, F_Bold);
+            }
+            else
+            {
+                const bool many = gAch.showing >= kAchCount;
+                const int tier = many ? 0 : tierDe(gAch.showing);
+                const float big = tier >= 2 ? 1.22f : 1.0f;   // (Lendário: a bigger card)
+                const float uu = u * big;
+                const std::string l1 = many ? T("Conquistas desbloqueadas!", "Achievements unlocked!")
+                                            : AchTierName(gAch.showing) + T("  ·  conquista desbloqueada", "  ·  achievement unlocked");
+                const std::string l2 = many ? std::to_string(gAch.several) + T(" do seu progresso no jogo", " from your progress in the game") : AchName(gAch.showing);
+                const float s1 = uu * 0.62f, s2 = uu * 0.95f, icon = uu * 1.5f;
+                const float tw = std::max(TextWidth(l1, s1), TextWidth(l2, s2));
+                const float cw = std::min((float)w - u, tw + icon * 1.6f + uu * 1.9f), ch = uu * 2.9f;
+                const float top = topRight;   // (0.5) below the FPS counter and the fast-forward mark
+                const Rect r { w - cw - u * 0.6f + (1 - ease) * (cw + u), top, cw, ch };
+                const Color cor = many ? AchTierColor(0) : AchTierColor(gAch.showing);
+                if (tier >= 2)   // (Lendário: a golden glow that breathes)
+                {
+                    const float pulso = 0.5f + 0.5f * std::sin(age / 230.f);
+                    RoundRect({ r.x - uu * 0.35f, r.y - uu * 0.35f, r.w + uu * 0.7f, r.h + uu * 0.7f }, uu * 0.9f, WithAlpha(cor, (0.18f + 0.14f * pulso) * k));
+                }
+                RoundRect({ r.x - 2, r.y - 2, r.w + 4, r.h + 4 }, uu * 0.6f, WithAlpha(cor, 0.85f * k));
+                RoundRect(r, uu * 0.55f, WithAlpha(th.panel, 0.97f * k));
+                // the shine: a light band that crosses the card once, as it arrives
+                if (age > 200 && age < 1100)
+                {
+                    const float p = (age - 200) / 900.f, bx = r.x + (r.w + uu * 2) * p - uu * 2;
+                    const float x0 = std::max(r.x, bx), x1 = std::min(r.x + r.w, bx + uu * 1.4f);
+                    if (x1 > x0) FillRect({ x0, r.y + 2, x1 - x0, r.h - 4 }, Color { 1, 1, 1, 0.10f * k * (1 - std::fabs(p * 2 - 1)) });
+                }
+                const float em = ch - uu * 0.9f;   // the emblem: as tall as the card allows
+                if (many) Text(PadIcon(kIconTrophy), r.x + uu * 0.5f, r.y + (ch - icon) / 2 - icon * 0.05f, icon, WithAlpha(th.text, k));
+                else AchIconDraw(gAch.showing, false, r.x + uu * 0.55f, r.y + (ch - em) / 2, em, k);
+                const float tx = r.x + uu * 0.5f + (many ? PadIconWidth(kIconTrophy, icon) : em + uu * 0.25f) + uu * 0.3f;
+                Text(l1, tx, r.y + uu * 0.45f, Fit(l1, s1, r.x + r.w - tx - uu * 0.5f), WithAlpha(cor, k));
+                Text(l2, tx, r.y + uu * 1.25f, Fit(l2, s2, r.x + r.w - tx - uu * 0.5f), WithAlpha(th.text, k));
+            }
         }
     }
     // (0.5) the notice (A2Tela): from the left edge, a coloured part with one word and a cream part with the message,
@@ -5648,6 +6815,18 @@ static void MenuKey(SDL_Scancode sc)
     {
         if (sc != SDL_SCANCODE_ESCAPE) { gCfg.keys[gMenu.waitKey] = sc; ApplyLive(); }
         gMenu.waitKey = -1;
+        return;
+    }
+    if (gMenu.waitTecla >= 0)   // (20/12) an editor / photo mode key: Esc cancels; a key already used in the same mode swaps
+    {
+        if (sc != SDL_SCANCODE_ESCAPE)
+        {
+            const int t = gMenu.waitTecla, ini = t < TF_Frente ? 0 : TF_Frente, fim = t < TF_Frente ? TF_Frente : T_Count;
+            for (int o = ini; o < fim; o++) if (o != t && gCfg.tecla[o] == sc) gCfg.tecla[o] = gCfg.tecla[t];
+            gCfg.tecla[t] = sc;
+            SaveConfig();
+        }
+        gMenu.waitTecla = -1;
         return;
     }
     if (gMenu.waitHot >= 0)
@@ -5844,6 +7023,7 @@ static void OpenMenu()
     if (const char* p = getenv("PORTE_MENUSEL")) gMenu.sel = atoi(p);                                                  // testing aid
     gMenu.waitKey = -1;
     gMenu.waitHot = -1;
+    gMenu.waitTecla = -1;
     gMenu.waitPad = -1;
     gMenu.popup = -1;
     gMenu.openT = NowSec();
@@ -6165,6 +7345,7 @@ static bool HotKey(SDL_Scancode sc, bool repeat)
             // Ctrl+F1: try the achievement card (the next one at each press; nothing is unlocked)
             static int next = 0;
             std::lock_guard<std::recursive_mutex> lk(gUiMutex);
+            for (int k = 0; k < kAchCount && !AchAplica(next); k++) next = (next + 1) % kAchCount;   // (0.9) this game's only
             gAch.queue.push_back(next);
             next = (next + 1) % kAchCount;
             return true;
@@ -6602,6 +7783,54 @@ static LONG WINAPI CrashLog(EXCEPTION_POINTERS* e)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 namespace PorteLog { void ReplayHook(float t, double ms, int mixed, int jumped) { Replay(t, ms, mixed, jumped); } }
+// (0.9) Launcher > Shaders > Pré-compilar: PORTE_PRECOMPILAR=<progress file> (only with PORTE_HIDDEN). The game opens
+// hidden and runs until the core has loaded this game's shader cache (the switch happens when the game takes the GPU,
+// ~2 s in) and every pipeline queued from it was built (Common::g_porte_compilando back to 0), then closes normally:
+// the driver's pipeline cache is written on the way out (~PipelineCache). The file gets "fase restante total" a few
+// times per second (fase 0 opening, 1 compiling, 2 done); the event Local\PokemonAlolaPC_precompilar_parar stops it
+// early. Exit code: 0 done, 5 stopped, 6 took too long, 7 disk shader cache off in the game's menu, 8 no cache switch
+namespace Precomp
+{
+static std::wstring arquivo;              // empty = a normal run
+static std::atomic<bool> carregado{false};
+static int total = 0, resultado = 0;
+static Uint64 inicio = 0, zeroDesde = 0, ultima = 0;
+static HANDLE parar = nullptr;
+static void Escreve(int fase, int restante)
+{
+    const std::wstring tmp = arquivo + L".tmp";
+    if (FILE* f = _wfopen(tmp.c_str(), L"wb"))
+    {
+        fprintf(f, "%d %d %d\n", fase, restante, total);
+        fclose(f);
+        MoveFileExW(tmp.c_str(), arquivo.c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
+}
+// once per pass of the main loop; false = time to close
+static bool Passo(Uint64 now)
+{
+    if (arquivo.empty()) return true;
+    const int rest = std::max(0, Common::g_porte_compilando.load(std::memory_order_relaxed));
+    if (carregado) total = std::max(total, rest);
+    bool fim = false;
+    if (parar && WaitForSingleObject(parar, 0) == WAIT_OBJECT_0) { resultado = 5; fim = true; }
+    else if (now - inicio > 600000) { resultado = 6; fim = true; }
+    else if (!carregado && now - inicio > 90000) { resultado = 8; fim = true; }
+    else if (carregado && rest == 0)
+    {
+        if (!zeroDesde) zeroDesde = now;
+        if (now - zeroDesde >= 500) fim = true;   // (half a second empty: nothing more is coming from the cache)
+    }
+    else zeroDesde = 0;
+    if (fim || now - ultima >= 200)
+    {
+        ultima = now;
+        Escreve(fim && resultado == 0 ? 2 : carregado ? 1 : 0, rest);
+    }
+    if (fim) fprintf(stderr, "precompilar: fim (código %d), %d pipelines do cache em %.1f s\n", resultado, total, (now - inicio) / 1000.0);
+    return !fim;
+}
+}
 // (03/12) <dados>\sessao.txt for the launcher's crash report: "aberta" while the game runs, "fechada" after a normal
 // exit, "queda" (with the code) when it crashes. Left at "aberta" (killed, power cut) also counts as not closed well
 static int gEmuParou = 0;   // (03/12) "A emulação parou": its status code
@@ -6634,12 +7863,26 @@ static void Sessao(const char* estado, unsigned long codigo = 0)
     }
 }
 
+#include "relatorio_queda.h"   // (0.8.1) "Ai não, o Alola PC crashou!"
+
+// (0.8.1) an error the game itself ends the session with ("A emulação parou", the video card): said by the crash
+// window after the game closes (before: a plain message box, and the report only through the launcher)
+static std::string gErroFatal;
+static void ErroFatal(const std::string& msg)
+{
+    fprintf(stderr, "ERRO: %s\n", msg.c_str());
+    gErroFatal = msg;
+}
+
 static LONG WINAPI CrashFinal(EXCEPTION_POINTERS* e)
 {
     if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TESTE_SESSAO")) Sessao("queda", e->ExceptionRecord->ExceptionCode);
     CrashLog(e);
     PorteLog::Line("QUEDA: o jogo vai fechar (código %08lX)", e->ExceptionRecord->ExceptionCode);
     PorteLog::CrashDump(e);
+    // (0.8.1) the crash window, in a process of its own (after the minidump: it offers to send it)
+    const DWORD tid = GetCurrentThreadId();
+    Queda::NaQueda(e, tid == gMainThreadId ? "principal" : tid == gPresentThreadId ? "apresentacao" : "outra", gJogoConfirmado);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -6704,6 +7947,22 @@ static int Preparar()
 int main(int argc, char** argv)
 {
     if (argc > 1 && strcmp(argv[1], "--prepare") == 0) return Preparar();   // (09/12) RecompLauncher's setup step
+    // (0.8.1) the crash window: "--relatorio-queda <summary>" (started by the game that crashed; nothing of the emulator)
+    if (argc > 2 && strcmp(argv[1], "--relatorio-queda") == 0)
+    {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        gDataDir = DataDir();
+        if (FILE* f = _wfopen(Widen(gDataDir + "config.ini").c_str(), L"rb"))   // (the game's language)
+        {
+            char b[512];
+            while (fgets(b, sizeof(b), f)) if (strncmp(b, "idioma=", 7) == 0) gCfg.lang = atoi(b + 7);
+            fclose(f);
+        }
+        std::wstring resumo;
+        int n = 0;
+        if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &n)) { if (n > 2) resumo = wa[2]; LocalFree(wa); }   // (UTF-16: accents)
+        return Queda::Relator(resumo);
+    }
     SetUnhandledExceptionFilter(CrashFinal);
     gMainThreadId = GetCurrentThreadId();
     AddVectoredExceptionHandler(0, [](EXCEPTION_POINTERS* e) -> LONG {
@@ -6712,6 +7971,15 @@ int main(int argc, char** argv)
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const bool hidden = getenv("PORTE_HIDDEN") != nullptr;   // background tests
     const int testSecs = getenv("PORTE_SECONDS") ? atoi(getenv("PORTE_SECONDS")) : 0;
+    if (const wchar_t* pc = _wgetenv(L"PORTE_PRECOMPILAR"); pc && *pc && hidden)   // (0.9) Launcher > Shaders
+    {
+        Precomp::arquivo = pc;
+        Precomp::parar = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\PokemonAlolaPC_precompilar_parar");
+        Precomp::inicio = SDL_GetTicks64();
+        // static (the renderer is made inside system.Load, and the switch may come from there too): set before it
+        VideoCore::RasterizerInterface::SetSwitchDiskResourcesCallback([](VideoCore::LoadCallbackStage st, std::size_t, std::size_t, const std::string&) {
+            if (st == VideoCore::LoadCallbackStage::Complete) Precomp::carregado = true; });
+    }
 
 #ifdef PORTE_RECOMP_ON
     {   // (04/12) the conferência's Unicorn must be created before anything else takes memory (recomp_host.cpp: CriaUc)
@@ -6759,7 +8027,8 @@ int main(int argc, char** argv)
         gPadType = strcmp(pd, "playstation") == 0 ? SDL_CONTROLLER_TYPE_PS4 : strcmp(pd, "xbox") == 0 ? SDL_CONTROLLER_TYPE_XBOXONE : gPadType.load();
     // (20/11) one copy of the game at a time: two would share the same save folder (a save could be overwritten by
     // the other). Background tests run several at once and are allowed
-    if (!hidden || getenv("PORTE_TESTE_TRAVA"))
+    // (0.9) the precompile writes the same cache files the game does: never next to a running game
+    if (!hidden || getenv("PORTE_TESTE_TRAVA") || !Precomp::arquivo.empty())
     {
         CreateMutexW(nullptr, TRUE, L"Local\\PokemonAlolaPC_jogo");
         if (GetLastError() == ERROR_ALREADY_EXISTS)
@@ -6976,6 +8245,18 @@ int main(int argc, char** argv)
     Common::g_porte_som_antigo = getenv("PORTE_SOM_ANTIGO") != nullptr;   // (v0.7, test aid)
     if (getenv("PORTE_16X9")) gCfg.widescreen = atoi(getenv("PORTE_16X9")) != 0;   // (testing aid)
     ApplyWide();
+    // (0.9) the mods folder the emulator reads is built from the list BEFORE the ROM loads (its LayeredFS reads it then)
+    {
+        u64 tid = 0;
+        if (auto ld = Loader::GetLoader(rom)) ld->ReadProgramId(tid);
+        if (const Jogos::Jogo* j = Jogos::Por(tid)) ModMonta(tid, j->nome);
+    }
+    if (!Precomp::arquivo.empty() && !Settings::values.use_disk_shader_cache.GetValue())   // (0.9) nothing to precompile
+    {
+        fprintf(stderr, "precompilar: o cache de shaders no disco está desligado\n");
+        return 7;
+    }
+    EscolhePlacaVideo();   // (21/12) Settings::physical_device before the renderer is made (inside system.Load)
     const auto result = system.Load(gWindow, rom, &gWindow2);
     if (result != Core::System::ResultStatus::Success)
     {
@@ -6991,6 +8272,14 @@ int main(int argc, char** argv)
         return 3;
     }
     system.GetAppLoader().ReadProgramId(gProgramId);
+    // (20/12, issue #34, testing aid) PORTE_IDIOMA_SISTEMA=<n>: the 3DS system language (0 JP, 1 EN, 2 FR, 3 DE, 4 IT, 5 ES,
+    // 6 ZH, 7 KO...) set before the game first runs (it reads it at start); not written to the NAND
+    if (const char* il = getenv("PORTE_IDIOMA_SISTEMA"))
+        if (auto cfgm = Service::CFG::GetModule(system))
+        {
+            cfgm->SetSystemLanguage((Service::CFG::SystemLanguage)atoi(il));
+            fprintf(stderr, "idioma do sistema (teste): %d\n", atoi(il));
+        }
     // (05/12) the code version's fingerprint for the save states, taken NOW: the game's module loader rewrites stubs of the
     // main program while it runs, so a later reading differs inside the same version
     gAssinatura = AssinaturaCodigo();
@@ -7011,7 +8300,7 @@ int main(int argc, char** argv)
         SDL_SetWindowTitle(gWindow.win, kGameName);
         if (gCfg.saveBackup && (!getenv("PORTE_HIDDEN") || getenv("PORTE_AUTOLOAD_TESTE"))) BackupGameSave();   // Saves > Backup automático
         fprintf(stderr, "jogo: %s\n", kGameName);
-        if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TELE_URL")) ContagemAnonima(j->nome);   // (v0.6) moved from the launcher
+        if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TELE_URL")) ContagemAnonima(j->nome, AtualizacaoInstalada() ? "1.2" : "1.0");   // (v0.6) moved from the launcher; (0.8.1) + 1.0 / 1.2
     }
     else
         Toast(T("Aviso: essa ROM não parece ser Pokémon Sun, Moon, Ultra Sun ou Ultra Moon",
@@ -7072,12 +8361,13 @@ int main(int argc, char** argv)
         if (system.IsPoweredOn()) system.DSP().porte_volume.store(Settings::Volume(), std::memory_order_relaxed);   // (04/12, Astra 7ª #11)
         if (Porte::gApresentadorFalhou.exchange(false))   // (04/12, Astra 6ª #11) nothing could ever reach the screen
         {
-            Error(T("A placa de vídeo não conseguiu iniciar a tela do jogo (Vulkan). Atualize o driver da placa de vídeo e abra de novo.",
+            ErroFatal(T("A placa de vídeo não conseguiu iniciar a tela do jogo (Vulkan). Atualize o driver da placa de vídeo e abra de novo.",
                     "The graphics card could not start the game screen (Vulkan). Update the graphics driver and open the game again."));
             gEmuParou = -1;   // (the session ends as "erro": the launcher offers the report)
             gRunning = false;
         }
         SaveConfigFlush();   // (12/12) a gravação do config.ini adiada por uma rajada (no máximo a cada 0,5 s)
+        AvisosPlacaVideo();  // (21/12) integrated card / low VRAM notices
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
@@ -7146,7 +8436,7 @@ int main(int argc, char** argv)
                     // (a long press confirmed a backup restore by itself) and nothing repeated is taken as a new key
                     const SDL_Scancode sc = e.key.keysym.scancode;
                     const bool ativa = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE;
-                    if (!(e.key.repeat && (ativa || gMenu.waitKey >= 0 || gMenu.waitHot >= 0))) MenuKey(sc);
+                    if (!(e.key.repeat && (ativa || gMenu.waitKey >= 0 || gMenu.waitHot >= 0 || gMenu.waitTecla >= 0))) MenuKey(sc);
                 }
                 else if (!HotKey(e.key.keysym.scancode, e.key.repeat) && !e.key.repeat)
                     InputCommon::GetKeyboard()->PressKey(e.key.keysym.scancode);
@@ -7412,7 +8702,7 @@ int main(int argc, char** argv)
                             "Save restored by the launcher: starting from it (the automatic state was kept)"));
                     fprintf(stderr, "estado automático NÃO carregado: save restaurado pelo launcher\n");
                 }
-                else if (Core::GetSaveStateInfo(gProgramId, 0, 11).time != 0 && EstadoDaVersao(11))
+                else if (Core::GetSaveStateInfo(gProgramId, 0, 11).time != 0 && EstadoDaVersao(11) && !EstadoDeOutraCompilacao(11))   // (0.8.1, S14)
                 {
                     system.SendSignal(Core::System::Signal::Load, 11);
                     Toast(T("Continuando de onde você parou", "Continuing where you left off"));
@@ -7525,6 +8815,28 @@ int main(int argc, char** argv)
             {
                 static bool feito = false;
                 if (!feito) { feito = true; std::lock_guard<std::recursive_mutex> lk(gUiMutex); IniciaEditorCena(); fprintf(stderr, "teste: editor da cena %s\n", gCenaAtual.c_str()); }
+            }
+            // (0.8.1, crash window tests) PORTE_TESTE_QUEDA=<s>: a real crash (null write) at s seconds;
+            // PORTE_TESTE_ERRO=<s>: "A emulação parou" at s seconds (the session ends as an error)
+            if (const char* tq = GETENV_ONCE("PORTE_TESTE_QUEDA"); tq && el >= (Uint64)(atof(tq) * 1000))
+            {
+                fprintf(stderr, "teste: queda de propósito\n");
+                fflush(stderr);
+                *(volatile int*)nullptr = 0;
+            }
+            if (const char* te = GETENV_ONCE("PORTE_TESTE_ERRO"); te && el >= (Uint64)(atof(te) * 1000) && !gEmuParou)
+            {
+                ErroFatal(T("A emulação parou (erro 99): teste", "Emulation stopped (error 99): test"));
+                gEmuParou = 99;
+                gRunning = false;
+            }
+            // (0.8.1, Astra F07 test) PORTE_EDITOR_TESTE=<s>: Tela > Personalizar posição das telas opens at s seconds
+            // (its log line has both rectangles) and closes with Esc 1 s later
+            if (const char* et = GETENV_ONCE("PORTE_EDITOR_TESTE"))
+            {
+                static int passo = 0;
+                if (passo == 0 && el >= (Uint64)(atof(et) * 1000)) { passo = 1; std::lock_guard<std::recursive_mutex> lk(gUiMutex); StartLayoutEdit(); }
+                else if (passo == 1 && el >= (Uint64)(atof(et) * 1000 + 1000)) { passo = 2; std::lock_guard<std::recursive_mutex> lk(gUiMutex); StopLayoutEdit(false); fprintf(stderr, "teste: editor fechado (Esc)\n"); }
             }
             if (const char* tc = GETENV_ONCE("PORTE_TECLAS"))
             {
@@ -8167,9 +9479,16 @@ int main(int argc, char** argv)
             if (status == Core::System::ResultStatus::ShutdownRequested) break;
             if (status == Core::System::ResultStatus::ErrorSavestate)
                 Toast(T("Não foi possível usar o estado salvo", "Could not use the save state"));
+            else if (status == Core::System::ResultStatus::ErrorSavestateBuildMismatch)   // (0.8.1, Astra S14)
+            {
+                // the core refused it before touching anything: the game goes on (it used to end as "parou")
+                Toast(T("Esse estado foi feito por outro programa (outro emulador ou versão) e não pode ser carregado aqui",
+                        "That state was made by another program (another emulator or build) and cannot be loaded here"), 5000);
+                fprintf(stderr, "estado: de outra compilação (%s), recusado pelo núcleo; o jogo continua\n", system.GetStatusDetails().c_str());
+            }
             else if (status != Core::System::ResultStatus::Success)
             {
-                Error(T("A emulação parou (erro ", "Emulation stopped (error ") + std::to_string((int)status) + "): " + system.GetStatusDetails());
+                ErroFatal(T("A emulação parou (erro ", "Emulation stopped (error ") + std::to_string((int)status) + "): " + system.GetStatusDetails());
                 gEmuParou = (int)status;   // (03/12) the session ends as "erro": the launcher offers the report
                 break;
             }
@@ -8309,11 +9628,21 @@ int main(int argc, char** argv)
                 static unsigned long long pb0 = 0, pu0 = 0, sn0 = 0, sr0 = 0, sb0 = 0;
                 const unsigned long long pb = Common::g_porte_pipe_builds, pu = Common::g_porte_pipe_us, sn = Common::g_porte_surf_new,
                                          sr = Common::g_porte_surf_rec, sb = Common::g_porte_surf_rec_big;
-                char ex[256];
-                snprintf(ex, sizeof(ex), "%s%s%s%s%s | res %ux interp %d | janela %dx%d%s", gInBattle ? "batalha" : "campo", gMenu.open ? " menu" : "",
+                // (0.8.1 diag) binds over 1 ms this second, by kind of draw (2D / 3D quads / background off / 3D in the background)
+                static unsigned long long sn0w[4] = {}, su0w[4] = {};
+                unsigned long long swn[4], swu[4];
+                for (int k = 0; k < 4; k++)
+                {
+                    const unsigned long long n = Common::g_porte_esp_n[k] + Common::g_porte_sinc_n[k], u = Common::g_porte_esp_us[k] + Common::g_porte_sinc_us[k];   // (waits in the recorded bind + binds over 1 ms)
+                    swn[k] = n - sn0w[k]; swu[k] = u - su0w[k]; sn0w[k] = n; su0w[k] = u;
+                }
+                char ex[384];
+                snprintf(ex, sizeof(ex), "%s%s%s%s%s | res %ux interp %d | janela %dx%d%s | esperas 2D %llu (%.0f ms) 3D-poucos %llu (%.0f ms) sem-paralelo %llu (%.0f ms) 3D-fundo %llu (%.0f ms) | compilando %d",
+                         gInBattle ? "batalha" : "campo", gMenu.open ? " menu" : "",
                          gTurbo ? " ACELERANDO" : "", gUnfocusedPause ? " pausado(sem foco)" : "", gPhoto.on ? " modo-foto" : "",
                          Settings::values.resolution_factor.GetValue(), gCfg.interpFps, gCfg.winW, gCfg.winH,
-                         (SDL_GetWindowFlags(gWindow.win) & SDL_WINDOW_FULLSCREEN) ? " tela cheia" : "");
+                         (SDL_GetWindowFlags(gWindow.win) & SDL_WINDOW_FULLSCREEN) ? " tela cheia" : "",
+                         swn[0], swu[0] / 1000.0, swn[1], swu[1] / 1000.0, swn[2], swu[2] / 1000.0, swn[3], swu[3] / 1000.0, Common::g_porte_compilando.load());
                 PorteLog::Second(shown, fps, speed, ex, pb - pb0, (pu - pu0) / 1000.0, sn - sn0, sr - sr0, sb - sb0);
                 pb0 = pb; pu0 = pu; sn0 = sn; sr0 = sr; sb0 = sb;
                 // (04/12, v0.3, Astra 7ª #04/#05) sound queue: frames thrown away (full) / missing (empty) this second
@@ -8336,26 +9665,34 @@ int main(int argc, char** argv)
         }
 
         if (testSecs && now - start >= (Uint64)testSecs * 1000) gRunning = false;
+        if (!Precomp::Passo(SDL_GetTicks64())) gRunning = false;   // (0.9) Launcher > Shaders > Pré-compilar
     }
 
     // Sistema > Salvar estado ao sair: the "automático" state (slot 11); the core handles the request at the start of
     // a pass of its loop
     // (04/12, v0.3, Astra 6ª #21) never after "A emulação parou": a good state would be replaced by a broken session
+    // (07/12, revisão S2) wait until the core really wrote the slot (one pass of the loop may not reach the safe
+    // point: before, the mark and "salvo" came even when nothing was written). The core gives up after 5 s.
+    auto espera = [&] {
+        const Uint64 t0 = SDL_GetTicks64();
+        while (gSalvandoSlot >= 0 && SDL_GetTicks64() - t0 < 6000)
+        {
+            const auto st = system.RunLoop();
+            ConfereSalvar();
+            FinishShot();   // (0.5) the state's miniature
+            if (st != Core::System::ResultStatus::Success && st != Core::System::ResultStatus::ErrorSavestate &&
+                st != Core::System::ResultStatus::ErrorSavestateBuildMismatch) break;
+        }
+    };
+    // (0.8.1, Astra S12) a slot save asked just before closing (F5) finishes also with "save state on exit" off
+    // (before, only that option waited for it: closing right after F5 could quit before the state was written)
+    if (gSalvandoSlot >= 0 && !gEmuParou && system.IsPoweredOn())
+    {
+        fprintf(stderr, "ao sair: esperando o estado %d terminar de salvar\n", gSalvandoSlot);
+        espera();
+    }
     if (gCfg.autoSaveExit && !gEmuParou && system.IsPoweredOn() && (!gHiddenRun || getenv("PORTE_AUTOLOAD_TESTE")))
     {
-        // (07/12, revisão S2) wait until the core really wrote slot 11 (one pass of the loop may not reach the safe
-        // point: before, the mark and "salvo" came even when nothing was written). The core gives up after 5 s.
-        auto espera = [&] {
-            const Uint64 t0 = SDL_GetTicks64();
-            while (gSalvandoSlot >= 0 && SDL_GetTicks64() - t0 < 6000)
-            {
-                const auto st = system.RunLoop();
-                ConfereSalvar();
-                FinishShot();   // (0.5) the state's miniature
-                if (st != Core::System::ResultStatus::Success && st != Core::System::ResultStatus::ErrorSavestate) break;
-            }
-        };
-        espera();   // a slot save still on its way
         const bool pediu = PedeSalvar(11, false);
         if (pediu) espera();
         if (pediu && gSalvandoSlot < 0 && system.porte_saves_done != gSalvandoAntes)
@@ -8378,6 +9715,7 @@ int main(int argc, char** argv)
     // (the thread is already gone by then) and the program ends with an error
     Common::Log::Stop();
     if (!gHiddenRun || getenv("PORTE_TESTE_SESSAO")) Sessao(gEmuParou ? "erro" : "fechada", (unsigned long)gEmuParou);   // (03/12) a normal exit
+    if (gEmuParou) Queda::NoErro(gErroFatal, gEmuParou, gJogoConfirmado);   // (0.8.1) the crash window, with the error
     if (gAbrirLauncher)   // (03/12) Sistema > Atualizar: the launcher (next to this exe) shows the update button
     {
         wchar_t exe[MAX_PATH * 2] = L"";
@@ -8387,5 +9725,5 @@ int main(int argc, char** argv)
         if (!gHiddenRun) ShellExecuteW(nullptr, L"open", (dir + L"Pokemon Alola PC.exe").c_str(), nullptr, dir.c_str(), SW_SHOWNORMAL);
         fprintf(stderr, "atualização: abrindo o launcher\n");
     }
-    return 0;
+    return Precomp::arquivo.empty() ? 0 : Precomp::resultado;   // (0.9) the precompile's result for the launcher
 }

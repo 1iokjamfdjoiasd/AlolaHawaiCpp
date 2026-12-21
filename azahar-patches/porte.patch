@@ -400,10 +400,10 @@ index 92095fe..08f6d53 100644
          // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
-index 0000000..f204b39
+index 0000000..445a5c4
 --- /dev/null
 +++ b/src/common/porte_counters.h
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,43 @@
 +#pragma once
 +// PORTE (22/11): counters read by the frontend's advanced log (Sistema > Log avançado)
 +#include <atomic>
@@ -420,6 +420,18 @@ index 0000000..f204b39
 +inline std::atomic<bool> g_porte_async_cena{false};
 +// (12/12) trocas de tela seguradas porque o quadro tinha desenho pulado (renderer_vulkan.cpp SwapBuffers)
 +inline std::atomic<unsigned long long> g_porte_frames_held{0};
++// (0.8.1) shaders / pipelines compiling in the background right now (queued and not finished): the screen's hold after a
++// skipped draw (renderer_vulkan.cpp) can let go as soon as nothing is compiling, instead of a fixed number of swaps
++inline std::atomic<int> g_porte_compilando{0};
++// (0.8.1, diagnosis) BindPipeline calls that took over 1 ms (the game stops for that long), by kind of draw: 0 = 2D
++// (menus, text: waits), 1 = 3D with 6 vertices or less (quads: waits), 2 = background compiling off (waits), 3 = 3D in
++// the background (may skip)
++inline std::atomic<unsigned long long> g_porte_sinc_n[4] = {}, g_porte_sinc_us[4] = {};
++// (0.8.1, diagnosis) the REAL wait: a recorded draw whose pipeline is not built yet waits for it when the command buffer
++// is recorded (vk_pipeline_cache.cpp, WaitDone in the bind's lambda); by the same kinds. g_porte_bind_motivo is set by
++// the rasterizer right before BindPipeline (same thread) and captured by the lambda
++inline std::atomic<unsigned long long> g_porte_esp_n[4] = {}, g_porte_esp_us[4] = {};
++inline int g_porte_bind_motivo = 3;
 +// (06/12, Astra 10ª) PorteTouch: calls / watches visited; PorteRepeat: calls, bytes requested from / written to the
 +// uniform ring, refusals by size, offset tables allocated (PORTE_CONTADORES=1 prints them every second)
 +inline std::atomic<unsigned long long> g_porte_touch_calls{0}, g_porte_touch_visits{0};
@@ -430,6 +442,10 @@ index 0000000..f204b39
 +inline bool g_porte_sem_atualizacao = false;
 +// (v0.7, test aid) PORTE_SOM_ANTIGO=1: the audio fixes of 11/12 off (to compare)
 +inline bool g_porte_som_antigo = false;
++// (21/12, 0.9, issue #34 / Astra) Gráficos > Texturas > Textos nítidos: the texture filters (xBRZ...) skip the
++// alpha-only surfaces (A4 / A8): the games' font sheet (A4 1024x1024, the glyph cache) and masks. xBRZ made halos and
++// rounded the letters; these surfaces are scaled the plain way, as with no filter
++inline bool g_porte_textos_nitidos = true;
 +} // namespace Common
 diff --git a/src/common/slot_vector.h b/src/common/slot_vector.h
 index 204630a..dbd0cb8 100644
@@ -516,7 +532,7 @@ index 204630a..dbd0cb8 100644
  
  } // namespace Common
 diff --git a/src/core/core.cpp b/src/core/core.cpp
-index 2c86e56..0ba1305 100644
+index 2c86e56..bf12b38 100644
 --- a/src/core/core.cpp
 +++ b/src/core/core.cpp
 @@ -188,6 +188,50 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
@@ -578,6 +594,38 @@ index 2c86e56..0ba1305 100644
              LOG_INFO(Core, "Save completed");
          } catch (const std::exception& e) {
              LOG_ERROR(Core, "Error saving: {}", e.what());
+@@ -784,9 +829,31 @@ void System::Shutdown(bool is_deserializing) {
+     }
+     custom_tex_manager.reset();
+     archive_manager.reset();
++    // (porte 21/12, relatório 222356) every load state leaked the previous process (and its 49 MiB page table, ~60 MiB
++    // a load): a thread waiting in an HLE call (WaitHleEvent, e.g. restored like that from the state) keeps its
++    // wakeup callback -> the request context -> the thread itself (a cycle) and a MappedBuffer -> the process. The
++    // cycles are broken here, when everything is being released anyway (nothing runs any more).
++    std::vector<std::weak_ptr<Kernel::Process>> old_processes;
++    if (kernel) {
++        for (const auto& process : kernel->GetProcessList()) {
++            old_processes.push_back(process);
++        }
++        for (u32 core = 0; core < static_cast<u32>(cpu_cores.size()); core++) {
++            for (const auto& thread : kernel->GetThreadManager(core).GetThreadList()) {
++                thread->wakeup_callback.reset();
++                thread->wait_objects.clear();
++            }
++        }
++    }
+     service_manager.reset();
+     dsp_core.reset();
+     kernel.reset();
++    for (const auto& process : old_processes) {
++        if (!process.expired()) {
++            LOG_WARNING(Core, "porte: um processo continua na memória depois do Shutdown (referências: {})",
++                        process.use_count());
++        }
++    }
+     cpu_cores.clear();
+     exclusive_monitor.reset();
+     timing.reset();
 diff --git a/src/core/core.h b/src/core/core.h
 index 5920595..6e8054d 100644
 --- a/src/core/core.h
@@ -1286,6 +1334,78 @@ index 40f29fe..aa4e7b5 100644
  
      // Reschedule recurrent event
      impl->timing.ScheduleEvent(FRAME_TICKS - cycles_late, impl->vblank_event);
+diff --git a/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag b/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag
+index 72a2e61..82c7c8a 100644
+--- a/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag
++++ b/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag
+@@ -13,9 +13,11 @@ layout(binding = 0) uniform sampler2D tex;
+ #ifdef VULKAN
+ layout(push_constant) uniform PushConstants {
+     layout(offset = 16) float scale;
++    layout(offset = 20) float texto;   // (porte 21/12) 1 = modo texto (the games' font sheet)
+ };
+ #else
+ layout(location = 2) uniform float scale;
++layout(location = 3) uniform float texto;
+ #endif
+ 
+ const int BLEND_NONE = 0;
+@@ -52,6 +54,44 @@ float GetLeftRatio(vec2 center, vec2 origin, vec2 direction) {
+     return smoothstep(-sqrt(2.0) / 2.0, sqrt(2.0) / 2.0, v);
+ }
+ 
++// (porte 21/12, 0.9, issue #34) modo texto: xBRZ alone turns the antialiased glyphs into steps with dark rims (its
++// "equal colour" test sees the 16 coverage levels as different colours). In text mode the letters' coverage comes
++// from a smooth B-spline and its edge is made hard again with a contrast curve whose width follows the scale: sharp,
++// smooth letters (~1-2 pixels of antialiasing), no halos or steps. Tested 21/12: ANY share of the xBRZ coverage in
++// the mix (50%, 25%, only where a rule acted) brought the steps back - the owner chose this one (option 4)
++const float TEXTO_LIMIAR = 0.45;    // where the edge of a letter is (a bit under 0.5: strokes keep their weight)
++
++vec4 CubicWeights(float v) {
++    vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
++    vec4 s = n * n * n;
++    float x = s.x;
++    float y = s.y - 4.0 * s.x;
++    float z = s.z - 4.0 * s.y + 6.0 * s.x;
++    float w = 6.0 - x - y - z;
++    return vec4(x, y, z, w) * (1.0 / 6.0);
++}
++
++vec4 TextureBSpline(vec2 texCoords) {
++    vec2 texSize = vec2(textureSize(tex, 0));
++    vec2 invTexSize = 1.0 / texSize;
++    texCoords = texCoords * texSize - 0.5;
++    vec2 fxy = fract(texCoords);
++    texCoords -= fxy;
++    vec4 xcubic = CubicWeights(fxy.x);
++    vec4 ycubic = CubicWeights(fxy.y);
++    vec4 c = texCoords.xxyy + vec2(-0.5, +1.5).xyxy;
++    vec4 s = vec4(xcubic.xz + xcubic.yw, ycubic.xz + ycubic.yw);
++    vec4 offset = c + vec4(xcubic.yw, ycubic.yw) / s;
++    offset *= invTexSize.xxyy;
++    vec4 sample0 = texture(tex, offset.xz);
++    vec4 sample1 = texture(tex, offset.yz);
++    vec4 sample2 = texture(tex, offset.xw);
++    vec4 sample3 = texture(tex, offset.yw);
++    float sx = s.x / (s.x + s.y);
++    float sy = s.z / (s.z + s.w);
++    return mix(mix(sample3, sample2, sx), mix(sample1, sample0, sx), sy);
++}
++
+ #define P(x, y) textureOffset(tex, coord, ivec2(x, y))
+ 
+ void main() {
+@@ -249,5 +289,10 @@ void main() {
+         vec4 blendPix = mix(D, B, step(ColorDist(E, B), ColorDist(E, D)));
+         res = mix(res, blendPix, GetLeftRatio(pos, origin, direction));
+     }
++    if (texto > 0.5) {
++        float cobertura = TextureBSpline(tex_coord).a;
++        float w = 0.6 / max(scale, 1.0);
++        res.a = smoothstep(TEXTO_LIMIAR - w, TEXTO_LIMIAR + w, cobertura);
++    }
+     frag_color = res;
+ }
 diff --git a/src/video_core/host_shaders/vulkan_present.frag b/src/video_core/host_shaders/vulkan_present.frag
 index 3cead5b..4e058b7 100644
 --- a/src/video_core/host_shaders/vulkan_present.frag
@@ -1365,7 +1485,7 @@ index 3cead5b..4e058b7 100644
 +    color.rgb = min(color.rgb * porte_brightness, vec3(1.0));
  }
 diff --git a/src/video_core/rasterizer_cache/rasterizer_cache.h b/src/video_core/rasterizer_cache/rasterizer_cache.h
-index d90c638..52794e1 100644
+index d90c638..3d8cf32 100644
 --- a/src/video_core/rasterizer_cache/rasterizer_cache.h
 +++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
 @@ -3,6 +3,8 @@
@@ -1530,7 +1650,36 @@ index d90c638..52794e1 100644
  
      if (!material) {
          return surface.IsCustom();
-@@ -1211,6 +1288,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
+@@ -1115,9 +1192,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
+ 
+     surface.flags |= SurfaceFlagBits::Custom;
+ 
+-    const auto upload = [this, level, surface_id, material]() -> bool {
+-        ASSERT_MSG(True(slot_surfaces[surface_id].flags & SurfaceFlagBits::Custom),
+-                   "Surface is not suitable for custom upload, aborting!");
++    // PORTE (21/12, issue #34, found by Astra): the decode may run frames later (custom_tex_manager Decode / TickFrame);
++    // meanwhile the surface can be freed, recycled for another texture (the porte keeps freed surfaces to reuse) or lose
++    // its Custom flag. Before, an ASSERT ended the game ("Surface is not suitable for custom upload"). Now the upload
++    // goes on only on the same live surface (same incarnation), or on the custom copy an earlier level of this same
++    // material already made (swap_and_insert below changes the incarnation); else it is skipped (normal texture stays)
++    const u32 porte_inc = slot_surfaces.PorteIncarnation(surface_id);
++    const auto upload = [this, level, surface_id, material, porte_inc]() -> bool {
++        const bool porte_stored = slot_surfaces.PorteAlive(surface_id, slot_surfaces.PorteIncarnation(surface_id));
++        if (!porte_stored) {
++            LOG_DEBUG(Render, "custom upload skipped: surface gone");
++            return false;
++        }
++        const bool porte_same = slot_surfaces.PorteAlive(surface_id, porte_inc);
++        const auto& porte_s = slot_surfaces[surface_id];
++        if (porte_same ? !True(porte_s.flags & SurfaceFlagBits::Custom)
++                       : !(porte_s.IsCustom() && porte_s.material == material)) {
++            LOG_DEBUG(Render, "custom upload skipped: surface changed meanwhile");
++            return false;
++        }
+         if (!slot_surfaces[surface_id].IsCustom()) {
+             const SurfaceBase old_surface{slot_surfaces[surface_id]};
+             const SurfaceId old_id =
+@@ -1211,6 +1304,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
          const u32 res_scale = src_surface.res_scale;
          if (res_scale > surface.res_scale) {
              surface.ScaleUp(res_scale);
@@ -1538,7 +1687,7 @@ index d90c638..52794e1 100644
          }
          const PAddr addr = boost::icl::lower(interval);
          const SurfaceParams copy_params = surface.FromInterval(copy_interval);
-@@ -1372,16 +1450,27 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
+@@ -1372,16 +1466,27 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
              return (slot_surfaces[pair.first] == params) &&
                     // Only recycle the texture if its resolution scale is equal or less than the
                     // incoming texture
@@ -1567,7 +1716,7 @@ index d90c638..52794e1 100644
          return slot_surfaces.insert(runtime, params, initial_flags);
      }();
      Surface& surface = slot_surfaces[surface_id];
-@@ -1436,6 +1525,7 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
+@@ -1436,6 +1541,7 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
          return;
      }
  
@@ -1575,7 +1724,7 @@ index d90c638..52794e1 100644
      slot_surfaces.erase(surface_id);
  }
  
-@@ -1448,7 +1538,9 @@ void RasterizerCache<T>::UnregisterAll() {
+@@ -1448,7 +1554,9 @@ void RasterizerCache<T>::UnregisterAll() {
          }
      }
      runtime.Finish();
@@ -1681,7 +1830,7 @@ index 0000000..4c5d4ed
 +
 +} // namespace Vulkan
 diff --git a/src/video_core/renderer_vulkan/renderer_vulkan.cpp b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
-index 5221fdf..cdb4e10 100644
+index 5221fdf..22ac56f 100644
 --- a/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 +++ b/src/video_core/renderer_vulkan/renderer_vulkan.cpp
 @@ -3,6 +3,8 @@
@@ -1914,7 +2063,7 @@ index 5221fdf..cdb4e10 100644
  
      draw_info.layer = 0;
  
-@@ -1147,7 +1338,36 @@ void RendererVulkan::SwapBuffers() {
+@@ -1147,7 +1338,49 @@ void RendererVulkan::SwapBuffers() {
      PrepareRendertarget();
      RenderScreenshot();
      isSecondaryWindow = false;
@@ -1934,11 +2083,24 @@ index 5221fdf..cdb4e10 100644
 +    // (12/12, 1ª vez real medida com PORTE_SAL_SHADER: os mesmos desenhos ficam pendentes ~2 s; com teto de 8 a tela
 +    // mostrava 1 quadro errado a cada 9 = picotado e com modelos faltando. 30 (~0,5 s) segura mais antes de soltar)
 +    static const int porte_hold_max = std::getenv("PORTE_SEGURA_MAX") ? std::atoi(std::getenv("PORTE_SEGURA_MAX")) : 30;
++    // PORTE (0.8.1, trava esperta; Astra 12-12-shaders): the 6 swaps after a skipped draw were held even when the shader
++    // was ready one swap later (~100 ms frozen on a first visit, 34 ms without the hold). Now, on a swap with no new
++    // skipped draw and NOTHING compiling in the background (Common::g_porte_compilando), the hold keeps only a short
++    // tail (PORTE_SEGURA_CAUDA swaps, 3 = one complete game picture after the shader is in, for effects drawn in one
++    // picture and used in the next). While something still compiles it holds as before. OFF by default: on 19/12 no draw
++    // was skipped in the tests (beach, first Z move), so it could not be validated yet. PORTE_SEGURA_ESPERTA=1 turns it on
++    static const bool porte_esperta = std::getenv("PORTE_SEGURA_ESPERTA") && std::atoi(std::getenv("PORTE_SEGURA_ESPERTA")) == 1;
++    static const int porte_cauda = std::getenv("PORTE_SEGURA_CAUDA") ? std::atoi(std::getenv("PORTE_SEGURA_CAUDA")) : 3;
 +    if (porte_skips != porte_last_skips) {
 +        if (std::getenv("PORTE_SEGURA_DIAG"))
-+            std::fprintf(stderr, "segura: +%llu desenhos pulados (troca segurada %d)\n", porte_skips - porte_last_skips, porte_held);
++            std::fprintf(stderr, "segura: +%llu desenhos pulados (troca segurada %d, compilando %d)\n", porte_skips - porte_last_skips,
++                         porte_held, Common::g_porte_compilando.load(std::memory_order_relaxed));
 +        porte_last_skips = porte_skips;
 +        porte_hold = porte_hold_n;
++    } else if (porte_esperta && porte_hold > porte_cauda && Common::g_porte_compilando.load(std::memory_order_relaxed) <= 0) {
++        if (std::getenv("PORTE_SEGURA_DIAG"))
++            std::fprintf(stderr, "segura: nada compilando, cauda curta (%d -> %d, já segurada %d)\n", porte_hold, porte_cauda, porte_held);
++        porte_hold = porte_cauda;
 +    }
 +    if (porte_hold_on && porte_hold > 0 && porte_held < porte_hold_max) {
 +        porte_hold--;
@@ -1952,7 +2114,7 @@ index 5221fdf..cdb4e10 100644
  #ifndef ANDROID
      if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
          ASSERT(secondary_window);
-@@ -1183,6 +1403,22 @@ void RendererVulkan::SwapBuffers() {
+@@ -1183,6 +1416,22 @@ void RendererVulkan::SwapBuffers() {
      EndFrame();
  }
  
@@ -2005,8 +2167,103 @@ index 2f1c261..f6ce218 100644
  private:
      void ReloadPipeline(Settings::StereoRenderOption render_3d);
      void CompileShaders();
+diff --git a/src/video_core/renderer_vulkan/vk_blit_helper.cpp b/src/video_core/renderer_vulkan/vk_blit_helper.cpp
+index 929a33d..e8e2a18 100644
+--- a/src/video_core/renderer_vulkan/vk_blit_helper.cpp
++++ b/src/video_core/renderer_vulkan/vk_blit_helper.cpp
+@@ -3,6 +3,7 @@
+ // Refer to the license.txt file included.
+ 
+ #include "common/hash.h"
++#include "common/porte_counters.h"
+ #include "common/settings.h"
+ #include "common/vector_math.h"
+ #include "video_core/renderer_vulkan/vk_blit_helper.h"
+@@ -86,6 +87,7 @@ struct FilterPushConstants {
+     std::array<float, 2> tex_scale;
+     std::array<float, 2> tex_offset;
+     float res_scale; // For xBRZ filter
++    float texto;     // (porte 21/12) xBRZ text mode (the font sheet): 1 = on
+ };
+ 
+ inline constexpr vk::PushConstantRange FILTER_PUSH_CONSTANT_RANGE{
+@@ -638,6 +640,11 @@ bool BlitHelper::Filter(Surface& surface, const VideoCore::TextureBlit& blit) {
+     if (blit.src_level != 0) {
+         return true;
+     }
++    // (porte 21/12, 0.9, issue #34) Textos nítidos: the games' font sheet (A4, 1024x1024: the glyph cache) goes
++    // through xBRZ in its text mode (xbrz_freescale.frag): sharp, smooth letters instead of steps and dark rims
++    const bool folha_letras = Common::g_porte_textos_nitidos &&
++                              surface.pixel_format == VideoCore::PixelFormat::A4 &&
++                              surface.width >= 256 && surface.height >= 256;
+ 
+     switch (filter) {
+     case TextureFilter::Anime4K:
+@@ -650,7 +657,7 @@ bool BlitHelper::Filter(Surface& surface, const VideoCore::TextureBlit& blit) {
+         FilterScaleForce(surface, blit);
+         break;
+     case TextureFilter::xBRZ:
+-        FilterXbrz(surface, blit);
++        FilterXbrz(surface, blit, folha_letras);
+         break;
+     case TextureFilter::MMPX:
+         FilterMMPX(surface, blit);
+@@ -680,10 +687,10 @@ void BlitHelper::FilterScaleForce(Surface& surface, const VideoCore::TextureBlit
+     FilterPass(surface, pipeline, single_texture_pipeline_layout, blit);
+ }
+ 
+-void BlitHelper::FilterXbrz(Surface& surface, const VideoCore::TextureBlit& blit) {
++void BlitHelper::FilterXbrz(Surface& surface, const VideoCore::TextureBlit& blit, bool texto) {
+     auto pipeline =
+         MakeFilterPipeline(xbrz_frag, single_texture_pipeline_layout, surface.pixel_format);
+-    FilterPass(surface, pipeline, single_texture_pipeline_layout, blit);
++    FilterPass(surface, pipeline, single_texture_pipeline_layout, blit, texto ? 1.0f : 0.0f);
+ }
+ 
+ void BlitHelper::FilterMMPX(Surface& surface, const VideoCore::TextureBlit& blit) {
+@@ -740,7 +747,7 @@ vk::Pipeline BlitHelper::MakeFilterPipeline(vk::ShaderModule fragment_shader,
+ }
+ 
+ void BlitHelper::FilterPass(Surface& surface, vk::Pipeline pipeline, vk::PipelineLayout layout,
+-                            const VideoCore::TextureBlit& blit) {
++                            const VideoCore::TextureBlit& blit, float texto) {
+     const auto texture_descriptor_set = single_texture_provider.Commit();
+     update_queue.AddImageSampler(texture_descriptor_set, 0, 0,
+                                  surface.ImageView(ViewType::Sample, Type::Base), linear_sampler,
+@@ -772,10 +779,11 @@ void BlitHelper::FilterPass(Surface& surface, vk::Pipeline pipeline, vk::Pipelin
+         static_cast<float>(blit.src_rect.bottom) / static_cast<float>(src_extent.height);
+ 
+     scheduler.Record([pipeline, layout, texture_descriptor_set, blit, tex_scale_x, tex_scale_y,
+-                      tex_offset_x, tex_offset_y, src_scale](vk::CommandBuffer cmdbuf) {
++                      tex_offset_x, tex_offset_y, src_scale, texto](vk::CommandBuffer cmdbuf) {
+         const FilterPushConstants push_constants{.tex_scale = {tex_scale_x, tex_scale_y},
+                                                  .tex_offset = {tex_offset_x, tex_offset_y},
+-                                                 .res_scale = src_scale};
++                                                 .res_scale = src_scale,
++                                                 .texto = texto};
+ 
+         cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
+ 
+diff --git a/src/video_core/renderer_vulkan/vk_blit_helper.h b/src/video_core/renderer_vulkan/vk_blit_helper.h
+index 582beeb..e5237ce 100644
+--- a/src/video_core/renderer_vulkan/vk_blit_helper.h
++++ b/src/video_core/renderer_vulkan/vk_blit_helper.h
+@@ -49,11 +49,11 @@ private:
+     void FilterAnime4K(Surface& surface, const VideoCore::TextureBlit& blit);
+     void FilterBicubic(Surface& surface, const VideoCore::TextureBlit& blit);
+     void FilterScaleForce(Surface& surface, const VideoCore::TextureBlit& blit);
+-    void FilterXbrz(Surface& surface, const VideoCore::TextureBlit& blit);
++    void FilterXbrz(Surface& surface, const VideoCore::TextureBlit& blit, bool texto = false);
+     void FilterMMPX(Surface& surface, const VideoCore::TextureBlit& blit);
+ 
+     void FilterPass(Surface& surface, vk::Pipeline pipeline, vk::PipelineLayout layout,
+-                    const VideoCore::TextureBlit& blit);
++                    const VideoCore::TextureBlit& blit, float texto = 0.0f);
+ 
+     void FilterPassThreeTextures(Surface& surface, vk::Pipeline pipeline, vk::PipelineLayout layout,
+                                  const VideoCore::TextureBlit& blit);
 diff --git a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
-index 290b187..afa4a06 100644
+index 290b187..ede8b5b 100644
 --- a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
 +++ b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
 @@ -2,6 +2,8 @@
@@ -2062,9 +2319,26 @@ index 290b187..afa4a06 100644
      }
  
      // Ask the driver if it can give us the pipeline quickly.
-@@ -103,11 +128,20 @@ bool GraphicsPipeline::TryBuild(bool wait_built) {
+@@ -100,14 +125,36 @@ bool GraphicsPipeline::TryBuild(bool wait_built) {
+         return true;
+     }
+ 
++    // PORTE (0.8.1): a draw that must WAIT for its pipeline (2D, 3D quads, background compiling off) used to queue it at
++    // the END of the compile queue and wait in the recorded bind behind every model compiling in the background: 300-450
++    // ms per draw on a first visit (the first Z move: 3 quads = 924 ms, the screen frozen ~3 s). It is built right here
++    // now (only its own compile time; its shaders are waited for if still compiling). Same picture, shorter wait.
++    // OFF by default (measured 19/12, cold caches: first Z move 10 -> 3-5 hitches over 100 ms but the worst one 2.8 -> 3.9
++    // s; walking a new area: no change). PORTE_PIPE_NA_HORA=1 turns it on (study)
++    static const bool porte_na_hora = std::getenv("PORTE_PIPE_NA_HORA") && std::atoi(std::getenv("PORTE_PIPE_NA_HORA")) == 1;
++    if (wait_built && porte_na_hora) {
++        Build();
++        return true;
++    }
++
      // Fallback to (a)synchronous compilation
-     worker->QueueWork([this] { Build(); });
+-    worker->QueueWork([this] { Build(); });
++    ++Common::g_porte_compilando;   // (0.8.1) one more compiling in the background (the hold reads it)
++    worker->QueueWork([this] { Build(); --Common::g_porte_compilando; });
      is_pending = true;
 -    return wait_built;
 +    return wait_built || PorteWaitFor(*this);   // (PORTE 12/12: um pouco de espera antes de pular)
@@ -2104,10 +2378,18 @@ index 20e3e66..9b118d4 100644
          std::scoped_lock lock{mutex};
          is_done = done;
 diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-index 53ffcc4..699b87a 100644
+index 53ffcc4..f960427 100644
 --- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-@@ -84,7 +84,11 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
+@@ -8,6 +8,7 @@
+ #include "common/file_util.h"
+ #include "common/logging/log.h"
+ #include "common/microprofile.h"
++#include "common/porte_counters.h"
+ #include "common/scope_exit.h"
+ #include "common/settings.h"
+ #include "core/core.h"
+@@ -84,7 +85,11 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
                               RenderManager& renderpass_cache_, DescriptorUpdateQueue& update_queue_)
      : instance{instance_}, scheduler{scheduler_}, renderpass_cache{renderpass_cache_},
        update_queue{update_queue_},
@@ -2120,7 +2402,7 @@ index 53ffcc4..699b87a 100644
        pipeline_workers{num_worker_threads, "Pipeline workers"},
        shader_workers{num_worker_threads, "Shader workers"},
        descriptor_heaps{
-@@ -377,7 +381,15 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+@@ -377,7 +382,16 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
  
      const bool is_dirty = scheduler.IsStateDirty(StateFlags::Pipeline);
      const bool pipeline_dirty = (current_pipeline != pipeline) || is_dirty;
@@ -2133,11 +2415,23 @@ index 53ffcc4..699b87a 100644
 +        g_porte_capturing->slot_offset0.push_back(offsets[0]);
 +        g_porte_capturing->slot_top.push_back(g_porte_draw_top ? 1 : 0);
 +    }
-+    scheduler.Record([this, is_dirty, pipeline_dirty, pipeline, porte_slot,
++    const int porte_motivo = Common::g_porte_bind_motivo;   // (0.8.1 diag)
++    scheduler.Record([this, is_dirty, pipeline_dirty, pipeline, porte_slot, porte_motivo,
                        current_dynamic = current_info.dynamic_info, dynamic = info.dynamic_info,
                        descriptor_sets = bound_descriptor_sets, offsets = offsets,
                        current_rasterization = current_info.state.rasterization,
-@@ -485,8 +497,12 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+@@ -480,13 +494,23 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+ 
+         if (pipeline_dirty) {
+             if (!pipeline->IsDone()) {
++                const auto porte_t0 = std::chrono::steady_clock::now();
+                 pipeline->WaitDone();
++                if (porte_motivo >= 0 && porte_motivo < 4) {
++                    ++Common::g_porte_esp_n[porte_motivo];
++                    Common::g_porte_esp_us[porte_motivo] += (unsigned long long)std::chrono::duration_cast<std::chrono::microseconds>(
++                        std::chrono::steady_clock::now() - porte_t0).count();
++                }
+             }
              cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline->Handle());
          }
  
@@ -2165,7 +2459,7 @@ index 3773d37..3e6af7f 100644
                             Scheduler& scheduler, bool low_refresh_rate);
      ~PresentWindow();
 diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
-index 96fe552..3693020 100644
+index 96fe552..b5e8f5a 100644
 --- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 +++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 @@ -1,3 +1,8 @@
@@ -2229,11 +2523,12 @@ index 96fe552..3693020 100644
  
      return Draw(true, is_indexed);
  }
-@@ -467,8 +490,17 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
+@@ -467,8 +490,24 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
          SetupIndexArray();
      }
  
 -    const bool wait_built = !async_shaders || regs.pipeline.num_vertices <= 6;
+-    if (!pipeline_cache.BindPipeline(pipeline_info, wait_built)) {
 +    // (porte 21/11) 2D draws (menus, text, cards: not the game's 3D model layout, c89 = 0 0 -1 0) wait for their
 +    // shader: skipped for a frame they left the title menu's notebook page blank (a flash on every start); the 3D
 +    // models keep compiling in the background (no stutter the first time an effect shows up)
@@ -2243,12 +2538,19 @@ index 96fe552..3693020 100644
 +    const bool async_now = async_shaders || Common::g_porte_async_cena.load(std::memory_order_relaxed);
 +    const bool wait_built = !async_now || regs.pipeline.num_vertices <= 6 || !porte3d;
 +    g_porte_draw_top = pica.regs.internal.framebuffer.framebuffer.height >= 384;   // (porte 16:9: for the repeats)
-     if (!pipeline_cache.BindPipeline(pipeline_info, wait_built)) {
++    // (0.8.1 diag) how long the bind takes: over 1 ms the game is waiting for a shader / pipeline
++    const int porte_motivo = !async_now ? 2 : !porte3d ? 0 : regs.pipeline.num_vertices <= 6 ? 1 : 3;
++    Common::g_porte_bind_motivo = porte_motivo;
++    const auto porte_t0 = std::chrono::steady_clock::now();
++    const bool porte_bound = pipeline_cache.BindPipeline(pipeline_info, wait_built);
++    const long long porte_us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - porte_t0).count();
++    if (porte_us > 1000) { ++Common::g_porte_sinc_n[porte_motivo]; Common::g_porte_sinc_us[porte_motivo] += (unsigned long long)porte_us; }
++    if (!porte_bound) {
 +        ++Common::g_porte_async_skips; // (porte) the interpolation drops a redraw that skipped a draw
          return true;
      }
  
-@@ -540,7 +572,9 @@ void RasterizerVulkan::DrawTriangles() {
+@@ -540,7 +579,9 @@ void RasterizerVulkan::DrawTriangles() {
  
  bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      MICROPROFILE_SCOPE(Vulkan_Drawing);
@@ -2258,7 +2560,7 @@ index 96fe552..3693020 100644
  
      const bool shadow_rendering = regs.framebuffer.IsShadowRendering();
      const bool has_stencil = regs.framebuffer.HasStencil();
-@@ -555,6 +589,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -555,6 +596,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
           (has_stencil && pipeline_info.state.depth_stencil.stencil_test_enable));
  
      const auto fb_helper = res_cache.GetFramebufferSurfaces(using_color_fb, using_depth_fb);
@@ -2266,7 +2568,7 @@ index 96fe552..3693020 100644
      const Framebuffer* framebuffer = fb_helper.Framebuffer();
      if (!framebuffer->Handle()) {
          return true;
-@@ -578,18 +613,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -578,18 +620,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      // Sync and bind the texture surfaces
      SyncTextureUnits(framebuffer);
      SyncUtilityTextures(framebuffer);
@@ -2289,7 +2591,7 @@ index 96fe552..3693020 100644
  
      // Configure viewport and scissor
      const auto viewport = fb_helper.Viewport();
-@@ -606,6 +645,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -606,6 +652,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      if (accelerate) {
          succeeded = AccelerateDrawBatchInternal(is_indexed);
      } else {
@@ -2297,7 +2599,7 @@ index 96fe552..3693020 100644
          pipeline_cache.BindPipeline(pipeline_info, true);
  
          const u32 vertex_count = static_cast<u32>(vertex_batch.size());
-@@ -621,10 +661,35 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -621,10 +668,35 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
          });
      }
  
@@ -2333,7 +2635,7 @@ index 96fe552..3693020 100644
  void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
      using TextureType = Pica::TexturingRegs::TextureConfig::TextureType;
  
-@@ -634,6 +699,63 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -634,6 +706,63 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
      const auto texture_set = pipeline_cache.Acquire(use_cube_heap ? DescriptorHeapType::Texture
                                                                    : DescriptorHeapType::Texture);
  
@@ -2397,7 +2699,7 @@ index 96fe552..3693020 100644
      for (u32 texture_index = 0; texture_index < pica_textures.size(); ++texture_index) {
          const auto& texture = pica_textures[texture_index];
  
-@@ -646,6 +768,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -646,6 +775,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  const Sampler& null_sampler = res_cache.GetSampler(VideoCore::NULL_SURFACE_CUBE_ID);
                  update_queue.AddImageSampler(texture_set, texture_index, 0,
                                               null_surface.ImageView(), null_sampler.Handle());
@@ -2405,7 +2707,7 @@ index 96fe552..3693020 100644
                  break;
              }
              default: {
-@@ -653,6 +776,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -653,6 +783,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  const Sampler& null_sampler = res_cache.GetSampler(VideoCore::NULL_SURFACE_ID);
                  update_queue.AddImageSampler(texture_set, texture_index, 0,
                                               null_surface.ImageView(), null_sampler.Handle());
@@ -2413,7 +2715,7 @@ index 96fe552..3693020 100644
                  break;
              }
              }
-@@ -668,14 +792,19 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -668,14 +799,19 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  surface.flags |= VideoCore::SurfaceFlagBits::ShadowSource;
                  update_queue.AddImageSampler(texture_set, texture_index, 0, surface.StorageView(),
                                               sampler.Handle());
@@ -2433,7 +2735,7 @@ index 96fe552..3693020 100644
                  continue;
              }
              default:
-@@ -685,6 +814,11 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -685,6 +821,11 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
  
          // Bind the texture provided by the rasterizer cache
          Surface& surface = res_cache.GetTextureSurface(texture);
@@ -2445,7 +2747,7 @@ index 96fe552..3693020 100644
          Sampler& sampler = res_cache.GetSampler(texture.config);
          const vk::ImageView color_view = framebuffer->ImageView(SurfaceType::Color);
          const bool is_feedback_loop = color_view == surface.FramebufferView();
-@@ -692,6 +826,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -692,6 +833,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
              is_feedback_loop ? surface.CopyImageView() : surface.ImageView();
          update_queue.AddImageSampler(texture_set, texture_index, 0, texture_view, sampler.Handle());
      }
@@ -2460,7 +2762,7 @@ index 96fe552..3693020 100644
  }
  
  void RasterizerVulkan::SyncUtilityTextures(const Framebuffer* framebuffer) {
-@@ -984,6 +1126,29 @@ void RasterizerVulkan::SyncAndUploadLUTs() {
+@@ -984,6 +1133,29 @@ void RasterizerVulkan::SyncAndUploadLUTs() {
  }
  
  void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
@@ -2490,7 +2792,7 @@ index 96fe552..3693020 100644
      const bool sync_vs_pica = accelerate_draw && pica.vs_setup.uniforms_dirty;
      if (!sync_vs_pica && !vs_data_dirty && !fs_data_dirty) {
          return;
-@@ -1013,6 +1178,27 @@ void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
+@@ -1013,6 +1185,27 @@ void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
      if (sync_vs_pica || invalidate) {
          VSPicaUniformData vs_uniforms;
          vs_uniforms.SetFromRegs(pica.vs_setup);
@@ -2518,7 +2820,7 @@ index 96fe552..3693020 100644
          std::memcpy(uniforms + used_bytes, &vs_uniforms, sizeof(vs_uniforms));
          pipeline_cache.UpdateRange(0, offset + used_bytes);
          pica.vs_setup.uniforms_dirty = false;
-@@ -1037,4 +1223,173 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
+@@ -1037,4 +1230,173 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
      }
  }
  
@@ -2802,6 +3104,65 @@ index 96fd3bb..619e04c 100644
          if (chunk->Record(command)) {
              return;
          }
+diff --git a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
+index 6922317..ddd9fc4 100644
+--- a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
++++ b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
+@@ -6,6 +6,7 @@
+ #include "common/file_util.h"
+ #include "common/scm_rev.h"
+ #include "common/settings.h"
++#include "common/porte_counters.h"
+ #include "common/static_lru_cache.h"
+ #include "common/zstd_compression.h"
+ #include "video_core/renderer_vulkan/vk_instance.h"
+@@ -123,12 +124,14 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseProgrammableVer
+ 
+             shader.program = std::move(program);
+             const vk::Device device = parent.instance.GetDevice();
++            ++Common::g_porte_compilando;   // (0.8.1) compiling in the background
+             parent.shader_workers.QueueWork([device, &shader, this, spirv_id] {
+                 auto spirv = CompileGLSL(shader.program, vk::ShaderStageFlagBits::eVertex);
+                 AppendVSSPIRV(vs_cache, spirv, spirv_id);
+                 shader.program.clear();
+                 shader.module = CompileSPV(spirv, device);
+                 shader.MarkDone();
++                --Common::g_porte_compilando;
+             });
+         }
+ 
+@@ -157,6 +160,7 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseFragmentShader(
+     if (new_shader) {
+         LOG_NEW_OBJECT(Render_Vulkan, "New FS config {:016X}", fs_config_hash);
+ 
++        ++Common::g_porte_compilando;   // (0.8.1) compiling in the background
+         parent.shader_workers.QueueWork([fs_config, user, this, &shader, fs_config_hash]() {
+             std::vector<u32> spirv;
+             const bool use_spirv = parent.profile.vk_use_spirv_generator;
+@@ -170,6 +174,7 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseFragmentShader(
+                 shader.module = CompileSPV(spirv, parent.instance.GetDevice());
+             }
+             shader.MarkDone();
++            --Common::g_porte_compilando;
+ 
+             if (user.IsCacheable()) {
+                 // Only cache to disk if the user config is cacheable
+@@ -212,6 +217,7 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseFixedGeometrySh
+         if (new_shader) {
+             LOG_NEW_OBJECT(Render_Vulkan, "New GS config {:016X}", gs_config_hash);
+ 
++            ++Common::g_porte_compilando;   // (0.8.1) compiling in the background
+             parent.shader_workers.QueueWork([gs_config, this, &shader, gs_config_hash]() {
+                 ExtraFixedGSConfig extra;
+                 extra.use_clip_planes = parent.profile.has_clip_planes;
+@@ -221,6 +227,7 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseFixedGeometrySh
+                 const auto spirv = CompileGLSL(code, vk::ShaderStageFlagBits::eGeometry);
+                 shader.module = CompileSPV(spirv, parent.instance.GetDevice());
+                 shader.MarkDone();
++                --Common::g_porte_compilando;
+ 
+                 AppendGSSPIRV(gs_cache, spirv, gs_config_hash);
+                 GSConfigEntry entry{
 diff --git a/src/video_core/renderer_vulkan/vk_stream_buffer.cpp b/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
 index 99daad6..9f6d22c 100644
 --- a/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
@@ -2908,8 +3269,121 @@ index 01747a3..afaaa98 100644
  };
  
  } // namespace Vulkan
+diff --git a/src/video_core/renderer_vulkan/vk_swapchain.cpp b/src/video_core/renderer_vulkan/vk_swapchain.cpp
+index 14b9a57..46ddd83 100644
+--- a/src/video_core/renderer_vulkan/vk_swapchain.cpp
++++ b/src/video_core/renderer_vulkan/vk_swapchain.cpp
+@@ -3,6 +3,9 @@
+ // Refer to the license.txt file included.
+ 
+ #include <algorithm>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
+ #include <limits>
+ #include "common/logging/log.h"
+ #include "common/microprofile.h"
+@@ -15,6 +18,28 @@ MICROPROFILE_DEFINE(Vulkan_Present, "Vulkan", "Swapchain Present", MP_RGB(66, 18
+ 
+ namespace Vulkan {
+ 
++namespace {
++// (porte 21/12, test) PORTE_TESTE_SWAPCHAIN_OOM=<s>,<n>: at second <s> the swapchain is remade (as after an alt-tab /
++// minimize) and the next <n> creations fail with ErrorOutOfHostMemory, the error of relatório 222356. The error is
++// thrown before the driver is called: nothing of the card is touched
++struct TesteOom {
++    double at = -1;
++    int n = 0;
++    bool feito = false;
++    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
++};
++TesteOom& Teste() {
++    static TesteOom t = [] {
++        TesteOom r;
++        if (const char* e = std::getenv("PORTE_TESTE_SWAPCHAIN_OOM")) {
++            std::sscanf(e, "%lf,%d", &r.at, &r.n);
++        }
++        return r;
++    }();
++    return t;
++}
++} // namespace
++
+ Swapchain::Swapchain(const Instance& instance_, u32 width, u32 height, vk::SurfaceKHR surface_,
+                      bool low_refresh_rate)
+     : instance{instance_}, surface{surface_} {
+@@ -76,11 +101,25 @@ void Swapchain::Create(u32 width_, u32 height_, vk::SurfaceKHR surface_, bool lo
+     };
+ 
+     try {
++        if (Teste().feito && Teste().n > 0) {
++            Teste().n--;
++            throw vk::OutOfHostMemoryError("vk::Device::createSwapchainKHR (teste)");
++        }
+         swapchain = instance.GetDevice().createSwapchainKHR(swapchain_info);
+     } catch (vk::SurfaceLostKHRError&) {
+         LOG_ERROR(Render_Vulkan, "Surface lost during swapchain creation");
+         needs_recreation = true;
+         return;
++    } catch (vk::OutOfHostMemoryError& err) {
++        // (porte 21/12, relatório 222356: Intel UHD, window minimized / alt-tab) no swapchain this time: the presenter
++        // skips the frame and tries again a little later (it used to throw and close the game)
++        LOG_ERROR(Render_Vulkan, "{} (swapchain {}x{}): tentando de novo depois", err.what(), extent.width, extent.height);
++        needs_recreation = true;
++        return;
++    } catch (vk::OutOfDeviceMemoryError& err) {
++        LOG_ERROR(Render_Vulkan, "{} (swapchain {}x{}): tentando de novo depois", err.what(), extent.width, extent.height);
++        needs_recreation = true;
++        return;
+     } catch (vk::SystemError& err) {
+         LOG_CRITICAL(Render_Vulkan, "{}", err.what());
+         throw;
+@@ -94,6 +133,13 @@ bool Swapchain::AcquireNextImage() {
+     if (needs_recreation) {
+         return false;
+     }
++    if (auto& t = Teste(); t.at >= 0 && !t.feito &&
++        std::chrono::duration<double>(std::chrono::steady_clock::now() - t.t0).count() >= t.at) {
++        t.feito = true;   // (porte 21/12, test: see Teste above)
++        LOG_WARNING(Render_Vulkan, "(teste) swapchain refeito como depois de um alt-tab; {} criacoes vao falhar", t.n);
++        needs_recreation = true;
++        return false;
++    }
+ 
+     MICROPROFILE_SCOPE(Vulkan_Acquire);
+     const vk::Device device = instance.GetDevice();
+@@ -238,6 +284,12 @@ void Swapchain::SetSurfaceProperties() {
+         extent.height = std::max(capabilities.minImageExtent.height,
+                                  std::min(capabilities.maxImageExtent.height, height));
+     }
++    // (porte 21/12) a minimized window has a 0x0 surface: a swapchain of that size is invalid (some drivers answer
++    // ErrorOutOfHostMemory). None is made now; the presenter tries again when the window is back
++    if (extent.width == 0 || extent.height == 0) {
++        needs_recreation = true;
++        return;
++    }
+ 
+     // Select number of images in swap chain, we prefer one buffer in the background to work on
+     image_count = capabilities.minImageCount + 1;
+@@ -264,9 +316,13 @@ void Swapchain::Destroy() {
+         device.destroySwapchainKHR(swapchain);
+         swapchain = VK_NULL_HANDLE;
+     }
+-    for (u32 i = 0; i < image_count; i++) {
+-        device.destroySemaphore(image_acquired[i]);
+-        device.destroySemaphore(present_ready[i]);
++    // (porte 21/12) the semaphores there are (after a creation that failed the lists are empty while image_count is
++    // still the old one: indexing by it read past the end)
++    for (vk::Semaphore s : image_acquired) {
++        device.destroySemaphore(s);
++    }
++    for (vk::Semaphore s : present_ready) {
++        device.destroySemaphore(s);
+     }
+     image_acquired.clear();
+     present_ready.clear();
 diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
-index de747c2..8893eba 100644
+index de747c2..10da748 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
 +++ b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
 @@ -297,6 +297,9 @@ TextureRuntime::TextureRuntime(const Instance& instance, Scheduler& scheduler,
@@ -2922,6 +3396,19 @@ index de747c2..8893eba 100644
      StreamBuffer& buffer = upload ? upload_buffer : download_buffer;
      const auto [data, offset, invalidate] = buffer.Map(size, 16);
      return VideoCore::StagingData{
+@@ -1021,6 +1024,12 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
+     };
+ 
+     upload(Type::Base, color);
++    // PORTE (21/12, issue #34): with a texture filter on, res_scale != 1 and the constructor made a Scaled image too (same
++    // size as the material) and chose it as current - the image the draws sample. Only Base got the pack's pixels, so the
++    // game drew an empty / stale picture (blank dialogue text with xBRZ and an HD font pack). Both get the material now
++    if (handles[Type::Scaled].image) {
++        upload(Type::Scaled, color);
++    }
+     if (auto* texture = material->textures[u32(MapType::Normal)]) {
+         upload(Type::Custom, texture);
+     }
 diff --git a/src/video_core/shader/generator/glsl_shader_gen.cpp b/src/video_core/shader/generator/glsl_shader_gen.cpp
 index 6de5f96..8d43e14 100644
 --- a/src/video_core/shader/generator/glsl_shader_gen.cpp
