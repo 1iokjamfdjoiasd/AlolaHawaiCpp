@@ -97,6 +97,7 @@ static const int kDefaultTheme = 6;                  // the "Ultra Moon" theme
 #include "core/frontend/input.h"
 #include "tela_unica.h"   // (v0.8) Tela única: what the game's UI waits for
 #include "atualiza.h"   // (03/12) a newer release on GitHub?
+#include "novidades_jogo.h"   // (21/12, 0.9) the posts of GitHub Discussions > Announcements in the menu
 #include <winhttp.h>
 #elif defined(PORTE_GAME_Y)
 #define PORTE_GAME_LETTER "Y"
@@ -1630,6 +1631,7 @@ struct MenuItem
 enum { S_Nenhum = 0, S_Beta, S_Instavel, S_Experimental, S_Novo };
 // (0.5) the kinds of things on a tab
 enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K_Text, K_Layout, K_Hero, K_Progress, K_Slider,
+       K_Novid,   // (21/12) Início: a new post on GitHub
        K_AchSum, K_Ach, K_Filtro };   // (20/12) the Conquistas tab: the summary, an achievement card, a filter pill
 static double NowSec();   // (defined with the presentation code)
 static void OptsArr(MenuItem& m, const char* const* names, int n, int idx)
@@ -4369,6 +4371,12 @@ static void AplicaPredef(int k)
     if (fpsMudou) Toast(T("A fluidez nova vale ao reiniciar o jogo ou carregar um estado", "The new smoothness takes effect on restart or state load"));
 }
 
+static std::vector<MenuItem> VisibleItems(int page);
+static void SetPage(int p);
+static std::string DataPost(const std::string& iso)   // "2026-12-21T..." -> 21/12/2026 (English: as it is)
+{
+    return EN() ? iso.substr(0, 10) : iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4);
+}
 static std::vector<MenuItem> BuildItems(int page)
 {
     using namespace Settings;
@@ -4402,6 +4410,19 @@ static std::vector<MenuItem> BuildItems(int page)
              T("Fecha o jogo. Com \"Salvar estado ao sair\" ligado (Sistema), o estado automático é salvo antes.",
                "Closes the game. With \"Save state on exit\" on (System), the automatic state is saved first."));
         it.back().estilo = 2;
+
+        // (21/12, 0.9) a post on GitHub (Announcements) not read yet: its text is in the description; choosing it goes to
+        // the list of posts in Sobre, and it is not new any more
+        if (NovidadesJogo::Post nova; NovidadesJogo::Nova(nova))
+        {
+            it.push_back({ nova.titulo, DataPost(nova.iso), nullptr, [] {
+                NovidadesJogo::MarcaLida();
+                SetPage(P_About);
+                const auto v = VisibleItems(P_About);
+                for (int i = 0; i < (int)v.size(); i++) if (v[i].kind == K_Row) { gMenu.sel = i; break; }
+            }, false, nova.corpo });
+            it.back().kind = K_Novid;
+        }
 
         it.push_back(Titulo(T("ESTADOS SALVOS", "SAVE STATES")));
         for (int s = 1; s <= 11; s++)
@@ -5448,6 +5469,16 @@ static std::vector<MenuItem> BuildItems(int page)
                        T("Pokémon Sun, Moon, Ultra Sun e Ultra Moon no PC: o código do jogo traduzido para C no seu PC, a partir da sua cópia.",
                          "Pokémon Sun, Moon, Ultra Sun and Ultra Moon on PC: the game's code translated to C on your PC, from your own copy.") });
         it.back().kind = K_Hero;
+        if (const auto posts = NovidadesJogo::Posts(); !posts.empty())   // (21/12, 0.9) the project's latest posts
+        {
+            it.push_back(Titulo(T("NOVIDADES DO PROJETO", "PROJECT NEWS")));
+            for (const auto& p : posts)
+                it.push_back({ p.titulo, DataPost(p.iso), nullptr, [u = p.url] { NovidadesJogo::MarcaLida(); OpenPath(u); }, false,
+                               T("Escolher abre a postagem no GitHub.", "Choosing it opens the post on GitHub.") + (p.corpo.empty() ? "" : "\n\n") + p.corpo });
+            it.push_back({ T("Todas as postagens", "All posts"), "", nullptr, [] { OpenPath("https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/discussions"); }, false,
+                           T("Abre as discussões do projeto no GitHub: ideias, perguntas e avisos.", "Opens the project's discussions on GitHub: ideas, questions and news.") });
+            it.back().kind = K_Action;
+        }
         it.push_back(Titulo(T("CRÉDITOS", "CREDITS")));
         it.push_back({ T("Núcleo", "Core"), "Azahar 2126.2 (GPLv2+)", nullptr, [] { OpenPath("https://azahar-emu.org"); }, false,
                        T("O emulador que cuida do sistema do 3DS (som, gráficos, arquivos). Abre o site dele.", "The emulator that handles the 3DS system (sound, graphics, files). Opens its site.") });
@@ -5806,6 +5837,8 @@ static void DrawMenu(int w, int h)
             if (cur) Slant(r, lean, pal.card);
             else if (hov(r)) Slant(r, lean, WithAlpha(pal.card, 0.22f));
             Text(name, r.x + r.w / 2 + lean / 2, r.y + 8 * s, fs, cur ? pal.accent : pal.onHeader, 1, F_Bold);
+            if (NovidadesJogo::Post nv; p == P_Game && !cur && NovidadesJogo::Nova(nv))   // (21/12) a post to read there
+                Disc(r.x + r.w - 6 * s, r.y + 7 * s, 5 * s, pal.danger);
             x += tw + gap;
         }
         x += 6 * s;
@@ -5847,6 +5880,7 @@ static void DrawMenu(int w, int h)
             case K_Info: cols = wv >= 620 * s ? 4 : 3; ih = 76 * s; break;
             case K_Layout: cols = wv >= 640 * s ? 6 : 3; ih = 100 * s; break;
             case K_Hero: ih = 128 * s; break;
+            case K_Novid: ih = 74 * s; break;
             case K_Progress: case K_Slider: ih = 86 * s; break;
             case K_Action: case K_Chip: case K_Back: cols = 0; ih = (kind == K_Action ? 46 : 42) * s; break;   // in a row, as wide as the text
             case K_AchSum: ih = (wv >= 700 * s ? 150 : 250) * s; break;          // (20/12) Conquistas: the summary
@@ -6179,6 +6213,17 @@ static void DrawMenu(int w, int h)
                 Text(it.value, r.x + r.w - 16 * s, sy, 12 * s, pal.dim, 2, F_Bold);
             }
             else Text(T("Bloqueada", "Locked"), tx, sy, 12.5f * s, WithAlpha(pal.dim, 0.85f), 0, F_Bold);
+            break;
+        }
+        case K_Novid:   // (21/12) a new post on GitHub: the tag, what it is, its title and date
+        {
+            if (sel) Box({ r.x - 4 * s, r.y - 4 * s, r.w + 8 * s, r.h + 8 * s }, 24 * s, pal.card, ring, 3 * s);
+            Box(r, 20 * s, hv && !sel ? Mix(pal.row, pal.accent, 0.08f) : sel ? pal.rowSel : pal.row, pal.accent, 2 * s);
+            seloDraw(S_Novo, r.x + 18 * s, r.y + 22 * s);
+            const std::string que = T("Nova postagem no GitHub", "New post on GitHub");
+            Text(que, r.x + 18 * s + seloW(S_Novo) + 10 * s, r.y + 14 * s, 13 * s, pal.accent, 0, F_Bold);
+            Text(it.value, r.x + r.w - 18 * s, r.y + 14 * s, 13 * s, pal.dim, 2, F_Text);
+            Text(it.label, r.x + 18 * s, r.y + 40 * s, Fit(it.label, 18 * s, r.w - 36 * s), pal.text, 0, F_Bold);
             break;
         }
         case K_Hero:
@@ -8040,6 +8085,11 @@ int main(int argc, char** argv)
                     "The game is already running (check the taskbar). Use the window that is already open."));
             return 4;
         }
+    }
+    {
+        // (21/12, 0.9) the project's posts. PORTE_NOVIDADES=1: asks GitHub in a hidden test run too
+        bool (*baixa)(const std::wstring&, std::string&) = !hidden || getenv("PORTE_NOVIDADES") ? HttpGetTexto : nullptr;
+        NovidadesJogo::Inicia(P(gDataDir), baixa);
     }
     // (09/12) never under RecompLauncher: it installs every release by itself (its rule: no self-update there)
     if ((!hidden || getenv("PORTE_TESTE_ATUALIZA")) && !Jogos::SobRecompLauncher()) ChecaAtualizacaoJogo();   // (03/12) a newer version? (background)

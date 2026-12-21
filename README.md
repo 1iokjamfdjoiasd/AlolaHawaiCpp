@@ -73,6 +73,8 @@ Please [open an issue](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/issues) 
 
 The launcher asks once whether you want to send anonymous data, and nothing is sent unless you answer **Yes**. With Yes, starting a game sends only the port's version, which of the four games and whether it runs game update 1.0 or 1.2, at most once a day. No ID, name, hardware details, ROM or save data are ever sent. You can change your answer at the top right of the launcher.
 
+The launcher and the game also read this project's public GitHub page (new versions and announcements) to show them in the launcher and in the menu. Nothing about you is sent.
+
 ## Building from source
 
 Toolchain: MSYS2 UCRT64 (GCC, CMake, Ninja), Python 3 with `capstone` and `pyinstaller`.
