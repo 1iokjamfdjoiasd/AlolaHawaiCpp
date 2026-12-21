@@ -364,6 +364,77 @@ index f7a5827..c10a5ee 100644
  private:
      std::unique_ptr<soundtouch::SoundTouch> sound_touch;
      double stretch_ratio = 1.0;
+diff --git a/src/common/file_derived.cpp b/src/common/file_derived.cpp
+index 5dafffc..7971b04 100644
+--- a/src/common/file_derived.cpp
++++ b/src/common/file_derived.cpp
+@@ -101,6 +101,44 @@ bool SubIOFile::Open() {
+     return true;
+ }
+ 
++// (porte 21/12, 0.9, issue #34) A state keeps where the game's files start inside the game's file. An installed game is
++// a .cxi (the partition starts at 0); a ROM is a .3ds (it starts at 0x4000). A state saved with one and loaded with the
++// other read every file 0x4000 off: garbage sizes, the game out of memory and in its panic loop (9 FPS, then frozen).
++// Here: when the place is not the start of a partition (NCCH) nor of the files (RomFS level 3), look for it at the
++// other kind's distance
++extern std::string g_currentRomPath;
++
++void SubIOFile::PorteFixRomOffset() {
++    const auto* rom = dynamic_cast<const IOFile*>(Child().get());
++    if (!rom || !rom->IsOpen() || g_currentRomPath.empty() || rom->Filename() != g_currentRomPath) {
++        return;
++    }
++    const auto word = [&](u64 at) {
++        u32 value = 0;
++        return Child()->ReadAtBytes(&value, sizeof(value), at) == sizeof(value) ? value : 0;
++    };
++    const auto valid = [&](u64 at) {
++        return word(at + 0x100) == MakeMagic('N', 'C', 'C', 'H') ||
++               (word(at) == 0x28 && word(at + 4) == 0x28); // the RomFS header's length, twice
++    };
++    if (valid(m_sub_file_offset)) {
++        return;
++    }
++    constexpr u64 PARTITION = 0x4000;
++    for (const u64 at : {m_sub_file_offset + PARTITION, m_sub_file_offset - PARTITION}) {
++        if (at <= m_sub_file_offset + PARTITION && valid(at) &&
++            Child()->GetSize() >= at + m_sub_file_capacity) {
++            LOG_WARNING(Common_Filesystem,
++                        "State from another kind of game file: files at {:#x} instead of {:#x}", at,
++                        m_sub_file_offset);
++            m_sub_file_offset = at;
++            Open();
++            return;
++        }
++    }
++    LOG_ERROR(Common_Filesystem, "State: no game files at {:#x}", m_sub_file_offset);
++}
++
+ bool SubIOFile::IsGood() const {
+     return m_good && Child()->IsGood();
+ }
+diff --git a/src/common/file_derived.h b/src/common/file_derived.h
+index 328cc5e..2b65208 100644
+--- a/src/common/file_derived.h
++++ b/src/common/file_derived.h
+@@ -128,6 +128,7 @@ private:
+     static bool IsReplaceOpenMode(const char* openmode);
+     [[nodiscard]] std::size_t BytesRemaining() const;
+     void Swap(SubIOFile& other) noexcept;
++    void PorteFixRomOffset(); // (porte) after a state is loaded: see file_derived.cpp
+ 
+     std::size_t m_sub_file_offset = 0;   // Offset of the fragment inside the child file.
+     std::size_t m_sub_file_capacity = 0; // Original (maximum) size given at construction.
+@@ -140,6 +141,9 @@ private:
+         ar & m_sub_file_offset;
+         ar & m_sub_file_capacity;
+         ar & m_sub_file_size;
++        if (Archive::is_loading::value) {
++            PorteFixRomOffset();
++        }
+     }
+     friend class boost::serialization::access;
+ };
 diff --git a/src/common/logging/backend.cpp b/src/common/logging/backend.cpp
 index 92095fe..08f6d53 100644
 --- a/src/common/logging/backend.cpp
@@ -1485,7 +1556,7 @@ index 3cead5b..4e058b7 100644
 +    color.rgb = min(color.rgb * porte_brightness, vec3(1.0));
  }
 diff --git a/src/video_core/rasterizer_cache/rasterizer_cache.h b/src/video_core/rasterizer_cache/rasterizer_cache.h
-index d90c638..3d8cf32 100644
+index d90c638..5cdb44c 100644
 --- a/src/video_core/rasterizer_cache/rasterizer_cache.h
 +++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
 @@ -3,6 +3,8 @@
@@ -1511,7 +1582,20 @@ index d90c638..3d8cf32 100644
  MICROPROFILE_DECLARE(RasterizerCache_CopySurface);
  MICROPROFILE_DECLARE(RasterizerCache_UploadSurface);
  MICROPROFILE_DECLARE(RasterizerCache_DownloadSurface);
-@@ -116,7 +125,9 @@ void RasterizerCache<T>::TickFrame() {
+@@ -106,7 +115,11 @@ void RasterizerCache<T>::TickFrame() {
+     RunGarbageCollector();
+ 
+     const auto new_filter = Settings::values.texture_filter.GetValue();
+-    if (filter != new_filter) [[unlikely]] {
++    // (porte 0.9) "Textos nítidos" changes how the font sheet is filtered: filter the textures again too
++    static bool porte_text = Common::g_porte_textos_nitidos;
++    const bool text_changed = porte_text != Common::g_porte_textos_nitidos;
++    if (filter != new_filter || text_changed) [[unlikely]] {
++        porte_text = Common::g_porte_textos_nitidos;
+         filter = new_filter;
+         UnregisterAll();
+     }
+@@ -116,7 +129,9 @@ void RasterizerCache<T>::TickFrame() {
      const bool use_custom_texture_changed =
          Settings::values.custom_textures.GetValue() != use_custom_textures;
  
@@ -1522,7 +1606,7 @@ index d90c638..3d8cf32 100644
          resolution_scale_factor = scale_factor;
          use_custom_textures = Settings::values.custom_textures.GetValue();
          if (use_custom_textures) {
-@@ -126,10 +137,48 @@ void RasterizerCache<T>::TickFrame() {
+@@ -126,10 +141,48 @@ void RasterizerCache<T>::TickFrame() {
      }
  }
  
@@ -1572,7 +1656,7 @@ index d90c638..3d8cf32 100644
          const auto [surface_id, resource_last_used_tick] = *it;
          // Tick-values less than or equal to the current resource-tick are possibly still in-use.
          // Tick-values larger than the current resource-tick are not being utilized anymore and can
-@@ -142,6 +191,7 @@ void RasterizerCache<T>::RunGarbageCollector() {
+@@ -142,6 +195,7 @@ void RasterizerCache<T>::RunGarbageCollector() {
          RemoveFramebuffers(surface_id);
          slot_surfaces.erase(surface_id);
          it = sentenced.erase(it);
@@ -1580,7 +1664,7 @@ index d90c638..3d8cf32 100644
      }
  }
  
-@@ -454,6 +504,7 @@ void RasterizerCache<T>::CopySurface(Surface& src_surface, Surface& dst_surface,
+@@ -454,6 +508,7 @@ void RasterizerCache<T>::CopySurface(Surface& src_surface, Surface& dst_surface,
      const u32 dst_scale = dst_surface.res_scale;
      if (src_scale > dst_scale) {
          dst_surface.ScaleUp(src_scale);
@@ -1588,7 +1672,7 @@ index d90c638..3d8cf32 100644
      }
  
      const auto src_rect = src_surface.GetScaledSubRect(subrect_params);
-@@ -557,6 +608,7 @@ typename T::Surface& RasterizerCache<T>::GetTextureSurface(
+@@ -557,6 +612,7 @@ typename T::Surface& RasterizerCache<T>::GetTextureSurface(
      const auto info = Pica::Texture::TextureInfo::FromPicaRegister(config.config, config.format);
      const u32 max_level = MipLevels(info.width, info.height, config.config.lod.max_level) - 1;
      const SurfaceId surface_id = GetTextureSurface(info, max_level);
@@ -1596,7 +1680,7 @@ index d90c638..3d8cf32 100644
      return slot_surfaces[surface_id];
  }
  
-@@ -1023,7 +1075,7 @@ void RasterizerCache<T>::ValidateSurface(SurfaceId surface_id, PAddr addr, u32 s
+@@ -1023,7 +1079,7 @@ void RasterizerCache<T>::ValidateSurface(SurfaceId surface_id, PAddr addr, u32 s
          }
  
          FlushRegion(params.addr, params.size);
@@ -1605,7 +1689,7 @@ index d90c638..3d8cf32 100644
              UploadSurface(surface, interval);
          }
          notify_validated(params.GetInterval());
-@@ -1050,6 +1102,16 @@ void RasterizerCache<T>::UploadSurface(Surface& surface, SurfaceInterval interva
+@@ -1050,6 +1106,16 @@ void RasterizerCache<T>::UploadSurface(Surface& surface, SurfaceInterval interva
      if (!source_ptr) [[unlikely]] {
          return;
      }
@@ -1622,7 +1706,7 @@ index d90c638..3d8cf32 100644
  
      const auto upload_data = source_ptr.GetWriteBytes(load_info.end - load_info.addr);
      DecodeTexture(load_info, load_info.addr, load_info.end, upload_data, staging.mapped,
-@@ -1101,10 +1163,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
+@@ -1101,10 +1167,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
      }
  
      const auto upload_data = source_ptr.GetWriteBytes(load_info.end - load_info.addr);
@@ -1650,7 +1734,7 @@ index d90c638..3d8cf32 100644
  
      if (!material) {
          return surface.IsCustom();
-@@ -1115,9 +1192,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
+@@ -1115,9 +1196,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
  
      surface.flags |= SurfaceFlagBits::Custom;
  
@@ -1679,7 +1763,7 @@ index d90c638..3d8cf32 100644
          if (!slot_surfaces[surface_id].IsCustom()) {
              const SurfaceBase old_surface{slot_surfaces[surface_id]};
              const SurfaceId old_id =
-@@ -1211,6 +1304,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
+@@ -1211,6 +1308,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
          const u32 res_scale = src_surface.res_scale;
          if (res_scale > surface.res_scale) {
              surface.ScaleUp(res_scale);
@@ -1687,7 +1771,7 @@ index d90c638..3d8cf32 100644
          }
          const PAddr addr = boost::icl::lower(interval);
          const SurfaceParams copy_params = surface.FromInterval(copy_interval);
-@@ -1372,16 +1466,27 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
+@@ -1372,16 +1470,27 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
              return (slot_surfaces[pair.first] == params) &&
                     // Only recycle the texture if its resolution scale is equal or less than the
                     // incoming texture
@@ -1716,7 +1800,7 @@ index d90c638..3d8cf32 100644
          return slot_surfaces.insert(runtime, params, initial_flags);
      }();
      Surface& surface = slot_surfaces[surface_id];
-@@ -1436,6 +1541,7 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
+@@ -1436,6 +1545,7 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
          return;
      }
  
@@ -1724,7 +1808,7 @@ index d90c638..3d8cf32 100644
      slot_surfaces.erase(surface_id);
  }
  
-@@ -1448,7 +1554,9 @@ void RasterizerCache<T>::UnregisterAll() {
+@@ -1448,7 +1558,9 @@ void RasterizerCache<T>::UnregisterAll() {
          }
      }
      runtime.Finish();
@@ -1790,7 +1874,7 @@ index e5bab22..1495423 100644
  
 diff --git a/src/video_core/renderer_vulkan/porte_repeat.h b/src/video_core/renderer_vulkan/porte_repeat.h
 new file mode 100644
-index 0000000..4c5d4ed
+index 0000000..af0194c
 --- /dev/null
 +++ b/src/video_core/renderer_vulkan/porte_repeat.h
 @@ -0,0 +1,35 @@
@@ -1815,13 +1899,13 @@ index 0000000..4c5d4ed
 +    bool bad = false;               ///< something that cannot be repeated was recorded
 +    std::vector<int> slot_draw;     ///< per pipeline bind: which draw of the list (-1 = none)
 +    std::vector<u32> slot_offset0;  ///< per pipeline bind: its original vertex shader uniform offset
-+    std::vector<char> slot_top;     ///< per pipeline bind: drawn into the top screen (16:9 widens its projection)
++    std::vector<char> slot_top;     ///< per pipeline bind: 16:9 widens its projection (top screen, 3D shader)
 +    std::vector<std::pair<ResourcePool*, std::size_t>> sets; ///< descriptor sets taken while recording
 +};
 +
 +/// main thread: the capture being recorded (null = not recording)
 +inline PorteCapture* g_porte_capturing = nullptr;
-+/// main thread: the draw being bound goes into the top screen (set by the rasterizer before each bind)
++/// main thread: 16:9 widens the draw being bound (top screen, 3D shader; set by the rasterizer before each bind)
 +inline bool g_porte_draw_top = false;
 +/// main thread: which draw of the list is being drawn now (set by the frontend)
 +inline int g_porte_draw_idx = -1;
@@ -2459,31 +2543,104 @@ index 3773d37..3e6af7f 100644
                             Scheduler& scheduler, bool low_refresh_rate);
      ~PresentWindow();
 diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
-index 96fe552..b5e8f5a 100644
+index 96fe552..4f1eeb1 100644
 --- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 +++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
-@@ -1,3 +1,8 @@
+@@ -1,3 +1,10 @@
 +#include "common/porte_counters.h"
++#include <nihstro/shader_bytecode.h>
 +#include <map>
 +#include <cstdio>
 +#include <cstdlib>
 +#include <chrono>
++#include <unordered_map>
  // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project
  // Licensed under GPLv2 or any later version
  // Refer to the license.txt file included.
-@@ -18,6 +23,11 @@
+@@ -18,6 +25,82 @@
  #include "video_core/renderer_vulkan/vk_scheduler.h"
  #include "video_core/texture/texture_decode.h"
  
 +namespace VideoCore {
 +// (porte) real 16:9: the game's projection is widened (c87 = the long axis of the top screen, ×0.9375 = 400/426.7)
 +float g_porte_wide_proj = 1.0f;
++
++// (porte 21/12, 0.9, issue #34 bug 2) Does the vertex shader in use read c<reg> by its fixed number? The registers keep
++// the values of the last shader that wrote them: the text shader puts one letter per register (a 12-letter name reaches
++// c87) while c89 still holds the last row of an earlier 3D projection, so the values alone cannot tell a projection. The
++// text shader reaches its letters through the address register only; a shader with a projection names c86-c89 directly.
++// Follows the code from the entry point (the program memory keeps leftovers of other shaders); one result per program
++static u32 PorteReadsProjection(Pica::ShaderSetup& setup) {
++    static std::unordered_map<u64, u32> known;
++    static u64 last_key = 0;
++    static u32 last = 0;
++    const u64 key = setup.GetProgramCodeHash() * 0x9E3779B97F4A7C15ull + setup.entry_point + 1;
++    if (key == last_key) {
++        return last;
++    }
++    last_key = key;
++    if (const auto it = known.find(key); it != known.end()) {
++        return last = it->second;
++    }
++    using nihstro::OpCode;
++    using nihstro::SourceRegister;
++    const auto& code = setup.GetProgramCode();
++    u32 mask = 0; // bit n: c(86 + n) read by its fixed number
++    const auto note = [&mask](const SourceRegister& reg, bool relative) {
++        if (!relative && reg.GetRegisterType() == nihstro::RegisterType::FloatUniform &&
++            reg.GetIndex() >= 86 && reg.GetIndex() <= 89) {
++            mask |= 1u << (reg.GetIndex() - 86);
++        }
++    };
++    std::vector<bool> seen(code.size(), false);
++    std::vector<std::pair<u32, u32>> todo{{setup.entry_point, static_cast<u32>(code.size())}};
++    while (!todo.empty()) {
++        auto [pc, end] = todo.back();
++        todo.pop_back();
++        for (; pc < end && pc < code.size() && !seen[pc]; pc++) {
++            seen[pc] = true;
++            const nihstro::Instruction instr = {code[pc]};
++            const OpCode::Id op = instr.opcode.Value().EffectiveOpCode();
++            if (op == OpCode::Id::END) {
++                break;
++            }
++            const auto info = instr.opcode.Value().GetInfo();
++            if (info.type == OpCode::Type::Arithmetic) {
++                const bool inverted = (info.subtype & OpCode::Info::SrcInversed) != 0;
++                const bool relative = instr.common.address_register_index != 0;
++                note(instr.common.GetSrc1(inverted), !inverted && relative);
++                note(instr.common.GetSrc2(inverted), inverted && relative);
++            } else if (info.type == OpCode::Type::MultiplyAdd) {
++                const bool inverted = op == OpCode::Id::MADI;
++                const bool relative = instr.mad.address_register_index != 0;
++                note(instr.mad.GetSrc1(inverted), false);
++                note(instr.mad.GetSrc2(inverted), !inverted && relative);
++                note(instr.mad.GetSrc3(inverted), inverted && relative);
++            } else if (op == OpCode::Id::CALL || op == OpCode::Id::CALLC ||
++                       op == OpCode::Id::CALLU) {
++                const u32 dest = instr.flow_control.dest_offset;
++                todo.emplace_back(dest, dest + instr.flow_control.num_instructions);
++            } else if (op == OpCode::Id::JMPC || op == OpCode::Id::JMPU) {
++                todo.emplace_back(instr.flow_control.dest_offset, end);
++            }
++        }
++    }
++    known.emplace(key, mask);
++    return last = mask;
++}
++
++// a draw the real 16:9 widens: into the top screen, by a shader that uses the projection in c86-c89
++static bool PorteWidens(Pica::PicaCore& pica) {
++    constexpr u32 LONG_AXIS_AND_W = 0b1010; // c87 and c89
++    return pica.regs.internal.framebuffer.framebuffer.height >= 384 &&
++           (PorteReadsProjection(pica.vs_setup) & LONG_AXIS_AND_W) == LONG_AXIS_AND_W;
++}
 +} // namespace VideoCore
 +
  namespace Vulkan {
  
  namespace {
-@@ -425,6 +435,15 @@ bool RasterizerVulkan::SetupGeometryShader() {
+@@ -425,6 +508,15 @@ bool RasterizerVulkan::SetupGeometryShader() {
      return pipeline_cache.UseFixedGeometryShader(regs);
  }
  
@@ -2499,7 +2656,7 @@ index 96fe552..b5e8f5a 100644
  bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed) {
      if (regs.pipeline.use_gs != Pica::PipelineRegs::UseGS::No) {
          if (regs.pipeline.gs_config.mode != Pica::PipelineRegs::GSMode::Point) {
-@@ -445,12 +464,15 @@ bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed) {
+@@ -445,12 +537,15 @@ bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed) {
  
      // Vertex data setup might involve scheduler flushes so perform it
      // early to avoid invalidating our state in the middle of the draw.
@@ -2515,7 +2672,7 @@ index 96fe552..b5e8f5a 100644
  
      if (!SetupVertexShader()) {
          return false;
-@@ -458,6 +480,7 @@ bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed) {
+@@ -458,6 +553,7 @@ bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed) {
      if (!SetupGeometryShader()) {
          return false;
      }
@@ -2523,7 +2680,7 @@ index 96fe552..b5e8f5a 100644
  
      return Draw(true, is_indexed);
  }
-@@ -467,8 +490,24 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
+@@ -467,8 +563,24 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
          SetupIndexArray();
      }
  
@@ -2537,7 +2694,7 @@ index 96fe552..b5e8f5a 100644
 +    // (porte 12/12) também nas cenas da história (Common::g_porte_async_cena), mesmo com a opção desligada
 +    const bool async_now = async_shaders || Common::g_porte_async_cena.load(std::memory_order_relaxed);
 +    const bool wait_built = !async_now || regs.pipeline.num_vertices <= 6 || !porte3d;
-+    g_porte_draw_top = pica.regs.internal.framebuffer.framebuffer.height >= 384;   // (porte 16:9: for the repeats)
++    g_porte_draw_top = VideoCore::PorteWidens(pica);   // (porte 16:9: for the repeats)
 +    // (0.8.1 diag) how long the bind takes: over 1 ms the game is waiting for a shader / pipeline
 +    const int porte_motivo = !async_now ? 2 : !porte3d ? 0 : regs.pipeline.num_vertices <= 6 ? 1 : 3;
 +    Common::g_porte_bind_motivo = porte_motivo;
@@ -2550,7 +2707,7 @@ index 96fe552..b5e8f5a 100644
          return true;
      }
  
-@@ -540,7 +579,9 @@ void RasterizerVulkan::DrawTriangles() {
+@@ -540,7 +652,9 @@ void RasterizerVulkan::DrawTriangles() {
  
  bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      MICROPROFILE_SCOPE(Vulkan_Drawing);
@@ -2560,7 +2717,7 @@ index 96fe552..b5e8f5a 100644
  
      const bool shadow_rendering = regs.framebuffer.IsShadowRendering();
      const bool has_stencil = regs.framebuffer.HasStencil();
-@@ -555,6 +596,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -555,6 +669,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
           (has_stencil && pipeline_info.state.depth_stencil.stencil_test_enable));
  
      const auto fb_helper = res_cache.GetFramebufferSurfaces(using_color_fb, using_depth_fb);
@@ -2568,7 +2725,7 @@ index 96fe552..b5e8f5a 100644
      const Framebuffer* framebuffer = fb_helper.Framebuffer();
      if (!framebuffer->Handle()) {
          return true;
-@@ -578,18 +620,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -578,18 +693,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      // Sync and bind the texture surfaces
      SyncTextureUnits(framebuffer);
      SyncUtilityTextures(framebuffer);
@@ -2591,15 +2748,15 @@ index 96fe552..b5e8f5a 100644
  
      // Configure viewport and scissor
      const auto viewport = fb_helper.Viewport();
-@@ -606,6 +652,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -606,6 +725,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
      if (accelerate) {
          succeeded = AccelerateDrawBatchInternal(is_indexed);
      } else {
-+        g_porte_draw_top = pica.regs.internal.framebuffer.framebuffer.height >= 384;   // (porte 16:9: for the repeats)
++        g_porte_draw_top = VideoCore::PorteWidens(pica);   // (porte 16:9: for the repeats)
          pipeline_cache.BindPipeline(pipeline_info, true);
  
          const u32 vertex_count = static_cast<u32>(vertex_batch.size());
-@@ -621,10 +668,35 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+@@ -621,10 +741,35 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
          });
      }
  
@@ -2635,7 +2792,7 @@ index 96fe552..b5e8f5a 100644
  void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
      using TextureType = Pica::TexturingRegs::TextureConfig::TextureType;
  
-@@ -634,6 +706,63 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -634,6 +779,63 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
      const auto texture_set = pipeline_cache.Acquire(use_cube_heap ? DescriptorHeapType::Texture
                                                                    : DescriptorHeapType::Texture);
  
@@ -2699,7 +2856,7 @@ index 96fe552..b5e8f5a 100644
      for (u32 texture_index = 0; texture_index < pica_textures.size(); ++texture_index) {
          const auto& texture = pica_textures[texture_index];
  
-@@ -646,6 +775,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -646,6 +848,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  const Sampler& null_sampler = res_cache.GetSampler(VideoCore::NULL_SURFACE_CUBE_ID);
                  update_queue.AddImageSampler(texture_set, texture_index, 0,
                                               null_surface.ImageView(), null_sampler.Handle());
@@ -2707,7 +2864,7 @@ index 96fe552..b5e8f5a 100644
                  break;
              }
              default: {
-@@ -653,6 +783,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -653,6 +856,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  const Sampler& null_sampler = res_cache.GetSampler(VideoCore::NULL_SURFACE_ID);
                  update_queue.AddImageSampler(texture_set, texture_index, 0,
                                               null_surface.ImageView(), null_sampler.Handle());
@@ -2715,7 +2872,7 @@ index 96fe552..b5e8f5a 100644
                  break;
              }
              }
-@@ -668,14 +799,19 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -668,14 +872,19 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
                  surface.flags |= VideoCore::SurfaceFlagBits::ShadowSource;
                  update_queue.AddImageSampler(texture_set, texture_index, 0, surface.StorageView(),
                                               sampler.Handle());
@@ -2735,7 +2892,7 @@ index 96fe552..b5e8f5a 100644
                  continue;
              }
              default:
-@@ -685,6 +821,11 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -685,6 +894,11 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
  
          // Bind the texture provided by the rasterizer cache
          Surface& surface = res_cache.GetTextureSurface(texture);
@@ -2747,7 +2904,7 @@ index 96fe552..b5e8f5a 100644
          Sampler& sampler = res_cache.GetSampler(texture.config);
          const vk::ImageView color_view = framebuffer->ImageView(SurfaceType::Color);
          const bool is_feedback_loop = color_view == surface.FramebufferView();
-@@ -692,6 +833,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+@@ -692,6 +906,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
              is_feedback_loop ? surface.CopyImageView() : surface.ImageView();
          update_queue.AddImageSampler(texture_set, texture_index, 0, texture_view, sampler.Handle());
      }
@@ -2762,15 +2919,16 @@ index 96fe552..b5e8f5a 100644
  }
  
  void RasterizerVulkan::SyncUtilityTextures(const Framebuffer* framebuffer) {
-@@ -984,6 +1133,29 @@ void RasterizerVulkan::SyncAndUploadLUTs() {
+@@ -984,6 +1206,30 @@ void RasterizerVulkan::SyncAndUploadLUTs() {
  }
  
  void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
 +    // (porte) 16:9: the widening applies to draws into the top screen only - when the target changes between the two
 +    // screens the uniforms are sent again (the same values may need the factor or not)
 +    // (the game draws the top screen into a 256x512 buffer and copies the 240x400 part: "tall" = the top screen; the
-+    // bottom one is 320 long)
-+    const bool portTop = pica.regs.internal.framebuffer.framebuffer.height >= 384;
++    // bottom one is 320 long). Same when the shader changes between one with a projection and one without (issue #34:
++    // the 12th letter of a name sits in c87 and was moved as if it were the projection)
++    const bool portTop = VideoCore::PorteWidens(pica);
 +    // (porte) read once: getenv walks the whole environment comparing text, and this runs for every draw (and for
 +    // every re-execution of the interpolation) - it cost ~7% of the main thread
 +    static const bool porte_diag16 = std::getenv("PORTE_16X9_DIAG") != nullptr;
@@ -2792,7 +2950,7 @@ index 96fe552..b5e8f5a 100644
      const bool sync_vs_pica = accelerate_draw && pica.vs_setup.uniforms_dirty;
      if (!sync_vs_pica && !vs_data_dirty && !fs_data_dirty) {
          return;
-@@ -1013,6 +1185,27 @@ void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
+@@ -1013,6 +1259,27 @@ void RasterizerVulkan::UploadUniforms(bool accelerate_draw) {
      if (sync_vs_pica || invalidate) {
          VSPicaUniformData vs_uniforms;
          vs_uniforms.SetFromRegs(pica.vs_setup);
@@ -2820,7 +2978,7 @@ index 96fe552..b5e8f5a 100644
          std::memcpy(uniforms + used_bytes, &vs_uniforms, sizeof(vs_uniforms));
          pipeline_cache.UpdateRange(0, offset + used_bytes);
          pica.vs_setup.uniforms_dirty = false;
-@@ -1037,4 +1230,173 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
+@@ -1037,4 +1304,173 @@ void RasterizerVulkan::SwitchDiskResources(u64 title_id) {
      }
  }
  
