@@ -232,6 +232,7 @@ static const int kDefaultPad[kPadBtns] = {
     SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
     SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, kPadLT, kPadRT,
     SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_BACK, -1 };
+static std::string HotNome(int h);   // the shortcut's name, in the menu's language
 static bool ValidPadCode(int c) { return c == -1 || c == kPadLT || c == kPadRT || (c >= 0 && c < SDL_CONTROLLER_BUTTON_MAX); }
 
 struct Config
@@ -263,6 +264,7 @@ struct Config
     bool semContorno = false;    // (22/12) Gráficos > Remover contornos
     bool textosNitidos = true;   // (21/12, 0.9) Gráficos > Texturas > Textos nítidos: the filters skip the font sheet
     bool autoBudget = true;      // interpolation: lower the extra pictures when the game falls behind
+    bool maximizada = false;    // (22/12) the main window was maximized
     bool autoSaveExit = false;   // save state "automático" (slot 11) when the game is closed
     bool autoLoadStart = false;  // ... and load it when the game opens
     bool saveBackup = true;      // copy the game's save to backups\<game> when the game opens
@@ -366,12 +368,33 @@ static std::string Tr(const char* t)   // (a text already chosen by EN() ? engli
     return t;
 }
 static std::string BtnName(int b) { return b == B_Count - 1 && EN() ? Tr("Circle Pad slow") : std::string(kBtnName[b]); }
+static std::string HotNome(int h)
+{
+    static const char* hp[H_Count] = { "Salvar estado", "Carregar estado", "Disposição das telas", "Inverter telas", "Mostrar FPS", "Tela cheia", "Captura de tela", "Acelerar", "Modo foto", "Voltar no tempo (rewind)", "Espiar a tela de baixo (segurar)" };
+    static const char* he[H_Count] = { "Save state", "Load state", "Screen layout", "Swap screens", "Show FPS", "Fullscreen", "Screenshot", "Fast-forward", "Photo mode", "Rewind", "Peek at the bottom screen (hold)" };
+    return Tr(EN() ? he[h] : hp[h]);
+}
+// (22/12, Astra F05) a 3DS button and a shortcut on the same key: the shortcut takes it and the button never gets there.
+// -1 = none
+static int HotNaTecla(int sc)
+{
+    for (int h = 0; h < H_Count; h++) if ((h != H_Rewind || PORTE_REWIND_HABILITADO) && gCfg.hot[h] == sc) return h;
+    return -1;
+}
+static int BotaoNaTecla(int sc)
+{
+    for (int b = 0; b < B_Count; b++) if (gCfg.keys[b] == sc) return b;
+    return -1;
+}
 static float gMuteSaved = -1;      // the player's volume while a "mute" option silences the game (-1 = not muted)
 static int gResBeforeTurbo = -1;
 // (v0.8) Tela única active: the player's own layout is kept in gTelaAntes (config.ini saves THAT one, never the
 // Tela única's rectangles, and "Inverter telas" changes that one)
 static bool gTelaUnicaAtiva = false;
 static struct { int layout; bool swap; u16 c[8]; u16 opac; } gTelaAntes {};
+// (22/12, Astra F06) the screen editor's preview: config.ini keeps what was there before it until the player saves
+// (closing the game in the middle of the edit used to keep the preview)
+static struct { bool on; int layout; u16 c[8]; u16 opac; } gPrevia {};
 static int gLayoutKeep = -1;       // the player's layout while a temporary one is shown (modo foto)   // the player's resolution while fast-forward lowers it (-1 = not lowered)
 static std::string T(const char* pt, const char* en) { return EN() ? Tr(en) : pt; }
 static std::string TF(const char* pt, const char* en, std::initializer_list<std::string> v)   // texts with names in them: {1}, {2}
@@ -407,17 +430,17 @@ static std::vector<NumSetting> AzaharSettings()
         { "texturas_custom", [&] { return (int)v.custom_textures.GetValue(); }, [&](int x) { v.custom_textures.SetValue(x != 0); } },
         { "precarregar_texturas", [&] { return (int)v.preload_textures.GetValue(); }, [&](int x) { v.preload_textures.SetValue(x != 0); } },
         // (with two windows the file keeps the layout to go back to, never "separate windows")
-        { "layout", [&] { return gCfg.dualWindow ? gCfg.layoutBeforeDual : gTelaUnicaAtiva ? gTelaAntes.layout : gLayoutKeep >= 0 ? gLayoutKeep : (int)v.layout_option.GetValue(); },
+        { "layout", [&] { return gCfg.dualWindow ? gCfg.layoutBeforeDual : gTelaUnicaAtiva ? gTelaAntes.layout : gPrevia.on ? gPrevia.layout : gLayoutKeep >= 0 ? gLayoutKeep : (int)v.layout_option.GetValue(); },
           [&](int x) { v.layout_option.SetValue(x == (int)LayoutOption::SeparateWindows ? LayoutOption::Default : (LayoutOption)x); } },
-        { "tela_cima_x", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[0] : (int)v.custom_top_x.GetValue(); }, [&](int x) { v.custom_top_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_cima_y", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[1] : (int)v.custom_top_y.GetValue(); }, [&](int x) { v.custom_top_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_cima_largura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[2] : (int)v.custom_top_width.GetValue(); }, [&](int x) { v.custom_top_width.SetValue((u16)std::clamp(x, 40, 16000)); } },
-        { "tela_cima_altura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[3] : (int)v.custom_top_height.GetValue(); }, [&](int x) { v.custom_top_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
-        { "tela_baixo_x", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[4] : (int)v.custom_bottom_x.GetValue(); }, [&](int x) { v.custom_bottom_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_baixo_y", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[5] : (int)v.custom_bottom_y.GetValue(); }, [&](int x) { v.custom_bottom_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
-        { "tela_baixo_largura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[6] : (int)v.custom_bottom_width.GetValue(); }, [&](int x) { v.custom_bottom_width.SetValue((u16)std::clamp(x, 32, 16000)); } },
-        { "tela_baixo_altura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[7] : (int)v.custom_bottom_height.GetValue(); }, [&](int x) { v.custom_bottom_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
-        { "tela_baixo_opacidade", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.opac : (int)v.custom_second_layer_opacity.GetValue(); }, [&](int x) { v.custom_second_layer_opacity.SetValue((u16)std::clamp(x, 10, 100)); } },
+        { "tela_cima_x", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[0] : gPrevia.on ? (int)gPrevia.c[0] : (int)v.custom_top_x.GetValue(); }, [&](int x) { v.custom_top_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_cima_y", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[1] : gPrevia.on ? (int)gPrevia.c[1] : (int)v.custom_top_y.GetValue(); }, [&](int x) { v.custom_top_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_cima_largura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[2] : gPrevia.on ? (int)gPrevia.c[2] : (int)v.custom_top_width.GetValue(); }, [&](int x) { v.custom_top_width.SetValue((u16)std::clamp(x, 40, 16000)); } },
+        { "tela_cima_altura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[3] : gPrevia.on ? (int)gPrevia.c[3] : (int)v.custom_top_height.GetValue(); }, [&](int x) { v.custom_top_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
+        { "tela_baixo_x", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[4] : gPrevia.on ? (int)gPrevia.c[4] : (int)v.custom_bottom_x.GetValue(); }, [&](int x) { v.custom_bottom_x.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_baixo_y", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[5] : gPrevia.on ? (int)gPrevia.c[5] : (int)v.custom_bottom_y.GetValue(); }, [&](int x) { v.custom_bottom_y.SetValue((u16)std::clamp(x, 0, 16000)); } },
+        { "tela_baixo_largura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[6] : gPrevia.on ? (int)gPrevia.c[6] : (int)v.custom_bottom_width.GetValue(); }, [&](int x) { v.custom_bottom_width.SetValue((u16)std::clamp(x, 32, 16000)); } },
+        { "tela_baixo_altura", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.c[7] : gPrevia.on ? (int)gPrevia.c[7] : (int)v.custom_bottom_height.GetValue(); }, [&](int x) { v.custom_bottom_height.SetValue((u16)std::clamp(x, 24, 16000)); } },
+        { "tela_baixo_opacidade", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.opac : gPrevia.on ? (int)gPrevia.opac : (int)v.custom_second_layer_opacity.GetValue(); }, [&](int x) { v.custom_second_layer_opacity.SetValue((u16)std::clamp(x, 10, 100)); } },
         { "inverter_telas", [&] { return gTelaUnicaAtiva ? (int)gTelaAntes.swap : (int)v.swap_screen.GetValue(); }, [&](int x) { v.swap_screen.SetValue(x != 0); } },
         { "tela_em_pe", [&] { return (int)v.upright_screen.GetValue(); }, [&](int x) { v.upright_screen.SetValue(x != 0); } },
         { "proporcao", [&] { return (int)v.aspect_ratio.GetValue(); }, [&](int x) { v.aspect_ratio.SetValue((AspectRatio)std::clamp(x, 0, 5)); } },
@@ -436,6 +459,26 @@ static std::vector<NumSetting> AzaharSettings()
 }
 
 static std::string ConfigPath() { return gDataDir + "config.ini"; }
+
+// (22/12) a small file written whole: to a temporary, forced to the disk, and only then given its name (before, the file
+// itself was cut to zero and written again: a power cut or a full disk in the middle lost the settings / achievements)
+static bool GravaInteiro(const std::string& path, const std::string& dados)
+{
+    const std::wstring fin = Widen(path), tmp = fin + L".gravando";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) { fprintf(stderr, "gravar: não consegui criar %s.gravando (erro %lu)\n", path.c_str(), GetLastError()); return false; }
+    DWORD n = 0;
+    bool ok = WriteFile(h, dados.data(), (DWORD)dados.size(), &n, nullptr) && n == dados.size() && FlushFileBuffers(h);
+    ok = CloseHandle(h) && ok;
+    for (int i = 0; ok && !MoveFileExW(tmp.c_str(), fin.c_str(), MOVEFILE_REPLACE_EXISTING); i++)
+        if (i == 5) ok = false; else Sleep(4);   // (somebody reading it: the launcher, an antivirus)
+    if (!ok)
+    {
+        fprintf(stderr, "gravar: %s NÃO foi gravado (erro %lu); o anterior continua\n", path.c_str(), GetLastError());
+        DeleteFileW(tmp.c_str());
+    }
+    return ok;
+}
 
 static int gIdiomaDisco = -1;
 // (v0.8) Tela única > Personalizar esta cena: the player's layout per scene key (top x y w h, bottom x y w h in 1/1000
@@ -572,6 +615,7 @@ static void LoadConfig()
     gCfg.winW = std::max(320, num("janela_w", gCfg.winW));
     gCfg.winH = std::max(240, num("janela_h", gCfg.winH));
     gCfg.fullscreen = num("tela_cheia", gCfg.fullscreen) != 0;
+    gCfg.maximizada = num("janela_maximizada", gCfg.maximizada) != 0;
     gCfg.bgColor = num("cor_fundo", gCfg.bgColor);
     gCfg.dualWindow = num("duas_janelas", gCfg.dualWindow) != 0;
     gCfg.win2x = num("janela2_x", gCfg.win2x);
@@ -631,13 +675,13 @@ static void SaveConfigNow()
             }
     }
     gIdiomaDisco = gCfg.lang;
-    std::ofstream f(P(ConfigPath()));
+    std::ostringstream f;
     f << "# " << kVersion << "\n"
       << "idioma=" << gCfg.lang << "\n" << "tema=" << gCfg.theme << "\n" << "tema_menu=" << gCfg.temaMenu << "\n" << "destaque_menu=" << gCfg.destaque << "\n" << "transparencia_menu=" << gCfg.glass << "\n"
       << "mostrar_fps=" << gCfg.showFps << "\n" << "turbo_alterna=" << gCfg.turboToggle << "\n"
       << "gerar_quadros=" << gCfg.frameGen << "\n" << "fps_gerador=" << gCfg.fgRate << "\n" << "interpolacao_fps=" << gCfg.interpFps << "\n" << "tela_16_9=" << gCfg.widescreen << "\n" << "vsync=" << gCfg.vsync << "\n" << "pausar_no_menu=" << gCfg.pauseInMenu << "\n" << "avisos_conquista=" << gCfg.achAviso << "\n" << "resolucao_acelerar=" << gCfg.turboRes << "\n"
       << "slot_estado=" << gCfg.stateSlot << "\n" << "janela_w=" << gCfg.winW << "\n" << "janela_h=" << gCfg.winH << "\n"
-      << "tela_cheia=" << gCfg.fullscreen << "\n" << "cor_fundo=" << gCfg.bgColor << "\n"
+      << "tela_cheia=" << gCfg.fullscreen << "\n" << "janela_maximizada=" << gCfg.maximizada << "\n" << "cor_fundo=" << gCfg.bgColor << "\n"
       << "duas_janelas=" << gCfg.dualWindow << "\n" << "janela2_x=" << gCfg.win2x << "\n" << "janela2_y=" << gCfg.win2y << "\n"
       << "janela2_w=" << gCfg.win2w << "\n" << "janela2_h=" << gCfg.win2h << "\n"
       << "pausar_sem_foco=" << gCfg.pauseUnfocused << "\n" << "mudo_sem_foco=" << gCfg.muteUnfocused << "\n"
@@ -669,7 +713,7 @@ static void SaveConfigNow()
     for (int i = 0; i < kPadBtns; i++) f << "controle_" << i << "=" << gCfg.pad[i] << "\n";
     f << "nomes_botoes=" << gCfg.padNames << "\n";
     for (auto& s : AzaharSettings()) f << s.key << "=" << s.get() << "\n";
-    f.close();
+    GravaInteiro(ConfigPath(), f.str());
     PorteLog::ConfigChanged(Widen(ConfigPath()));   // (log avançado: what changed)
 }
 
@@ -1626,8 +1670,7 @@ static void StatsLoad()
 static void StatsSave()
 {
     if (getenv("PORTE_HIDDEN") && !getenv("PORTE_ACHSAVE")) return;   // background tests keep the file as it is
-    std::ofstream f(P(StatsPath()));
-    f << "# contadores do porte\nbatalhas=" << gBattles << "\n";
+    GravaInteiro(StatsPath(), "# contadores do porte\nbatalhas=" + std::to_string(gBattles) + "\n");
 }
 static std::string GameNameOf(int game)
 {
@@ -2415,9 +2458,10 @@ static void AchLoad()
 static void AchSave()
 {
     if (getenv("PORTE_HIDDEN") && !getenv("PORTE_ACHSAVE")) return;   // background tests keep the file as it is
-    std::ofstream f(P(AchPath()));
+    std::ostringstream f;
     f << "# conquistas desbloqueadas: id=data (segundos desde 1970)\n";
     for (auto& [id, t] : gAch.got) f << id << "=" << t << "\n";
+    GravaInteiro(AchPath(), f.str());
 }
 
 // is there a trainer block at FCRAM offset 'off'? (game 30..33, a name, money that makes sense; same trainer ID and
@@ -3179,7 +3223,10 @@ static bool AtualizacaoInstalada()
 }
 static void MarcaVersaoEstado(int slot)
 {
-    if (FILE* f = _wfopen(Widen(EstadoVersaoPath(slot)).c_str(), L"w")) { fprintf(f, "%016llX\n", (unsigned long long)gAssinatura); fclose(f); }
+    char b[32];
+    snprintf(b, sizeof(b), "%016llX\n", (unsigned long long)gAssinatura);
+    // (22/12, Astra S09) not written: the mark of the state that was there before must not speak for the new one
+    if (!GravaInteiro(EstadoVersaoPath(slot), b)) DeleteFileW(Widen(EstadoVersaoPath(slot)).c_str());
 }
 // true: this slot may be loaded with the code running now
 static bool EstadoDaVersao(int slot)
@@ -3199,6 +3246,7 @@ static int gSalvandoSlot = -1;        // a slot save asked and not finished yet
 static u32 gSalvandoAntes = 0;        // porte_saves_done when it was asked
 static bool gSalvandoAviso = false;   // say "saved" when it finishes
 static void RequestMini(int slot);   // (0.5) the save state's miniature (defined with the screenshots)
+static void MiniDecidida(int slot, bool salvo);   // (22/12) that save finished / failed
 static bool PedeSalvar(int slot, bool aviso)
 {
     auto& sys = Core::System::GetInstance();
@@ -3222,11 +3270,13 @@ static void ConfereSalvar()
         gMenuDiscoGen++;
         if (gSalvandoAviso) ToastT(T("SALVO", "SAVED"), T("Estado ", "State ") + std::to_string(gSalvandoSlot) + "  ·  " + HotName(H_Load) + T(" para carregar", " to load"));
         fprintf(stderr, "estado %d salvo\n", gSalvandoSlot);
+        MiniDecidida(gSalvandoSlot, true);
         gSalvandoSlot = -1;
     }
     else if (!sys.PorteSavePending())
     {
         fprintf(stderr, "estado %d: não foi salvo (o anterior continua)\n", gSalvandoSlot);
+        MiniDecidida(gSalvandoSlot, false);
         gSalvandoSlot = -1;
     }
 }
@@ -3292,7 +3342,7 @@ static std::string SlotTextDisco(int slot)
     if (info.time == 0) return T("vazio", "empty");
     time_t t = (time_t)info.time;
     char b[32];
-    strftime(b, sizeof(b), "%d/%m %H:%M", localtime(&t));
+    strftime(b, sizeof(b), EN() ? "%Y-%m-%d %H:%M" : "%d/%m %H:%M", localtime(&t));   // (22/12: 05/12 reads as May 12 in English)
     return b;
 }
 
@@ -3301,6 +3351,7 @@ static std::vector<u8> gShot;
 static u32 gShotW = 0, gShotH = 0;
 static std::atomic<bool> gShotReady{false};
 static bool gShotPending = false;
+static unsigned long long gShotGen = 0;   // (22/12, Astra V05) the core it was asked to (a restart / state load drops it)
 static std::string gShotFile;
 static void RequestShot(const std::string& file)
 {
@@ -3318,6 +3369,7 @@ static void RequestShot(const std::string& file)
     gShotH = layout.height;
     gShot.assign((size_t)gShotW * gShotH * 4, 0);
     gShotPending = true;
+    gShotGen = Core::g_porte_load_gen;
     gShotReady = false;
     gShotFile = file;
     Core::System::GetInstance().GPU().Renderer().RequestScreenshot(gShot.data(), [](bool) { gShotReady = true; }, layout);
@@ -3366,6 +3418,7 @@ static void RequestMini(int slot)
     gShotH = layout.height;
     gShot.assign((size_t)gShotW * gShotH * 4, 0);
     gShotPending = true;
+    gShotGen = Core::g_porte_load_gen;
     gShotReady = false;
     gShotFile.clear();
     gShotMiniSlot = slot;
@@ -3394,10 +3447,34 @@ static void CarregaMinis()
         if (ok) MiniNoAtlas(slot, px.data(), w, hh);
     }
 }
+// (22/12, Astra S10) the state was written: without a picture of this moment on its way, the old one (another moment)
+// goes away; it was not written: the picture on its way is dropped and the old one stays with the old state
+static bool gMiniLarga = false;
+static void MiniDecidida(int slot, bool salvo)
+{
+    const bool vem = gShotPending && gShotMiniSlot == slot;
+    if (!salvo) { if (vem) gMiniLarga = true; return; }
+    if (vem || slot < 1 || slot > 12) return;
+    gTemMini[slot] = false;
+    DeleteFileW(Widen(MiniPath(slot)).c_str());
+    fprintf(stderr, "estado %d: sem miniatura (outra captura estava em andamento)\n", slot);
+}
 static void FinishShot()
 {
+    if (gShotPending && !gShotReady && gShotGen != Core::g_porte_load_gen)   // (its renderer is gone: it never comes)
+    {
+        fprintf(stderr, "captura: perdida (o jogo reiniciou ou carregou um estado)\n");
+        gShotPending = false;
+        const int slot = gShotMiniSlot;
+        gShotMiniSlot = -1;
+        gMiniLarga = false;
+        if (slot >= 0) MiniDecidida(slot, true);
+        return;
+    }
     if (!gShotPending || !gShotReady) return;
+    if (gShotMiniSlot >= 0 && gSalvandoSlot == gShotMiniSlot) return;   // (not written yet: the picture waits)
     gShotPending = false;
+    if (gShotMiniSlot >= 0 && gMiniLarga) { gMiniLarga = false; gShotMiniSlot = -1; return; }
     if (gShotMiniSlot >= 0)   // (0.5) a save state's miniature: into the atlas, and kept next to the state
     {
         const int slot = gShotMiniSlot;
@@ -3648,6 +3725,10 @@ static void StartLayoutEdit()
     gEdit.layoutBefore = (int)lo.GetValue();
     EditGet(gEdit.saved);
     gEdit.opacSalva = Settings::values.custom_second_layer_opacity.GetValue();
+    gPrevia.layout = gEdit.layoutBefore;
+    std::copy(gEdit.saved, gEdit.saved + 8, gPrevia.c);
+    gPrevia.opac = gEdit.opacSalva;
+    gPrevia.on = true;
     if (lo.GetValue() != Settings::LayoutOption::CustomLayout)
     {
         // start from what is on the screen now
@@ -3688,6 +3769,7 @@ static void StopLayoutEdit(bool keep)
     if (!gEdit.on) return;
     gEdit.on = false;
     gEdit.drag = -1;
+    gPrevia.on = false;
     if (!gEdit.cena.empty())   // (v0.8) a scene's own layout: saved for that scene, the player's layout untouched
     {
         const std::string cena = gEdit.cena;
@@ -4068,11 +4150,20 @@ static void ApplyInterp()
 #endif
 }
 
+static bool gReiniciar = false;
+static void TentaReiniciar();
 static void ReiniciaJogo()
 {
     if (Jogos::gAtual) ModMonta(gProgramId, Jogos::gAtual->nome);   // (0.9) the mods on the list, built before the reload
     gModNoBoot = ModActiveNameDisco();
-    Core::System::GetInstance().SendSignal(Core::System::Signal::Reset);
+    gReiniciar = true;
+    TentaReiniciar();
+}
+// (22/12, Astra S05) the core refuses the restart while another request (a state being saved) waits: asked again in the
+// main loop until it is taken (before: "restarted" on screen and nothing happened)
+static void TentaReiniciar()
+{
+    if (gReiniciar && Core::System::GetInstance().SendSignal(Core::System::Signal::Reset)) gReiniciar = false;
 }
 
 // (v0.8) Tela única: the layout follows the moment the game's UI reports (gMomento, tela_unica.h):
@@ -5455,14 +5546,16 @@ static std::vector<MenuItem> BuildItems(int page)
 
         it.push_back(Header(T("Atalhos", "Shortcuts")));
         {
-            static const char* hp[H_Count] = { "Salvar estado", "Carregar estado", "Disposição das telas", "Inverter telas", "Mostrar FPS", "Tela cheia", "Captura de tela", "Acelerar", "Modo foto", "Voltar no tempo (rewind)", "Espiar a tela de baixo (segurar)" };
-            static const char* he[H_Count] = { "Save state", "Load state", "Screen layout", "Swap screens", "Show FPS", "Fullscreen", "Screenshot", "Fast-forward", "Photo mode", "Rewind", "Peek at the bottom screen (hold)" };
             for (int h = 0; h < H_Count; h++)
                 if (h != H_Rewind || PORTE_REWIND_HABILITADO)
-                it.push_back({ Tr(EN() ? he[h] : hp[h]), gMenu.waitHot == h ? T("aperte uma tecla…", "press a key…") : HotName(h), nullptr, [h] { gMenu.waitHot = h; }, false,
+                it.push_back({ HotNome(h), gMenu.waitHot == h ? T("aperte uma tecla…", "press a key…") : HotName(h), nullptr, [h] { gMenu.waitHot = h; }, false,
                                T("Enter e depois a tecla (Esc cancela). Esc e F1 sempre abrem o menu", "Enter, then the key (Esc cancels). Esc and F1 always open the menu") });
             it.push_back({ T("Restaurar atalhos padrão", "Restore default shortcuts"), "", nullptr, [] {
-                std::copy(std::begin(kDefaultHot), std::end(kDefaultHot), gCfg.hot); SaveConfig(); Toast(T("Atalhos restaurados", "Shortcuts restored")); } });
+                std::copy(std::begin(kDefaultHot), std::end(kDefaultHot), gCfg.hot);
+                // (22/12) a 3DS button moved onto one of these keys: the buttons go back to theirs too
+                for (int b = 0; b < B_Count; b++)
+                    if (HotNaTecla(gCfg.keys[b]) >= 0) { std::copy(std::begin(kDefaultKeys), std::end(kDefaultKeys), gCfg.keys); break; }
+                ApplyLive(); Toast(T("Atalhos restaurados", "Shortcuts restored")); } });
         }
         // (20/12, issue #34) every key of the screen editor and of the photo mode (Esc is fixed: cancels / leaves)
         for (int grupo = 0; grupo < 2; grupo++)
@@ -5482,10 +5575,14 @@ static std::vector<MenuItem> BuildItems(int page)
         for (int b = 0; b < B_Count; b++)
         {
             std::string val = gMenu.waitKey == b ? T("aperte uma tecla…", "press a key…") : SDL_GetScancodeName((SDL_Scancode)gCfg.keys[b]);
+            if (const int h = HotNaTecla(gCfg.keys[b]); h >= 0 && gMenu.waitKey != b) val += " (" + HotNome(h) + ")";   // (an old config.ini: the shortcut takes this key)
             it.push_back({ BtnName(b), val, nullptr, [b] { gMenu.waitKey = b; } });
         }
         it.push_back({ T("Restaurar teclas padrão", "Restore default keys"), "", nullptr, [] {
-            std::copy(std::begin(kDefaultKeys), std::end(kDefaultKeys), gCfg.keys); ApplyLive(); } });
+            std::copy(std::begin(kDefaultKeys), std::end(kDefaultKeys), gCfg.keys);
+            for (int b = 0; b < B_Count; b++)   // (22/12) a shortcut moved onto one of these keys: the shortcuts go back too
+                if (HotNaTecla(gCfg.keys[b]) >= 0) { std::copy(std::begin(kDefaultHot), std::end(kDefaultHot), gCfg.hot); break; }
+            ApplyLive(); } });
         break;
     }
 
@@ -7008,7 +7105,20 @@ static void MenuKey(SDL_Scancode sc)
     if (gMenu.waitPad >= 0) { gMenu.waitPad = -1; return; }   // waiting for a controller button: a key cancels
     if (gMenu.waitKey >= 0)
     {
-        if (sc != SDL_SCANCODE_ESCAPE) { gCfg.keys[gMenu.waitKey] = sc; ApplyLive(); }
+        // (22/12, Astra F05) the key swaps places with whoever had it (another 3DS button, a shortcut); F1 is the menu's
+        if (sc == SDL_SCANCODE_F1) Toast(T("Enter e depois a tecla (Esc cancela). Esc e F1 sempre abrem o menu", "Enter, then the key (Esc cancels). Esc and F1 always open the menu"), 4000);
+        else if (sc != SDL_SCANCODE_ESCAPE)
+        {
+            const int b = gMenu.waitKey, velha = gCfg.keys[b], outro = BotaoNaTecla(sc), h = HotNaTecla(sc);
+            if (outro >= 0 && outro != b) gCfg.keys[outro] = velha;
+            gCfg.keys[b] = sc;
+            if (h >= 0 && velha != sc)
+            {
+                gCfg.hot[h] = BotaoNaTecla(velha) < 0 && velha != SDL_SCANCODE_F1 ? velha : 0;
+                Toast(HotNome(h) + ": " + (gCfg.hot[h] ? HotName(h) : std::string("-")), 4000);
+            }
+            ApplyLive();
+        }
         gMenu.waitKey = -1;
         return;
     }
@@ -7030,8 +7140,14 @@ static void MenuKey(SDL_Scancode sc)
         if (sc != SDL_SCANCODE_ESCAPE && sc != SDL_SCANCODE_F1)
         {
             for (int h = 0; h < H_Count; h++) if (h != gMenu.waitHot && gCfg.hot[h] == sc) gCfg.hot[h] = gCfg.hot[gMenu.waitHot];   // (swap)
+            const int velho = gCfg.hot[gMenu.waitHot], b = BotaoNaTecla(sc);
             gCfg.hot[gMenu.waitHot] = sc;
-            SaveConfig();
+            if (b >= 0 && velho != sc)   // (22/12, Astra F05) a 3DS button had it: it gets the shortcut's old key
+            {
+                gCfg.keys[b] = HotNaTecla(velho) < 0 ? velho : 0;
+                Toast("3DS " + BtnName(b) + ": " + (gCfg.keys[b] ? SDL_GetScancodeName((SDL_Scancode)gCfg.keys[b]) : "-"), 4000);
+            }
+            ApplyLive();
         }
         gMenu.waitHot = -1;
         return;
@@ -7576,6 +7692,7 @@ static bool HotKey(SDL_Scancode sc, bool repeat)
         return true;
     case SDL_SCANCODE_EQUALS: case SDL_SCANCODE_KP_PLUS: case SDL_SCANCODE_MINUS: case SDL_SCANCODE_KP_MINUS:
     {
+        if (BotaoNaTecla(sc) >= 0) return false;   // (22/12) the player put a 3DS button there: the button wins
         float d = (sc == SDL_SCANCODE_EQUALS || sc == SDL_SCANCODE_KP_PLUS) ? 0.05f : -0.05f;
         if (gMuteSaved >= 0) gMuteSaved = std::clamp(gMuteSaved + d, 0.f, 1.f);   // (muted: change the volume it goes back to)
         else values.volume.SetValue(std::clamp(values.volume.GetValue() + d, 0.f, 1.f));
@@ -7744,7 +7861,7 @@ static void PadIconsUpdate()
             wchar_t exe[MAX_PATH * 2] = L"";
             GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
             std::wstring d = exe;
-            return d.substr(0, d.find_last_of(L"\/") + 1) + L"icones_controle\\";
+            return d.substr(0, d.find_last_of(L"\\/") + 1) + L"icones_controle\\";
         }();
         for (const auto& ic : kIcons)
         {
@@ -8230,7 +8347,7 @@ int main(int argc, char** argv)
     if (!hidden || getenv("PORTE_TESTE_TRAVA") || !Precomp::arquivo.empty())
     {
         CreateMutexW(nullptr, TRUE, L"Local\\PokemonAlolaPC_jogo");
-        if (GetLastError() == ERROR_ALREADY_EXISTS)
+        if (const DWORD e = GetLastError(); e == ERROR_ALREADY_EXISTS || e == ERROR_ACCESS_DENIED)   // (22/12: denied = open as administrator)
         {
             Error(T("O jogo já está aberto (veja na barra de tarefas). Use a janela que já está aberta.",
                     "The game is already running (check the taskbar). Use the window that is already open."));
@@ -8414,6 +8531,7 @@ int main(int argc, char** argv)
     Porte::gHooks.onPresented = OnPresented;
     Porte::gHooks.shotWanted = ShotWanted;
     SyncPresenter();
+    if (gCfg.maximizada && !hidden) SDL_MaximizeWindow(gWindow.win);
     if (gCfg.fullscreen && !hidden) SetFullscreen(true);
 
     auto& system = Core::System::GetInstance();
@@ -8621,12 +8739,21 @@ int main(int argc, char** argv)
             {
                 if (e.ctouchpad.finger == 0)
                 {
-                    const auto& r = gWindow.GetFramebufferLayout().bottom_screen;
+                    // (22/12, Astra F03) with two windows the bottom screen is on the other one (the core refuses the touch on
+                    // the window without it); a touch ends on the window it started on
+                    static int janela = 0;
+                    if (e.type == SDL_CONTROLLERTOUCHPADDOWN) janela = Window2Shown() && !gWindow.GetFramebufferLayout().bottom_screen_enabled ? 1 : 0;
+                    SdlWindow& W = janela ? gWindow2 : gWindow;
+                    const auto& r = W.GetFramebufferLayout().bottom_screen;
                     const unsigned fx = r.left + (unsigned)(std::clamp(e.ctouchpad.x, 0.f, 1.f) * (r.right - r.left - 1));
                     const unsigned fy = r.top + (unsigned)(std::clamp(e.ctouchpad.y, 0.f, 1.f) * (r.bottom - r.top - 1));
-                    if (e.type == SDL_CONTROLLERTOUCHPADDOWN) ToqueDesce(gWindow, 0, fx, fy);
-                    else if (e.type == SDL_CONTROLLERTOUCHPADMOTION) { unsigned tx = (unsigned)fx, ty = (unsigned)fy; ToqueNoRecorte(tx, ty); gWindow.TouchMoved(tx, ty); }
-                    else ToqueSobe(gWindow, 0);
+                    if (e.type == SDL_CONTROLLERTOUCHPADDOWN)
+                    {
+                        const bool ok = ToqueDesce(W, janela, fx, fy);
+                        fprintf(stderr, "touchpad: toque na janela %d em %u,%u: %s\n", janela + 1, fx, fy, ok ? "aceito" : "recusado");
+                    }
+                    else if (e.type == SDL_CONTROLLERTOUCHPADMOTION) { unsigned tx = (unsigned)fx, ty = (unsigned)fy; if (!janela) ToqueNoRecorte(tx, ty); W.TouchMoved(tx, ty); }
+                    else ToqueSobe(W, janela);
                 }
                 continue;
             }
@@ -8648,7 +8775,13 @@ int main(int argc, char** argv)
                 else if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
                 {
                     gWindow.Resized();
-                    if (!gCfg.fullscreen) SDL_GetWindowSize(gWindow.win, &gCfg.winW, &gCfg.winH);
+                    // (22/12) maximized: remembered as that, and the size to go back to stays (before, the next start
+                    // opened a loose window as big as the screen)
+                    if (!gCfg.fullscreen && !IsIconic(gWindow.hwnd))
+                    {
+                        gCfg.maximizada = IsZoomed(gWindow.hwnd) != 0;
+                        if (!gCfg.maximizada) SDL_GetWindowSize(gWindow.win, &gCfg.winW, &gCfg.winH);
+                    }
                 }
                 else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
                 {
@@ -8736,6 +8869,10 @@ int main(int argc, char** argv)
                     PorteMotion::temSensor = false;
                     gPadType = (int)SDL_CONTROLLER_TYPE_UNKNOWN;
                     for (int b = 0; b < B_Count; b++) PadSet(b, false);
+                    // (22/12) LT / RT held when it went away: the bottom screen was left on view, the touch down
+                    if (gPeekLt) { gPeekLt = false; if (gEspiar) { gEspiar = false; TelaUnicaAplica(); } }
+                    if (gCursorPad.down) ToqueSobe(gWindow, 0);
+                    gCursorPad.on = gCursorPad.down = false;
                 }
                 break;
             case SDL_CONTROLLERBUTTONDOWN:
@@ -9064,6 +9201,21 @@ int main(int argc, char** argv)
                 static int passo = 0;
                 if (passo == 0 && el >= (Uint64)(atof(et) * 1000)) { passo = 1; std::lock_guard<std::recursive_mutex> lk(gUiMutex); StartLayoutEdit(); }
                 else if (passo == 1 && el >= (Uint64)(atof(et) * 1000 + 1000)) { passo = 2; std::lock_guard<std::recursive_mutex> lk(gUiMutex); StopLayoutEdit(false); fprintf(stderr, "teste: editor fechado (Esc)\n"); }
+            }
+            // (22/12, testing aid) PORTE_TOUCHPAD=<s>:<x>:<y> : a touch of 200 ms on the controller's touchpad (0..1)
+            if (const char* tp = GETENV_ONCE("PORTE_TOUCHPAD"))
+            {
+                static int passo = 0;
+                float ts = 0, tx = 0, ty = 0;
+                if (sscanf(tp, "%f:%f:%f", &ts, &tx, &ty) == 3 && passo < 2 && el >= (Uint64)(ts * 1000) + passo * 200)
+                {
+                    SDL_Event ev {};
+                    ev.type = passo ? SDL_CONTROLLERTOUCHPADUP : SDL_CONTROLLERTOUCHPADDOWN;
+                    ev.ctouchpad.x = tx;
+                    ev.ctouchpad.y = ty;
+                    SDL_PushEvent(&ev);
+                    passo++;
+                }
             }
             if (const char* tc = GETENV_ONCE("PORTE_TECLAS"))
             {
@@ -9699,6 +9851,7 @@ int main(int argc, char** argv)
         if ((!menuOpen || !gCfg.pauseInMenu) && !gUnfocusedPause && !gPhoto.on)
         {
             const double r0 = NowSec();
+            TentaReiniciar();
             const auto status = system.RunLoop();
             ConfereSalvar();
             gProfRun += NowSec() - r0;

@@ -145,13 +145,16 @@ void Carregar()
 
 void Salvar()
 {
-    std::ofstream f(ConfigPath().c_str());
+    const std::wstring tmp = ConfigPath() + L".tmp";   // (22/12) written whole, then replaced: a cut in the middle lost the ROMs' places
+    std::ofstream f(tmp.c_str());
     if (!f) return;   // (a read-only folder: just not remembered)
     f << "sel=" << gSel << "\n";
     f << "tema=" << gTema << "\n" << "atualizacoes_ao_abrir=" << (gChecarAoAbrir ? 1 : 0) << "\n"
       << "fechar_ao_jogar=" << (gFecharAoJogar ? 1 : 0) << "\n" << "novidades_vista=" << gNovidadesVista << "\n";
     for (const Card& c : gCards)
         if (!c.rom.empty()) f << "rom" << Utf8(c.jogo->sufixo[0] ? c.jogo->sufixo : L"_ultramoon") << "=" << Utf8(c.rom) << "\n";
+    f.close();
+    if (f.fail() || !MoveFileExW(tmp.c_str(), ConfigPath().c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
 }
 
 // ---------------------------------------------------------------- anonymous data (02/12)
@@ -280,7 +283,7 @@ std::wstring AppData()
 bool JogoAberto()
 {
     if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\PokemonAlolaPC_jogo")) { CloseHandle(m); return true; }
-    return false;
+    return GetLastError() == ERROR_ACCESS_DENIED;   // (22/12: there, but opened as administrator)
 }
 std::wstring SemBarra(std::wstring d) { while (!d.empty() && (d.back() == L'\\' || d.back() == L'/')) d.pop_back(); return d; }
 // (03/12) test aid: LAUNCHER_TESTE_SAIDA=<file> gets every message and status; LAUNCHER_SIM answers Yes by itself
@@ -628,6 +631,11 @@ void RestauraBackup(HWND w, int i)
     const std::wstring q = std::wstring(T(L"Restaurar o save do ", L"Restore the save of ")) + c.nome + T(L" de ", L" from ") + NomeBackup(gBackups[i]) +
         T(L"?\n\nO save atual será guardado como backup antes (dá para voltar).", L"?\n\nThe current save is backed up first (you can go back).");
     if (Mensagem(w, q, T(L"Restaurar save", L"Restore save"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+    // (22/12, Astra S06) the game may have been opened while the question was on screen. From here to the end the launcher
+    // holds the game's own lock: a game opened now says it is already running instead of using the save being replaced
+    struct Reserva { HANDLE h; bool livre; ~Reserva() { if (h) CloseHandle(h); } } reserva { CreateMutexW(nullptr, FALSE, L"Local\\PokemonAlolaPC_jogo"), false };
+    reserva.livre = reserva.h && GetLastError() != ERROR_ALREADY_EXISTS;
+    if (!reserva.livre) { Status(w, T(L"Feche o jogo antes de restaurar um save.", L"Close the game before restoring a save.")); return; }
     const std::wstring src = BackupDir(c.jogo) + gBackups[i];
     // (04/12, v0.3, Astra 6ª #18) an empty / cut / wrong backup is refused before the save is touched
     if (!SaveValido(src, c.jogo))

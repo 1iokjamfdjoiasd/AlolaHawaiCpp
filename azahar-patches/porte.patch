@@ -609,7 +609,7 @@ index 204630a..dbd0cb8 100644
  
  } // namespace Common
 diff --git a/src/core/core.cpp b/src/core/core.cpp
-index 2c86e56..bf12b38 100644
+index 2c86e56..5376a2e 100644
 --- a/src/core/core.cpp
 +++ b/src/core/core.cpp
 @@ -188,6 +188,50 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
@@ -703,6 +703,16 @@ index 2c86e56..bf12b38 100644
      cpu_cores.clear();
      exclusive_monitor.reset();
      timing.reset();
+@@ -835,6 +902,9 @@ void System::Reset() {
+     // Reload the system with the same setting
+     [[maybe_unused]] const System::ResultStatus result =
+         Load(*m_emu_window, m_filepath, m_secondary_window);
++    // (porte 22/12) a new kernel, as after a state load: the new process can sit at the old one's address, and the
++    // native code then kept calling the freed kernel (the game closed on the second restart)
++    ++g_porte_load_gen;
+ }
+ 
+ void System::ApplySettings() {
 diff --git a/src/core/core.h b/src/core/core.h
 index 5920595..6e8054d 100644
 --- a/src/core/core.h
