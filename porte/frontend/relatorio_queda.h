@@ -410,6 +410,7 @@ inline int Relator(const std::wstring& resumo)
     std::string oque;
     if (erro) oque = kv["mensagem"];
     else oque = NomeDoCodigo(cod) + " (" + kv["codigo"] + ") " + T("em ", "in ") + kv["modulo"] + " +" + kv["offset"] + " (thread " + kv["thread"] + ")";
+    const std::string oqueDev = erro ? oque : kv["codigo"] + (EN() ? " in " : " em ") + kv["modulo"] + " +" + kv["offset"] + " (thread " + kv["thread"] + ")";
     // the system file that goes into the .zip
     const std::wstring sistemaArq = PastaLog() + L"relatorio_sistema.txt";
     Escreve(sistemaArq, { { "1_jogo", jogo }, { "2_versao", versao }, { "3_erro", oque }, { "4_gpu", gpu }, { "5_cpu", s.cpu }, { "6_ram", s.ram },
@@ -463,13 +464,15 @@ inline int Relator(const std::wstring& resumo)
         std::string curto = oque.substr(0, 70);   // (never cut in the middle of an accented letter)
         while (curto.size() < oque.size() && !curto.empty() && ((unsigned char)oque[curto.size()] & 0xC0) == 0x80) curto.pop_back();
         const std::string tituloIssue = (erro ? "[Erro] " : "[Crash] ") + jogo + " " + versao + ": " +
-                                        (erro ? curto : kv["codigo"] + T(" em ", " in ") + kv["modulo"]);
+                                        (erro ? curto : kv["codigo"] + (EN() ? " in " : " em ") + kv["modulo"]);
         std::string corpo = T("**O que você estava fazendo quando o jogo crashou?**\n(escreva aqui: andando, em batalha, num menu, depois de quanto tempo...)\n\n"
                               "**Acontece sempre no mesmo lugar?**\n(sim / não / não sei)\n\n",
                               "**What were you doing when the game crashed?**\n(write here: walking, in a battle, in a menu, after how long...)\n\n"
                               "**Does it always happen in the same place?**\n(yes / no / not sure)\n\n");
-        corpo += T("---\n**Relatório automático do Alola PC**\n", "---\n**Automatic Alola PC report**\n");
-        corpo += "- " + std::string(T("Jogo", "Game")) + ": " + jogo + "\n- " + T("Versão", "Version") + ": " + versao + "\n- " + T("Erro", "Error") + ": " + oque +
+        // (21/12) the technical part is for the developer: Portuguese or English, never the other languages of the menu
+        const auto Dev = [](const char* pt, const char* en) { return std::string(EN() ? en : pt); };
+        corpo += Dev("---\n**Relatório automático do Alola PC**\n", "---\n**Automatic Alola PC report**\n");
+        corpo += "- " + Dev("Jogo", "Game") + ": " + jogo + "\n- " + Dev("Versão", "Version") + ": " + versao + "\n- " + Dev("Erro", "Error") + ": " + oqueDev +
                  "\n- GPU: " + gpu + "\n- CPU: " + s.cpu + "\n- RAM: " + s.ram + "\n- Windows: " + s.windows + "\n\n";
         corpo += zip.empty() ? T("📎 Não consegui criar o .zip: arraste para cá os arquivos da pasta de logs do jogo (porte_*.txt e azahar_log.txt).",
                                  "📎 The .zip could not be made: drag the files of the game's log folder here (porte_*.txt and azahar_log.txt).")

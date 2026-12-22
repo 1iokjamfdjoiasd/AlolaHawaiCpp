@@ -89,6 +89,11 @@ inline std::atomic<bool> gLatRec{ false };
 // the menu font (R8), set before the core starts
 extern const uint8_t* gAtlas;
 extern int gAtlasW, gAtlasH;
+// (21/12) letters from the fonts of Windows are added to it while the game runs (fonte_sistema.h): gFontVer goes up, the rows
+// [gFontY0, gFontY1) are the new ones; gFontMutex guards the writes
+inline std::atomic<int> gFontVer{ 0 };
+inline std::mutex gFontMutex;
+inline int gFontY0 = 1 << 30, gFontY1 = 0;
 // achievement pictures (RGBA8, kPicsW x kPicsW, cells of kPicCell), set before the core starts
 // (0.5) 1024 x 1024: the achievements in the top half, the save states' miniatures (kMiniW x kMiniH, 4 a row) from
 // kMiniY down. gPicsVer goes up when something in it changed (the presenter sends it again); gPicsMutex guards the writes

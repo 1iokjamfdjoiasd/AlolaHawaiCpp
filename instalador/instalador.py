@@ -59,10 +59,23 @@ PRECISA_GB = 6.0                                  # jogo 3,5 GB + compilação (
 
 # (23/11) English by default; Portuguese only when the game's menu was set to it (idioma=0 in the game's config.ini,
 # shared by the four games). INSTALADOR_LANG=pt|en forces one (test aid)
-def _idioma_en():
+# (22/12) fifteen languages, the numbers of porte_recomp/idiomas/idiomas.h; the texts of the others are in idiomas_motor.py, by the English text
+SIGLAS = ['pt', 'en', 'es', 'fr', 'de', 'it', 'ja', 'ko', 'zh', 'nl', 'id', 'pl', 'vi', 'tr', 'ru']
+
+
+def _idioma_windows():   # never chosen: the Windows language when it is one of the new ones, else English (as idiomas.h)
+    try:
+        import ctypes
+        return {0x0A: 'es', 0x0C: 'fr', 0x07: 'de', 0x10: 'it', 0x11: 'ja', 0x12: 'ko', 0x04: 'zh', 0x13: 'nl', 0x21: 'id',
+                0x15: 'pl', 0x2A: 'vi', 0x1F: 'tr', 0x19: 'ru'}.get(ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF, 'en')
+    except Exception:
+        return 'en'
+
+
+def _idioma():
     forcado = os.environ.get('INSTALADOR_LANG')
     if forcado:
-        return forcado != 'pt'
+        return forcado if forcado in SIGLAS else 'en'
     # (09/12) under RecompLauncher the game's config.ini is in the data folder it gives
     for cfg in (os.path.join(os.environ.get('RECOMPLAUNCHER_DATA', ''), 'config.ini') if os.environ.get('RECOMPLAUNCHER_DATA') else None,
                 os.path.join(os.environ.get('APPDATA', ''), 'Pokemon Ultra Moon', 'config.ini')):
@@ -72,18 +85,39 @@ def _idioma_en():
             with open(cfg, encoding='utf-8', errors='replace') as f:
                 for l in f:
                     if l.startswith('idioma='):
-                        return l.strip()[7:] != '0'
-            return True
+                        v = l.strip()[7:]
+                        return SIGLAS[int(v)] if v.isdigit() and int(v) < len(SIGLAS) else 'en'
+            return _idioma_windows()
         except OSError:
             pass
-    return True
+    return _idioma_windows()
 
 
-EN = _idioma_en()
+IDIOMA = _idioma()
+EN = IDIOMA != 'pt'
+_EXATOS, _MOLDES = {}, []
+if IDIOMA not in ('pt', 'en'):
+    try:
+        from idiomas_motor import TEXTOS
+        for _en, _t in TEXTOS.get(IDIOMA, {}).items():
+            if '{1}' in _en:   # the texts come here with the names already in place: found by their shape
+                _MOLDES.append((re.compile('^' + re.sub(r'\\\{(\d)\\\}', lambda m: '(?P<n%s>.+?)' % m.group(1), re.escape(_en)) + '$', re.S), _t))
+            else:
+                _EXATOS[_en] = _t
+    except ImportError:
+        pass
 
 
 def T(pt, en):
-    return en if EN else pt
+    if not EN:
+        return pt
+    if en in _EXATOS:
+        return _EXATOS[en]
+    for molde, t in _MOLDES:
+        m = molde.match(en)
+        if m:
+            return re.sub(r'\{(\d)\}', lambda q: m.group('n' + q.group(1)), t)
+    return en
 EXE = 'PokemonUltraMoon-Recomp.exe'
 LAUNCHER = 'Pokemon Alola PC.exe'
 CFLAGS = ['-O1', '-fwrapv', '-fno-strict-aliasing', '-ffp-contract=off', '-frounding-math',

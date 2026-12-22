@@ -1,0 +1,1139 @@
+0|Spatie
+1|geen
+2|D-pad omhoog
+3|D-pad omlaag
+4|D-pad links
+5|D-pad rechts
+6|Kruis
+7|Rondje
+8|Vierkant
+9|Driehoek
+10|Linkerstick (
+11|Rechterstick (
+12|Die back-up lijkt geen geldige save: er is niets vervangen
+13|De huidige save kon niet worden geback-upt (schijf vol of geen toestemming?): er is niets vervangen
+14|De save kon niet worden vervangen (schijf vol of geen toestemming?): de vorige save blijft behouden
+15|HERSTELD
+16|Save uit de back-up: het spel is opnieuw gestart
+17|De mod heeft geen romfs-map (mods\<spel>\ModNaam\romfs\...)
+18|Deze map is zelf de romfs: maak een map met de naam van de mod en zet de romfs daarin
+19|De romfs zit een niveau lager: verplaats de map "
+20|" naar de mods-map
+21|GEÏNTEGREERDE GPU
+22|WEINIG VIDEOGEHEUGEN
+23|VIDEOGEHEUGEN
+24|Aan
+25|Uit
+26|Normaal
+27|Gevorderd
+28|Legendarisch
+29|Uitdaging
+30|Meester van Alola
+31|/7 rijdieren
+32|/8 bedden
+33| levels
+34| in het team
+35|/4 eilanden
+36|OPGESLAGEN
+37|Status
+38| om te laden
+39|Verlaat de fotomodus om een status op te slaan of te laden
+40|De status kan nu niet worden opgeslagen
+41|Plek
+42| is leeg
+43|Die status is door een ander programma gemaakt (andere emulator of build) en kan hier niet worden geladen
+44|Die status is in een andere versie van het spel opgeslagen (voor of na de update) en kan niet worden geladen
+45|De status kan nu niet worden geladen
+46|GELADEN
+47|Automatische status
+48|leeg
+49|De schermafbeelding is niet opgeslagen (schijf vol of geen toestemming?)
+50|Schermafbeelding opgeslagen in
+51|Fotomodus: zet de interpolatie aan (Beeld > Vloeiendheid) en start het spel opnieuw
+52|Met twee vensters heeft elk scherm zijn eigen venster
+53|Indeling opgeslagen voor de scène:
+54|Indeling van de scène geannuleerd
+55|Plaats van de schermen opgeslagen (Scherm > Indeling: Aangepast)
+56|Plaats van de schermen geannuleerd
+57|De scène is nog niet bekend: ga even terug naar het spel
+58|Sleep de schermen en wijzig de grootte.
+59| slaat op voor deze scène, Esc annuleert.
+60| toont alle bediening
+61|Bovenste scherm vult het venster
+62|Onderste scherm vult het venster
+63|Laag: het bovenste scherm ligt vooraan
+64|Laag: het onderste scherm ligt vooraan
+65|In deze scène: onderste scherm verborgen
+66|In deze scène: bovenste scherm verborgen
+67|In deze scène: beide schermen
+68|Je verplaatst nu het onderste scherm
+69|Je verplaatst nu het bovenste scherm
+70|Dekking van het onderste scherm:
+71|Uitsnede verwijderd: het hele onderste scherm
+72|Uitsnede te klein
+73|Uitsnede toegepast (
+74| toont weer het hele scherm)
+75|Terugspoelen staat uit (Systeem > Terugspoelen)
+76|Er is nog niets om naar terug te gaan
+77|Teruggespoeld:
+78| s
+79|Schermen wisselen werkt als Eén scherm uit staat (hier: Deze scène aanpassen)
+80|Eén scherm uit
+81|De nieuwe vloeiendheid geldt na herstarten of het laden van een status
+82|Verder
+83|Terug naar het spel.
+84|Status opslaan
+85|Slaat het spel nu op in de status die op de kaarten is gekozen (
+86|Status laden
+87|Gaat terug naar de status die op de kaarten is gekozen (
+88|Fotomodus
+89|Pauzeert het spel en maakt de camera vrij: WASD beweegt, pijlen of de rechtermuisknop draaien, het wiel zoomt, H toont de interface, F12 maakt de foto. De interpolatie moet aan staan
+90|Schermafbeelding
+91|Een afbeelding van het scherm komt in de map capturas (Info > Gegevensmap openen).
+92|Spel opnieuw starten
+93|Opnieuw starten…
+94|Terug naar het titelscherm. Wat niet is opgeslagen, gaat verloren.
+95|Afsluiten
+96|Sluit het spel. Als "Status opslaan bij afsluiten" aan staat (Systeem), wordt eerst de automatische status opgeslagen.
+97|OPGESLAGEN STATUSSEN
+98|Automatisch
+99|Wordt vanzelf opgeslagen als het spel sluit (Systeem > Status opslaan bij afsluiten). Kies deze kaart om ernaar terug te gaan.
+100|De status die Opslaan en Laden gebruiken.
+102|Mods aan
+103|geen (origineel spel)
+104| · na herstart
+105|Zet er zoveel aan als je wilt. Als twee mods hetzelfde bestand wijzigen, wint de bovenste (de 1e). Wijzigingen gelden na een herstart van het spel (Start > Spel opnieuw starten).
+106|Alles uitzetten
+107|Geen mods: start het spel opnieuw (Start > Spel opnieuw starten)
+108|Terug naar het originele spel bij de volgende herstart.
+109|Aan ·
+110|bevat code: werkt niet
+111|romfs-map ontbreekt
+112|Mods gewijzigd: start het spel opnieuw (Start > Spel opnieuw starten)
+113|Het spel leest de mod alleen via zijn romfs-map: ModNaam\romfs\...
+114|Enter zet hem uit. Pijlen: omhoog of omlaag in de lijst (bij conflicten wint de bovenste).
+115|Enter zet hem aan (hij komt onderaan de lijst).
+116|Mods-map openen
+117|Eén map per mod, met de romfs-map van de mod erin. Codemods (exefs) werken hier niet
+118|JOUW SAVE
+119|Nog geen save. Hij verschijnt hier zodra je in het spel opslaat (X-menu > Save).
+120|Uit het savebestand: verandert als je in het spel opslaat
+122|Save uit
+123|Speeltijd
+125|Gevangen Pokémon.
+126|Island challenge
+127|Kampioen!
+128| van 4
+129|Volgens de stempels in het Trainer Passport
+130|Geld
+131|Stempels
+132|Stempels in het Trainer Passport.
+133|Gevechten
+134|Elk gevecht (wild of tegen een Trainer) sinds de telling op deze pc begon
+135|Savemap van het spel openen
+136|BACK-UP
+137|Automatische back-up bij het openen
+138|Elke keer dat het spel opent, gaat een kopie van de save naar de map backups (de 10 nieuwste; alleen als de save is gewijzigd)
+139|Nu een back-up van de save maken
+140|Back-up gemaakt
+141|Niets nieuws: de laatste back-up is gelijk aan de save
+142|Er is nog geen save om te bewaren
+143|De back-up is mislukt (schijf vol of geen toestemming?)
+144|Back-upmap openen
+145|BEWAARDE BACK-UPS
+146| in de Pokédex
+147|lijkt geen save
+148|Kies hem nog een keer om deze back-up te herstellen (het spel start opnieuw)
+149|Zet de save terug naar deze back-up. Van de huidige save wordt eerst een back-up gemaakt en het spel start opnieuw. Kies hem twee keer om te bevestigen.
+150|De opgeslagen statussen staan op het tabblad Start.
+151|Aangepast
+152|je eigen
+153|Wijzig hieronder een optie: de voorinstelling wordt Aangepast
+154|Je eigen instelling: verschijnt vanzelf als je een optie van een voorinstelling wijzigt.
+155|Resolutie
+156|vloeiendheid
+157|geen interpolatie (30, het origineel)
+158|, FXAA aan
+159| en onscherpte verwijderen.
+160|Vloeiendheid
+161|Uit (origineel 30)
+162|Monitor (
+163|Aangepast (
+164| - nu
+165|Vloeiendheid (FPS)
+166|Geldt na herstarten of het laden van een status
+167|Extra beelden tussen de beelden van het spel (dat op 30 blijft). 200 = onze standaard. Geldt na herstarten of het laden van een status
+168|Aangepaste FPS
+169|(interpolatie uit)
+170|Fijnafstelling in stappen van 5 FPS (60 tot 400), passend bij je monitor (bijv. 75, 100, 180). Geldt na herstarten of het laden van een status
+171|Automatische FPS-aanpassing
+172|Aan: als de pc het niet bijhoudt, maakt de interpolatie minder beelden zodat het spel niet vertraagt. Uit: altijd de gekozen FPS
+173|Beeldgeneratie
+174|Maakt beelden tussen de beelden van het spel (elk punt volgt de beweging van de driehoeken); +33 ms vertraging
+175|Max. FPS van de generator
+176|Hoeveel beelden per seconde in totaal worden getoond (echt + gegenereerd)
+177|VSync (geen scheurlijn)
+178|Wacht op de monitor voordat een beeld wordt getoond: geen horizontale lijn, nooit boven de Hz van de monitor
+179|Dubbele beelden overslaan
+180|Beeld
+181|Automatisch (
+182|Videokaart: geldt als het spel opnieuw wordt geopend
+183|Videokaart
+184|Welke kaart het spel tekent. Automatisch = de losse kaart (de sterkste). Geïntegreerde graphics delen het geheugen van de pc en zijn trager. Geldt als het spel opnieuw wordt geopend
+185|Geldt als het spel opnieuw wordt geopend
+186|Interne resolutie
+187|Automatisch = de scherpte die het venster toont. Meer kost alleen snelheid (6x in een 1080p-venster is traag)
+188|Helderheid
+189|Maakt het spelbeeld lichter of donkerder (het menu blijft gelijk)
+190|Gamma
+191|Boven 1.00 worden donkere tinten lichter zonder dat lichte tinten uitbijten (goed voor grotten en de nacht); eronder meer contrast
+192|Verzadiging
+193|Fellere kleuren (boven 100%) of fletsere; 0% = zwart-wit
+194|Scherpte
+195|Verscherpt de randen van het spelbeeld (goed bij een lage resolutie of een zacht filter)
+196|FXAA (zachtere randen)
+197|Verzacht de trapjes langs de randen van objecten. Vooral nuttig bij een lage resolutie (1x-2x); kost bijna niets
+198|Onscherpte verwijderen (Ultra Sun / Ultra Moon)
+199|Verwijdert de onscherpte die sommige gebieden bij hoge resolutie hebben (een schaalfout). Alleen de Ultra-spellen; geen verschil in Sun en Moon
+200|Zachter bij uitrekken
+201|Schalen met hele getallen
+202|Schermafbeeldingen in hoge resolutie
+203|Alleen het bovenste scherm, in de interne resolutie (bijv. 3x = 1200x720; met 16:9 1280x720). Uit = het venster zoals het is
+204|Texturen
+205|Textuurfilter
+206|Scherpe tekst
+207|Houdt de tekst scherp met het xBRZ-filter. Het is een variant daarvan: als dit uit staat, gebruiken de letters het gewone xBRZ
+208|Textuurbemonstering
+209|Eigen texturen
+210|Textuurpakketten in de map load\textures
+211|Texturen vooraf laden
+212|3D en shaders
+213|Stereoscopisch 3D
+214|Met 3D aan pauzeert de beeldgenerator (alleen de eigen beelden van het spel)
+215|3D-diepte
+216|Nauwkeurige vermenigvuldiging
+217|Shadercache op schijf
+218|Shaders asynchroon compileren
+219|Aan (standaard): als een effect voor het eerst verschijnt, hapert het spel niet; het effect kan iets later komen. Uit: het spel wacht op zijn shader (een korte hapering, meteen het juiste beeld)
+221|Onscherpte verwijderen
+222|Twee vensters (twee monitors)
+223|Het andere scherm in een eigen venster: sleep het naar de andere monitor. Het toont 60 FPS zodat het hoofdvenster snel blijft. F11 maakt het actieve venster schermvullend
+224|Schermindeling
+225|Eén scherm per venster
+226|SCHERMINDELING  ·
+227|Opent de editor: sleep de schermen met de muis en gebruik het wiel voor de grootte; Enter slaat op, Esc annuleert. Het onderste scherm mag over het bovenste liggen (zwevend)
+228|Gebruikt deze schermindeling.
+229|Dekking van het onderste scherm
+230|In de aangepaste indeling, als het onderste scherm over het bovenste ligt
+231|Eén scherm (Alola PC)
+232|EÉN SCHERM: NOG EXPERIMENTEEL
+233|Deze weergave wordt nog getest en kan kleine of grote fouten geven. Gaat er iets mis, zet hem dan hier uit.
+234|Het onderste scherm verschijnt als het spel het nodig heeft (gevechten, menu's) en verdwijnt als er alleen de kaart is. Houd E (of LT op een controller) ingedrukt om even te kijken; op een controller beweegt de rechterstick een cursor over het onderste scherm en tikt RT
+235|Rotom-minikaart
+236|Met Eén scherm: tijdens het lopen blijft Rotoms scherm (kaart, praatjes en vragen) klein in de bovenhoek; je kunt erop klikken
+237|Deze scène aanpassen
+238|Zet beide schermen voor de huidige scène zoals jij wilt; Eén scherm gebruikt dat zodra die scène verschijnt
+239|Laag van deze scène
+240|bovenste scherm vooraan
+241|onderste scherm vooraan
+242|Welk scherm vooraan ligt als het ene het andere bedekt
+243|Verbergen in deze scène
+244|Verbergt een van de schermen alleen in deze scène
+245|Deze scène herstellen
+246|Scène terug naar standaard
+247|Terug naar de standaardindeling van Eén scherm voor deze scène
+248|Echt 16:9 (meer van de scène)
+249|Het bovenste scherm wordt 16:9 en toont aan de zijkanten MEER van de scène (het spel tekent een breder beeld), zonder uitrekken. De interface van het spel (tekst, menu's) kan iets breder lijken.
+250|Schermen wisselen
+251|Schermen rechtop
+252|Met rechtopstaande schermen pauzeert de beeldgenerator
+253|Beeldverhouding (één scherm)
+254|Grootte van het grote scherm
+255|Plaats van het kleine scherm
+256|Ruimte tussen de schermen
+257|Achtergrondkleur
+258|FPS tonen
+259|Volledig scherm
+260|Randloos (aanbevolen)
+261|Exclusief
+262|Modus volledig scherm
+263|Randloos: Alt+Tab werkt meteen. Exclusief: het spel heeft de monitor voor zichzelf (kan op sommige pc's de vertraging verlagen); het scherm knippert bij in- en uitgaan
+264|Plaats en grootte
+265|Echt 16:9
+266|BASIS
+267|Twee vensters
+268|Beeldverhouding
+269|EÉN SCHERM (EXPERIMENTEEL)
+271|Dempen op de achtergrond
+272|Geen geluid terwijl je een ander programma gebruikt (het spel loopt door)
+273|Dempen tijdens versnellen
+274|Geen versneld geluid zolang Tab aan staat
+275|Systeemstandaard
+276| (niet verbonden)
+277|Geluidsuitvoer
+278|Waar het spelgeluid klinkt (koptelefoon, luidsprekers, tv...). Verandert meteen
+279|Microfoon
+280|De Alola-spellen gebruiken hem nauwelijks. Echt = de microfoon van de pc (kies hieronder)
+281|Microfoonapparaat
+282|Geluidsemulatie
+283|Geluid uitrekken
+284|Realtime geluid
+285|Volgt de snelheid als het spel vertraagt
+286|Alleen HLE
+287|Deze optie werkt alleen als de geluidsemulatie op HLE staat (hieronder)
+288|Modus van de geluidsemulatie
+289|Bijwerken naar
+290|Sluit het spel (zoals Afsluiten: slaat de automatische status op als die optie aan staat) en opent de launcher, die met één klik bijwerkt en eerst een back-up van de saves maakt
+291|Onbeperkt
+292|Snelheidslimiet
+293|Versnelling
+294|Resolutie tijdens versnellen
+295|Een hoge resolutie beperkt het versnellen: 2x haalt ~260%, 1x ~350%
+296|Versnellen
+297|Aan/uit
+298|Zolang ingedrukt
+299|Gevechten vanzelf versnellen
+300|Tijdens gevechten loopt het spel versneld zonder dat je iets indrukt
+301|Alleen in gevechten versnellen
+302|De versneltoets werkt alleen tijdens gevechten
+303|Kloksnelheid van de geëmuleerde CPU
+304|Boven 100% verdwijnt vertraging in het spel; kan fouten geven
+305|Pauzeren als het menu open is
+306|Uit: het spel loopt door achter het menu en elke wijziging (geluid, beeld) is meteen te zien
+307|Terugspoelen
+308|Bewaart punten in het geheugen terwijl je speelt; de toets gaat terug naar het laatste (nog eens drukken om verder te gaan). Elk punt pauzeert het spel ~0,2 s en gebruikt ~25 MB
+309|elke 2 s
+310|elke 5 s
+311|elke 10 s
+312|Terugspoelpunten
+313|Dichter bij elkaar = nauwkeuriger terug, maar elk punt stopt het spel even
+314|30 s terug
+315|1 min terug
+316|2 min terug
+317|Hoeveel bewaren
+318|Geheugen: (seconden / interval) x ~25 MB (1 min elke 5 s = ~300 MB)
+319|Status opslaan bij afsluiten
+320|Als het spel sluit, komt er een status op de plek "Automatisch" (tabblad Start). Dit vervangt opslaan in het spel niet
+321|Verdergaan waar je was
+322|Laadt bij het openen de automatische status, een paar seconden nadat het spel begint
+323|Pauzeren op de achtergrond
+324|Het spel stopt (zonder geluid) terwijl je een ander programma gebruikt en gaat verder als je op het venster klikt
+325|Hoger dan normaal
+326|Hoog
+327|Procesprioriteit
+328|Hoger helpt als de pc bezig is met andere dingen (browser, Discord); andere programma's kunnen iets trager worden
+329|Verbonden: je profiel toont het spel en de scène (op verkenning / in gevecht)
+330|De Discord-toepassings-ID ontbreekt (discord_id in config.ini)
+331|Discord heeft de toepassings-ID geweigerd (discord_id in config.ini)
+332|Discord is niet open (probeert het elke 15 s opnieuw)
+333|Verbinden...
+334|Discord (tonen wat je speelt)
+335|Uitgebreid logboek (om problemen te melden)
+336|Geldt de volgende keer dat het spel opent
+337|Schrijft alles naar een bestand in de map log: FPS en haperingen per seconde, crashes (met minidump), programma's die op het spel inhaken, toetsen en gewijzigde opties. F12 markeert het moment. Geldt na opnieuw openen
+338|Logmap openen
+339|New 3DS-modus
+340|SNELHEID
+341|OPENEN EN SLUITEN
+342|Performance
+343|Uitgebreid logboek
+344|Problemen melden
+345|Live gelezen uit het geheugen van het spel: ze verschijnen op het moment dat ze in het verhaal gebeuren.
+346|Wachten tot het spel de save laadt om de voortgang te lezen.
+347|Jouw reis door Alola
+348| Normaal: het begin van de reis. Gevorderd: het midden en het einde van het verhaal. Legendarisch: de grote momenten. Meester van Alola: alle andere.
+349|Toont alle prestaties van dit spel.
+350|Alleen de prestaties die je al hebt, met de datum.
+351|Alleen de prestaties die nog ontbreken, met je voortgang.
+352|De uitdagingen: extra's, buiten de 100% en de Meester van Alola.
+353|Uitdagingen (extra)
+354|Nog geen: de eerste komt meteen aan het begin van de reis.
+355|Er ontbreekt niets: je hebt ze allemaal!
+356|OPTIES
+357|Prestatiemeldingen
+358|Volledig: de melding en het geluid van elke moeilijkheid. Rustig: alleen de melding, geen geluid. Uit: er verschijnt niets (prestaties worden wel ontgrendeld).
+359|Volledig
+360|Rustig
+361|Luister naar het geluid van elke moeilijkheid
+362|Geluid:
+363|Speelt per klik één moeilijkheid af (Normaal, Gevorderd, Legendarisch, Meester). Zet voor eigen geluiden conquista_normal.wav, conquista_avancado.wav, conquista_lendario.wav en conquista_mestre.wav in de map sons\ van de spelgegevens en open het spel opnieuw.
+364| of
+365| openen het menu  ·
+367|Verbonden controller
+368|Knopsymbolen
+369|Hoe de knoppen worden getoond: zoals de verbonden controller (Automatisch), Xbox, PlayStation of Nintendo. Alleen het plaatje verandert, niet wat elke knop doet.
+370|Touchpad als aanraakscherm (PS4 / PS5)
+371|Het touchpad van de DualShock 4 / DualSense raakt het onderste scherm aan: de plek van je vinger = het punt op het scherm
+372|  (gevonden)
+373|  (deze controller heeft er geen)
+374|Gyroscoop
+375|Voor delen van het spel die de gyroscoop van de 3DS gebruiken (zoals de Poké Finder). Sensor van de controller: de controller bewegen = de 3DS bewegen (PS4, PS5, Switch). Rechterstick: de stick kantelt de 3DS (voor controllers zonder sensor, zoals die van Xbox)
+376|Sensor van de controller
+377|Dode zone van de stick
+378|Hoe ver de stick moet kantelen voordat het personage loopt. Lager = reageert eerder; hoger = negeert een versleten stick (drift)
+379|3DS-knoppen
+380|druk op een knop…
+381|Enter, dan de controllerknop  ·
+382| of Esc annuleert
+383|Standaardknoppen van de controller herstellen
+384|Controllerknoppen hersteld
+385|Sneltoetsen
+386|druk op een toets…
+387|Enter, dan de toets (Esc annuleert). Esc en F1 openen altijd het menu
+388|Standaardsneltoetsen herstellen
+389|Sneltoetsen hersteld
+390|Toetsen van de schermeditor
+391|Toetsen van de fotomodus
+392|Enter, dan de toets (Esc annuleert). Een toets die in deze modus al wordt gebruikt, wisselt van plek. Esc annuleert / verlaat altijd
+393|Toetsen van de editor herstellen
+394|Toetsen van de fotomodus herstellen
+395|Toetsen hersteld
+396|Toetsenbord
+397|Standaardtoetsen herstellen
+398|Thema
+399|Donker (maan)
+400|Licht (zon)
+401|Licht: crème met de zon. Donker: nachtblauw met de maan.
+402|Accentkleur
+403|De kleur van de kop, het gekozen tabblad en de rand van de geselecteerde optie.
+404|Spel achter het menu
+405|Hoeveel van het spel rond het menu te zien is.
+406|Menugrootte
+407|Grotere of kleinere tekst en knoppen in het menu
+408|Menuanimaties
+409|Het menu verschijnt vloeiend en schuift tussen tabbladen.
+410|Taal / Language
+411|Pokémon Sun, Moon, Ultra Sun en Ultra Moon op de pc: de code van het spel, op jouw pc omgezet naar C, vanuit je eigen kopie.
+412|PROJECTNIEUWS
+413|Kiezen opent het bericht op GitHub.
+414|Alle berichten
+415|Opent de discussies van het project op GitHub: ideeën, vragen en nieuws.
+416|MET DANK AAN
+417|Kern
+418|De emulator die het 3DS-systeem regelt (geluid, beeld, bestanden). Opent de website.
+419|Lettertypen van het menu
+420|Nunito voor de tekst en Anton voor de titels, van Google Fonts.
+422|Het project is open source (GPLv2+). Opent de pagina.
+423|MAPPEN EN BESTANDEN
+424|Gegevensmap openen
+425|Instellingen, saves, statussen, schermafbeeldingen en logboeken.
+427|* CHEATS (codes in Gateway-formaat)/n*/n* Plak elke cheat aan het einde van dit bestand, zo, zonder het sterretje vooraan:/n*/n*     [Naam van de cheat]/n*     *citra_enabled/n*     12345678 90ABCDEF/n*/n* De regel *citra_enabled zet de cheat aan. Zonder die regel blijft hij uit./n* Elke code heeft 8 tekens, een spatie en nog 8 tekens./n* Regels die met een sterretje beginnen, zijn notities./n* Sluit na het opslaan het spel en open het opnieuw. Bewaar eerst een kopie van je save./n/n
+428|Opent het cheatbestand van dit spel, met uitleg erin. Geldt nadat je het spel sluit en opnieuw opent.
+429|Pokémon is een handelsmerk van Nintendo, Game Freak en The Pokémon Company. Onofficieel project, niet met hen verbonden. Het spel is niet inbegrepen: gebruik je eigen kopie.
+430|Herstart nodig
+431|GEAVANCEERD
+432|Terug
+433|Terug naar het begin van het tabblad.
+434|INSTABIEL
+435|EXPERIMENTEEL
+436|NIEUW
+437| van
+438| prestaties
+439|Laatste:
+440|De eerste komt meteen aan het begin van de reis.
+441|Wachten tot het spel de save laadt...
+442|Extra uitdagingen:
+443|Vergrendeld
+444|Nieuw bericht op GitHub
+445|PRESTATIE
+446|ONTGRENDELD
+447|VOORTGANG
+448|NOG VERGRENDELD
+449|Extra uitdaging: niet nodig voor de 100% of de Meester van Alola.
+450|Komt vanzelf terwijl je het verhaal speelt: de melding verschijnt meteen.
+451|OVER DEZE OPTIE
+452|Hierin:
+453|Standaard:
+454|  terug naar standaard
+455|Sneltoets:
+456|spel gepauzeerd op de achtergrond
+457|Slepen = scherm verplaatsen  ·  Wiel = grootte  ·  Ctrl + wiel = grootte fijn
+458| = 1 pixel verplaatsen (
+459|: 10)  ·
+460| = welk scherm ze verplaatsen
+461| = horizontaal centreren  ·
+462| = verticaal centreren
+463| = dekking van het onderste scherm  ·
+464| = het scherm onder de muis vult het venster
+465| + slepen op het onderste scherm = alleen dat deel tonen  ·
+466| = weer het hele scherm
+467| = welk scherm vooraan ligt  ·
+468| = een van de schermen verbergen
+469| = opslaan  ·  Esc = annuleren  ·
+470| = deze lijst sluiten
+471|Al deze toetsen kun je wijzigen in Bediening > Toetsen van de schermeditor
+472|BEDIENING VAN DE EDITOR
+473|Sleep de schermen met de muis · wiel = grootte · F1 = alle bediening · Enter slaat op · Esc annuleert
+474|Scène:
+475|C = laag (
+476|boven vooraan
+477|onder vooraan
+478|O = verbergen (
+479|onderste scherm
+480|bovenste scherm
+481|FOTOMODUS
+483|Wiel: zoom
+484|  Interface tonen
+485|  Interface verbergen
+486|  Foto maken
+487| bewegen ·
+488| omhoog/omlaag ·
+489| snel ·
+490| of rechtermuisknop draaien ·
+491| spelcamera ·
+492|/Esc verlaten
+493|MEESTER VAN ALOLA
+494|Alle prestaties van
+495|Prestaties ontgrendeld!
+496|  ·  prestatie ontgrendeld
+497| dankzij je voortgang in het spel
+498|MELDING
+499|Eén scherm kiest de indeling: zet het uit in Scherm > Eén scherm
+500|Nieuwe versie
+501| beschikbaar: Esc > Systeem > Bijwerken
+502|Het spel draait al (kijk op de taakbalk). Gebruik het venster dat al open is.
+503|Het venster kon niet worden gemaakt:
+504|Deze ROM is versleuteld. Gebruik je ontsleutelde kopie (van je eigen console).
+505|ROM-formaat wordt niet ondersteund.
+506|De ROM kon niet worden geladen (fout
+507|Let op: deze ROM lijkt geen Pokémon Sun, Moon, Ultra Sun of Ultra Moon
+508|Let op: deze ROM lijkt geen Pokémon {PORTE_GAME_LETTER}
+509|De videokaart kon het spelscherm niet starten (Vulkan). Werk het videostuurprogramma bij en open het spel opnieuw.
+510|Save hersteld door de launcher: het spel begint daarmee (de automatische status is bewaard)
+511|Verder waar je was gebleven
+512|Emulatie gestopt (fout 99): test
+513|Status 3  ·
+514|De geluidsuitvoer is mislukt: de standaarduitvoer van Windows wordt gebruikt
+515|De opgeslagen status kon niet worden gebruikt
+516|Emulatie gestopt (fout
+517|In gevecht
+518|Verkent Alola
+519|Versnellen
+520|ongeldige geheugentoegang
+521|stackoverloop
+522|geforceerd gestopt (veiligheidscontrole)
+523|beschadigd geheugen
+524|instructie niet ondersteund door de CPU
+525|deling door nul
+526|niet-afgehandelde C++-uitzondering
+527|debugonderbreking (abort)
+528|onvoldoende geheugen
+529|onverwachte fout
+530|Alola PC-rapport
+531|Naar GitHub sturen/nMaakt een rapport (.zip) met de logboeken, opent de ingevulde GitHub-pagina en toont het bestand zodat je het erheen kunt slepen.
+532|Alleen het rapport opslaan/nMaakt de .zip op het bureaublad en opent de map.
+533|Sluiten
+534|Het geheugenbestand van de crash (.dmp) meesturen: het helpt veel om de fout te vinden, maar kan mapnamen van je pc bevatten
+535|De logboeken van het spel blijven op je pc: <a href="log">logmap openen</a>
+536|Technische details
+537|Details verbergen
+538|Ja = naar GitHub sturen   ·   Nee = alleen het rapport opslaan
+539|(niet herkend)
+541|O nee, Alola PC is gecrasht!
+542|Het spel is gestopt door een fout:
+543|Het spel is gesloten door een onverwachte fout.
+544|Je videokaart lijkt geen geheugen meer te hebben. Een lagere interne resolutie (Beeld) lost dit meestal op./n/n
+545|Wat je in het spel hebt opgeslagen, is er nog; alleen de voortgang sinds de laatste keer opslaan kan verloren zijn./n/nWil je dit meteen naar GitHub sturen? Dan kan de ontwikkelaar de fout in de volgende versies oplossen.
+547|**Wat deed je toen het spel crashte?**/n(schrijf hier: lopen, in gevecht, in een menu, na hoelang...)/n/n**Gebeurt het altijd op dezelfde plek?**/n(ja / nee / weet ik niet)/n/n
+549|Spel
+550|Versie
+551|Fout
+552|📎 De .zip kon niet worden gemaakt: sleep de bestanden uit de map log van het spel hierheen (porte_*.txt en azahar_log.txt).
+553|📎 Sleep het bestand "
+554|" uit de map die naast deze pagina is geopend naar dit vak.
+555|Sluit het spel voor het bijwerken.
+556|Download de zip van de nieuwe versie en open Instalador.exe daarin: die werkt deze map bij.
+557|?/n/nHet installatieprogramma opent, downloadt de nieuwe versie, maakt een back-up van je saves en vervangt de bestanden. Je saves blijven.
+558|Bijwerken
+559|Het installatieprogramma kon niet worden geopend.
+560|Nog geen back-ups van
+561| (het spel maakt er een bij elke start, met Saves > Automatische back-up).
+562|   ·   voor een update
+563|   ·   voor een herstel
+564|Sluit het spel voordat je een save herstelt.
+565|Save herstellen van
+566| van
+567|?/n/nVan de huidige save wordt eerst een back-up gemaakt (je kunt terug).
+568|Save herstellen
+569|Die back-up is leeg of beschadigd: de huidige save is niet aangeraakt.
+570|De huidige save kon niet worden bewaard (schijf vol of map zonder toestemming?): er is niets hersteld.
+571|Save hersteld:
+572|De save kon niet worden hersteld.
+573|Sluit het spel voordat je het rapport maakt (anders raken de logboeken van de nieuwe sessie vermengd met die van de crash). De melding blijft staan.
+574|Het tijdstip van de crash kon niet worden gelezen: het rapport bevat alleen het nieuwste logboek.
+575|Ook het geheugenbestand van de crash (.dmp) meesturen?/n/nHet helpt veel om de fout te vinden, maar bevat stukken van het geheugen van het spel op dat moment (mogelijk mapnamen en andere gegevens van je pc). Zonder dit bestand bevat het rapport alleen de logboeken en de instellingen.
+576|Rapport
+577|Rapport opgeslagen op het bureaublad (
+578|). Stuur het naar de ontwikkelaar (GitHub > Issues).
+579|Het rapport kon niet worden gemaakt (kan er op het bureaublad worden geschreven?). De melding blijft staan: probeer het later opnieuw.
+580|Spelprogramma
+581|PokemonUltraMoon-Recomp.exe ontbreekt in deze map: installeer opnieuw of kopieer de update nog eens. Misschien heeft een virusscanner het verwijderd.
+582|: de native code ontbreekt (de installatie is halverwege gestopt). Installeer dit spel opnieuw.
+583|: de native code is van een andere versie en moet opnieuw worden gebouwd (een paar minuten, zonder ROM). Klik op Spelen of open het installatieprogramma.
+584|: geïnstalleerd (draait als 1.0: deze installatie heeft geen native code voor de 1.2; kies de .cia in het installatieprogramma om die hier te gebruiken)
+585|: het spelbestand is te klein. Installeer dit spel opnieuw.
+586|: geïnstalleerd
+587|: vanaf de ROM
+588|: de onthouden ROM is weg (verplaatst?). Gebruik "ROM openen…".
+589|Geen spel geïnstalleerd: gebruik "Spel installeren…".
+590|Controllersymbolen
+591|De controllersymbolen ontbreken (map icones_controle): het spel toont de 3DS-knoppen. Installeer opnieuw om ze te krijgen.
+592|Vulkan is geïnstalleerd in Windows
+593|Geen Vulkan: werk het videostuurprogramma bij (NVIDIA, AMD of Intel).
+594|Er kan in de map worden geschreven
+595|Er kan niet in deze map worden geschreven (Program Files?): installeer ergens anders, bijv. C:\Users\<jij>\Pokemon Alola PC.
+596|Vrije schijfruimte: %.1f GB
+597| (weinig: maak ruimte vrij)
+598|tar.exe van Windows ontbreekt: automatisch bijwerken en het rapport werken niet (Windows 10 1803 of nieuwer nodig).
+599|Alles in orde!/n/n
+600|Problemen gevonden:/n/n
+601|/nDe rest is in orde:/n/n
+602|/nLauncherversie:
+603|Installatie controleren
+604|Niet gevonden:
+605| in deze map.
+606|Het spel kon niet worden gestart (fout
+607|3DS-ROM (*.3ds;*.cci;*.cxi)/0*.3ds;*.cci;*.cxi/0Alle bestanden/0*.*/0
+608|Kies je ROM van Pokémon Sun, Moon, Ultra Sun of Ultra Moon (ontsleuteld)
+609|Die ROM is geen Pokémon Sun, Moon, Ultra Sun of Ultra Moon (of hij is versleuteld).
+610|Wacht tot het voorcompileren van de shaders klaar is (of stop het op de pagina Shaders).
+611|Een update van deze map is onderbroken en nog niet klaar (de bestanden zijn bewaard). Sluit het spel en de virusscanner en open de launcher opnieuw; blijft het zo, open dan het installatieprogramma.
+612|Update niet voltooid
+613|Deze versie moet de native code opnieuw bouwen van
+614| (een paar minuten, zonder ROM; je saves blijven)./n/nHet installatieprogramma nu openen om dat te doen?
+615| is niet geïnstalleerd: gebruik "Spel installeren…" of "ROM openen…".
+616|Instalador.exe niet gevonden (open het rechtstreeks uit de map van het gedownloade pakket).
+617|Het installatieprogramma kon niet worden geopend (deze testversie heeft Python nodig).
+618|Installatieprogramma geopend. Open daarna de launcher uit de map waarin je hebt geïnstalleerd.
+619|Onvolledig: installeer opnieuw
+620|Moet opnieuw worden gebouwd (klik op Spelen)
+621|Geïnstalleerd · %.2f GB
+622|Geïnstalleerd · 1.2 ·
+623|Geïnstalleerd · 1.0 ·
+624|Vanaf ROM:
+625|Niet geïnstalleerd
+626|Het spel is met een fout gestopt
+627|Het spel is vanzelf gesloten
+628|Op
+629|. Een rapport helpt om het op te lossen.
+630|Rapport opslaan
+631|Niet nu
+632|Bijwerken…
+633|Versie
+634| staat klaar. Je saves blijven.
+635|Update beschikbaar
+636|Nieuw videostuurprogramma
+637|Compileer de shaders vooraf zodat het spel niet hapert.
+638|Voorcompileren
+639|MINDER GETEST
+640|  ·  minder getest: de nadruk ligt op Ultra Sun en Ultra Moon
+641|Jouw spellen
+642|Het spel maakt bij elke start een back-up van de save (Saves > Automatische back-up) en de launcher voor elke update. Bij het herstellen wordt eerst een back-up van de huidige save gemaakt.
+643|.
+644|Herstellen
+645|%d t/m %d van %d back-ups · scrol met het muiswiel of Page Up / Page Down
+646|Problemen gevonden
+647|Alles in orde
+648|Zie hieronder hoe je elk probleem oplost.
+649|De installatie is compleet.
+650|Opnieuw
+651|%d t/m %d van %d onderdelen · scrol met het muiswiel of Page Up / Page Down
+652|Onofficieel project zonder winstoogmerk. Er zit niets van het spel bij: je gebruikt je eigen ROM.
+653|Gegevensmap
+654|Saves, instellingen, statussen, schermafbeeldingen en logboeken
+656|Broncode en foutmeldingen
+657|Met dank aan
+658|Kern: Azahar (GPLv2+). Meegeleverde compiler: GCC / MinGW-w64. Lettertypen: Segoe UI (Windows).
+659|Bijgewerkt door RecompLauncher
+660|Deze installatie krijgt nieuwe versies via RecompLauncher.
+661|Nieuwe versie beschikbaar:
+662|Het installatieprogramma opent, downloadt de nieuwe versie, maakt een back-up van de saves en vervangt de bestanden. Klik aan het einde op Launcher openen.
+663|Zoeken naar updates…
+664|GitHub wordt gevraagd naar de gepubliceerde versies.
+665|Je bent helemaal bij
+666|Laatst gecontroleerd: vandaag,
+667|Zoeken naar updates is niet gelukt
+668|GitHub heeft niet geantwoord. Controleer je verbinding en probeer het opnieuw.
+669|Naar updates zoeken
+670|Nog niet gecontroleerd in deze sessie.
+671|Downloaden en installeren
+672|Naar updates zoeken
+673|Geïnstalleerde versie
+674|Het spel, de launcher en het installatieprogramma hebben altijd dezelfde versie
+675|Naar updates zoeken als de launcher opent
+676|Vraagt alleen of er een nieuwere versie is: er wordt niets over jou verstuurd.
+677|Versie-informatie
+678|Wat er in elke versie is veranderd, op GitHub
+679|Handmatig bijwerken
+680|Download de zip van de nieuwe versie, pak hem uit en open Instalador.exe: die vindt deze installatie zelf.
+681|Uiterlijk
+682|Licht, donker of hetzelfde als Windows
+683|Systeem
+684|Licht
+685|Donker
+686|Taal
+687|Geldt ook voor het spel en het installatieprogramma
+688|Tijdens het spelen
+689|De launcher sluiten als een spel start
+690|Uit: de launcher wordt alleen geminimaliseerd en blijft op de taakbalk
+692|Anonieme gegevens
+693|Alleen de versie, welk spel en of het als 1.0 of 1.2 draait, hooguit één keer per dag. Niets persoonlijks.
+694|Enter speelt  ·  pijlen kiezen  ·  dubbelklik op een spel om te spelen  ·  Esc in het spel opent het menu
+695|Wil je anonieme gegevens sturen? Dat helpt om te zien of alles werkt zoals gepland. Dit gebeurt alleen met jouw toestemming.
+696|Verstuurd als een spel start, hooguit één keer per dag: alleen de versie, welk van de vier spellen en of het als 1.0 of 1.2 draait. Niets persoonlijks. Je kunt het later wijzigen in Instellingen.
+697|Ja
+698|Nee
+699|Je keuze kon niet worden opgeslagen (gegevensmap zonder toestemming?). Probeer het opnieuw in Instellingen.
+700|Bedankt! Anonieme gegevens staan aan (te wijzigen in Instellingen).
+701|Anonieme gegevens uit: er wordt niets verstuurd.
+702|Je keuze kon niet worden opgeslagen (gegevensmap zonder toestemming?): er is niets veranderd.
+703|Anonieme gegevens aan.
+704|Modlijst opnieuw gelezen.
+705|Installatie gecontroleerd.
+706|Het nieuws kon nu niet worden opgehaald (geen internet?): het laatste nieuws wordt getoond.
+707|Direct2D van Windows kon niet worden gestart.
+708|Deze mod heeft geen romfs-map (ModNaam\romfs\...): het spel zou hem niet lezen.
+709|De modlijst kon niet worden opgeslagen.
+710|Mods gewijzigd: ze gelden de volgende keer dat het spel opent.
+711|Zet zoveel mods aan als je wilt. Als twee mods hetzelfde bestand wijzigen, wint de bovenste. Er wordt niets gekopieerd: het spel voegt de mods samen bij het openen en wijzigingen gelden de volgende keer.
+712|Modmap
+713|Opnieuw lezen
+714|Nog geen mods voor
+715|. Zet elke mod in een eigen map in de mods-map, met de romfs-map van de mod erin (ModNaam\romfs\...).
+716|Codemod: werkt hier niet (de code van het spel is opnieuw gecompileerd)
+717|De romfs-map ontbreekt in de mod
+718|Nr. %d in de lijst  ·  %d bestanden%ls
+719| overschreven door een mod erboven
+720|Uit  ·  %d bestanden
+721|%d t/m %d van %d mods · scrol met het muiswiel
+722|De schermafbeeldingen van het spel (F12) en de foto's van de fotomodus (F9). Klik erop om ze te openen.
+723|Map met schermafbeeldingen
+724|Nog geen schermafbeeldingen. Druk in het spel op F12 (of Esc > Start > Schermafbeelding).
+725|%d schermafbeeldingen  ·  pagina %d van %d
+726|Wat er is veranderd in versie
+727|Bekijken op GitHub
+728|Zoeken…
+729|Opnieuw zoeken
+730|De informatie over deze versie wordt op GitHub gezocht…
+731|De informatie over deze versie is er nog niet (geen internet, of de versie is nog niet gepubliceerd).
+732|Aankondigingen
+733|Alle discussies
+734|Aankondigingen zoeken…
+735|Voorlopig geen aankondigingen.
+736|Dedicated
+737|Geïntegreerd (deelt het geheugen van de pc, trager)
+738|Anders
+739| · aanbevolen
+740|Welke videokaart moet het spel gebruiken?
+741|Deze pc heeft er meer dan één. De losse kaart is de sterkste; geïntegreerde graphics sparen de accu maar maken het spel trager.
+742|Je kunt het later in het spel wijzigen: Beeld > Videokaart.
+743|Sluit het spel voor het voorcompileren (het gebruikt dezelfde bestanden).
+744|Het spel kon niet worden gestart om voor te compileren (fout
+745|Shaders voorcompileren van
+746|Nog geen enkel spel heeft opgeslagen shaders: speel eerst een beetje.
+747|Stoppen…
+748|Klaar in
+749|: alles is voorbereid voor deze videokaart.
+750|Voor het einde gestopt (wat klaar was, blijft bewaard).
+751|Het duurde te lang en is gestopt. Probeer het opnieuw als de pc minder druk is.
+752|De shadercache staat uit in het menu van het spel (Beeld > Geavanceerd).
+753|Het spel kwam niet toe aan het laden van de shaders. Probeer het opnieuw.
+754|Het spel was al open: sluit het en probeer het opnieuw.
+755|Het spel kon niet worden geladen (zie Installatie controleren).
+756|Het spel is met een fout gesloten (code
+757|Wacht tot het voorcompileren klaar is.
+758|Sluit eerst het spel (het gebruikt deze bestanden).
+759|Dit spel heeft nog geen opgeslagen shaders.
+760|De shadercache opslaan
+761|De zip kon niet worden gemaakt (map zonder toestemming?).
+762|Cache geëxporteerd:
+763|De shadercache verwijderen van
+764|?/n/nGebruik dit alleen als het spel vreemde beelden toont of sluit bij het openen. Het hapert dan weer bij elk effect dat voor het eerst verschijnt. Er blijft een kopie in shaders\backup.
+765|Shadercache wissen
+766|De kopie kon niet worden bewaard: er is niets verwijderd.
+767|Cache verwijderd (kopie in shaders\backup).
+768|Kies de shader-zip die Alola PC heeft geëxporteerd
+769|Die zip kon niet worden gelezen.
+770|Die zip is te groot voor een shadercache.
+771|Die zip kon niet worden geopend.
+772|Een bestand in die zip is beschadigd: er is niets vervangen.
+773|Die cache is van
+774|: importeer hem op de juiste regel.
+775|Die zip bevat geen shadercache van Alola PC.
+776|Er kon geen kopie van de huidige cache worden bewaard: er is niets vervangen.
+777|De bestanden konden niet worden gekopieerd (gebruik de back-up in shaders\backup).
+778|Geïmporteerd:
+780|/n/nNu voorcompileren? Dan opent het spel met alles klaar voor deze videokaart.
+781|Shaders importeren
+782| · stuurprogramma
+783|Vulkan kon niet worden geraadpleegd
+784|opvragen…
+785|Compileer vooraf zodat het begin van het spel niet hapert.
+786|Alles voorcompileren
+787|Het spel bewaart elke shader die het heeft gebruikt en bouwt ze opnieuw op bij het openen. Na een update van het videostuurprogramma begint dat werk opnieuw: voorcompileren doet het nu, voordat je speelt. Een effect dat je nog nooit hebt gezien, hapert toch één keer; de cache importeren van een vriend die verder is, lost dat op.
+788|Het spel wordt verborgen geopend…
+789|Voorbereiden:
+790|Sluiten en opslaan…
+791|Nog geen opgeslagen shaders: ze verschijnen terwijl je speelt.
+793| · bijgewerkt op
+794| · klaar voor deze kaart
+795| · moet worden voorgecompileerd
+796|Stoppen
+797|De cache van dit spel wissen (er blijft een kopie)
+798|Een shader-zip importeren
+799|De shaders van dit spel exporteren (een zip voor jou of een vriend)
+800|Shadermap openen
+801|Een geëxporteerde zip bevat spelgegevens: geef hem alleen aan iemand die het spel ook heeft en publiceer hem nooit (ook niet in GitHub-issues).
+802|ouder dan 0.5
+803|Dat bestand kon niet worden geopend.
+804|Dat bestand is geen 3DS-ROM (.3ds) en geen update (.cia).
+805|Die .cia is geen ondersteunde update. Voorlopig: de 1.2 van Pokémon Ultra Moon, Ultra Sun, Sun en Moon.
+806|Die update is versleuteld. Gebruik je ontsleutelde kopie.
+807|Pokémon Ultra Sun-update 1.2
+808|Pokémon Moon-update 1.2
+809|Pokémon Sun-update 1.2
+810|Pokémon Ultra Moon-update 1.2
+811|Dat bestand is geen 3DS-ROM (.3ds).
+812|De ROM lijkt beschadigd (het hoofddeel is niet gevonden).
+813|Die ROM is geen Pokémon Sun, Moon, Ultra Sun of Ultra Moon.
+814|Die ROM is versleuteld. Gebruik je ontsleutelde kopie (van je eigen console).
+815|instalador_motor.exe is niet gevonden naast Instalador.exe. Download het pakket opnieuw en pak alles uit.
+816|De verbinding met instalador_motor.exe kon niet worden gemaakt.
+817|instalador_motor.exe kon niet worden gelezen. Sluit andere programma's en probeer het opnieuw.
+818|instalador_motor.exe kon niet worden gestart (geblokkeerd door een virusscanner?).
+819|Update geannuleerd.
+820|GitHub antwoordde
+821|Het gedownloade pakket is onvolledig. Probeer het opnieuw.
+822|Het gedownloade pakket is niet versie
+823| (het is
+824|). Er is niets geïnstalleerd.
+825|Het downloaden is mislukt. Controleer je verbinding en probeer het opnieuw.
+826|Onbekende updatelink: er is niets gedownload.
+827|Downloaden van versie
+828|Het downloaden kon niet worden gestart.
+829|Deze map heeft al een nieuwere versie (
+830|) dan dit pakket. Er is niets veranderd.
+831|Kies eerst de ROM van het spel.
+832|De gekozen update is voor Pokémon
+833|, maar de ROM is
+834|. Kies de update van hetzelfde spel.
+835|Installeer eerst Pokémon
+836| in deze map, of kies ook de ROM: het spel en de update worden samen geïnstalleerd.
+837|Starten…
+838|Annuleren…
+839|Het installatieprogramma kon niet worden gestopt: het gaat door tot het einde (er blijft niets half af).
+840|Annuleren… (wat deze installatie heeft gekopieerd, wordt verwijderd)
+841|Kies de 1.2-update van het spel (.cia, ontsleuteld)
+842|Dat bestand is een ROM: kies het in het veld erboven.
+843|Waar installeren
+844|De 1.2-update installeren
+845|Pokémon Alola PC bijwerken
+846|Pokémon Alola PC installeren
+847|versie
+848|Niet mogelijk
+849|Deze map heeft al een nieuwere versie
+850|Deze map heeft al versie
+851|Alola PC gevonden:
+852| op deze pc
+853|Met
+854|De update gaat naar het bijbehorende spel in deze map. Je saves blijven.
+855|"Bijwerken" controleert en herstelt de installatie.
+856|Geen ROM nodig en je saves blijven (er wordt eerst een back-up gemaakt).
+857|Met de gekozen ROM wordt het bijbehorende spel toegevoegd.
+858|Installeert het spel vanaf je ROM (één keer) en compileert de native code op deze pc. Er zit niets van het spel bij.
+859|Bladeren…
+860|ROM van het spel
+861|Optioneel: voegt nog een spel toe
+862|Je ontsleutelde kopie (.3ds)
+863|Geen gekozen
+864|Update 1.2 (optioneel)
+865|De ontsleutelde .cia van hetzelfde spel. Zonder blijft het spel 1.0.
+866|Installeren in
+867|De map met het spel
+868|Een nieuwe map of een map met het spel
+869|Duurt een paar seconden en heeft ongeveer 300 MB vrije ruimte nodig. Als de native code opnieuw moet worden gebouwd: een paar minuten en ongeveer 2 GB.
+870|Heeft tijdens de installatie ongeveer 6 GB vrije ruimte nodig (daarna 3,6 GB). Duurt ongeveer 8 minuten per spel.
+871|Bijgewerkt
+872|Geïnstalleerd
+873|Installeren…
+874|Details
+875|Installeren
+876|Annuleren
+877|Launcher openen
+878|De installatie is nog niet klaar. Annuleren en sluiten?/n/n(wat deze installatie tot nu toe heeft gekopieerd, wordt verwijderd; wat al in de map stond, blijft zoals het was)
+879|Installatieprogramma
+880|Kon niet openen:
+881| (ontbreekt, of geblokkeerd door een virusscanner). Open de map en probeer het opnieuw.
+882|Spel geïnstalleerd. Nu de 1.2-update.
+883|Klaar. Je saves blijven.
+884|Klaar. De originele ROM kun je nu opbergen.
+885|2/2 · De 1.2-update wordt geïnstalleerd…
+886|instalador_motor.exe is voor het einde gestopt (code
+887|Het installatieprogramma van de nieuwe versie kon niet worden geopend.
+888|Installatie — Pokémon Alola PC
+889|Compileren: 97 van 164 delen
+890|Omhoog
+891|Omlaag
+892|Naar links
+893|Naar rechts
+894|Grotere stap (ingedrukt houden)
+895|Welk scherm de pijlen verplaatsen
+896|Horizontaal centreren
+897|Verticaal centreren
+898|Onderste scherm doorzichtiger
+899|Onderste scherm dekkender
+900|Scherm onder de muis vult het venster
+901|Welk scherm vooraan ligt
+902|Een van de schermen verbergen
+903|Uitsnijden (vasthouden en slepen)
+904|Uitsnede verwijderen
+905|Bedieningslijst
+906|Opslaan
+907|Vooruit
+908|Achteruit
+909|Stijgen
+910|Dalen
+911|Sneller (ingedrukt houden)
+912|Naar links draaien
+913|Naar rechts draaien
+914|Omhoog draaien
+915|Omlaag draaien
+916|Interface tonen / verbergen
+917|Terug naar de camera van het spel
+918|Blauwgroen
+919|Koraal
+920|Blauw
+921|Paars
+922|Groen
+923|Roze
+924|Goud
+925|Start
+926|Beeld
+927|Scherm
+928|Geluid
+929|Bediening
+931|Stijl
+932|Prestaties
+933|Info
+934|Geen
+936|Bicubisch
+940|Volgens het spel
+941|Pixels
+942|Vloeiend
+943|Naast elkaar
+944|Naast elkaar (volledig)
+945|Anaglyf
+946|Interlaced
+947|Omgekeerd interlaced
+948|Boven elkaar
+949|Eén scherm
+950|Groot + klein
+951|Hybride
+952|Origineel
+957|Uitrekken
+958|Rechtsboven
+959|Midden rechts
+960|Rechtsonder
+961|Linksboven
+962|Midden links
+963|Linksonder
+964|Boven het grote
+965|Onder het grote
+966|Zwart
+967|Donkergrijs
+968|Nachtblauw
+969|Wijnrood
+970|Ruis (gesimuleerd)
+971|Echte microfoon
+972|HLE (snel)
+973|LLE (nauwkeurig)
+974|LLE met meer threads
+975|Zelfde
+980|Rechterstick
+981|Onderste scherm even bekijken (vasthouden)
+982|Een beetje
+983|Gemiddeld
+984|Veel
+985|Bèta: werkt, maar wordt nog afgemaakt; kan fouten bevatten.
+986|Instabiel: kan crashen of raar doen; sla in het spel op voordat je dit gebruikt.
+987|Experimenteel: een test; kan in een latere versie veranderen of verdwijnen.
+988|Nieuw in deze versie.
+989|De reis begint
+990|Word een officiële Pokémon-Trainer in Alola
+991|Eerste vangst
+992|Vang je eerste Pokémon
+993|De trial van Ilima
+994|Voltooi de trial van Captain Ilima (Normalium Z)
+995|Grand trial van Melemele
+996|Versla Kahuna Hala en voltooi de trials van Melemele
+998|Krijg de Ride Pager en roep voor het eerst Tauros op
+999|De trial van Lana
+1000|Voltooi de trial van Captain Lana (Waterium Z)
+1001|De trial van Kiawe
+1002|Voltooi de trial van Captain Kiawe (Firium Z)
+1003|De trial van Mallow
+1004|Voltooi de trial van Captain Mallow (Grassium Z)
+1005|Compleet team
+1006|Heb 6 Pokémon in je team
+1007|Het ruime sop
+1008|Ontgrendel Lapras om over zee te reizen
+1009|Grand trial van Akala
+1010|Versla Kahuna Olivia en voltooi de trials van Akala
+1011|De trial van Sophocles
+1012|Voltooi de trial van Captain Sophocles (Electrium Z)
+1013|De trial van Acerola
+1014|Voltooi de trial van Captain Acerola (Ghostium Z)
+1015|Grand trial van Ula'ula
+1016|Versla Kahuna Nanu en voltooi de trials van Ula'ula
+1017|Partner geëvolueerd
+1018|Breng je eerste Pokémon naar zijn laatste vorm
+1019|De lucht in
+1020|Ontgrendel Charizard om tussen de eilanden te vliegen
+1021|Alle rijdieren
+1022|Ontgrendel alle zeven rijdieren van de Ride Pager
+1023|De trial van Mina
+1024|Voltooi de trial van Captain Mina (Fairium Z)
+1025|De trial van Vast Poni Canyon
+1026|Voltooi de trial van Vast Poni Canyon (Dragonium Z)
+1027|Voorbij het Ultra Wormhole
+1028|Ga voor het eerst door een Ultra Wormhole
+1029|Grand trial van Poni
+1030|Versla Kahuna Hapu en voltooi de trials van Poni
+1031|De legende op de hoes
+1032|Vang de legendarische Pokémon van jouw spel (Solgaleo of Lunala)
+1033|Licht van Ultra Megalopolis
+1034|Versla Ultra Necrozma (Ultranecrozium Z)
+1035|Kampioen van Alola
+1036|Voltooi de island challenge en win de Pokémon League
+1037|Ontgrendel alle andere prestaties van dit spel
+1038|Bliksemsnel
+1039|Versla een Trainer in minder dan 30 seconden
+1040|Geen schrammetje
+1041|Versla een Trainer zonder dat een van je Pokémon flauwvalt
+1042|Tegen alle verwachtingen in
+1043|Win een gevecht met Struggle
+1044|Winnen met pijn
+1045|Win een gevecht met een Pokémon die vergiftigd, verbrand, verlamd, in slaap of bevroren is
+1046|Toegewijde Trainer
+1047|Laat je Pokémon samen 50 levels stijgen (geteld sinds de uitdaging verscheen)
+1049|Kom een shiny Pokémon tegen
+1050|Beddentour
+1051|Ga liggen in de bedden van Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu en Lusamine
+1052|Koning van de pirouette
+1053|Draai 100 keer rond in Festival Plaza
+1054|Malasada-fan
+1055|Eet 10 keer bij de Malasada Shop
+1057|Win 20 gevechten op rij bij de Battle Tree
+1058|Koning van het Mantine-surfen
+1059|Haal 3.000 BP in één keer Mantine-surfen
+1060|Wormholereiziger
+1061|Reis 3.000 lichtjaar of meer door een Ultra Wormhole
+1062|Ultrakwaliteit
+1063|Kwaliteit
+1064|Gebalanceerd
+1065|Ultralicht
+1066|Alle
+1067|Ontgrendeld
+1068|Te gaan
+1069|Uitdagingen
+1070|Spelen
+1071|ROM openen…
+1072|Spel installeren…
+1073|Spelmap
+1074|Spellen
+1075|Saves en back-ups
+1077|Instellingen
+1078|Nieuw
+1080|Schermafbeeldingen
+1082|spel %d · %d%%
+1083| (limiet %d%%)
+1084|Scherm: %d FPS  ·  spel: %d  ·  %d%%
+1085|  (limiet %d%%)
+1086| - tweede scherm
+1087|3DS-ROM (*.3ds;*.cci;*.cxi;*.cia)/0*.3ds;*.cci;*.cxi;*.cia/0Alle bestanden/0*.*/0
+1088|Kies je ROM (ontsleuteld): Pokémon
+1089|geïntegreerd
+1090|los
+1092|anders
+1093|Deze pc heeft ook de {1}: wissel in Beeld > Videokaart
+1094|Je gebruikt waarschijnlijk geïntegreerde graphics ({1}). Te traag? Probeer resolutie 1x-2x en 30 FPS
+1095|Je videokaart lijkt weinig geheugen te hebben ({1}). Hapert het? Verlaag de interne resolutie
+1096|Het geheugen van je videokaart is bijna vol ({1} van {2}). Verlaag de interne resolutie
+1097|3DS-ROM (*.3ds; *.cci)/0*.3ds;*.cci/0Alle bestanden/0*.*/0
+1098|3DS-update (*.cia)/0*.cia/0Alle bestanden/0*.*/0
+1099|Circle Pad langzaam
+1100|Kies de ROM van het spel op je pc (.3ds, ontsleuteld) en speel er rechtstreeks van, zonder te installeren.
+1101|Opent het installatieprogramma: het installeert het spel vanaf je ROM en maakt het klaar voor deze pc (sneller dan de ROM openen).
+1102|Opent een venster om het bestand of de map op je pc te kiezen.
+1103|Bezig: wacht tot het klaar is.
+m1|Installatie geannuleerd.
+m2|De annulering kwam na het vervangen: de installatie wordt afgemaakt zodat ze niet half af blijft.
+m3|Dat bestand is geen 3DS-ROM (.3ds).
+m4|De ROM lijkt beschadigd (het hoofddeel is niet gevonden).
+m5|Die ROM is geen Pokémon Sun, Moon, Ultra Sun of Ultra Moon (spelcode {1}).
+m6|Die ROM is versleuteld. Gebruik je ontsleutelde kopie (van je eigen console).
+m7|Het spel of de launcher in deze map is open. Sluit beide en probeer het opnieuw.
+m8|De map kon niet worden vergrendeld om bij te werken (Windows-fout {1}).
+m9|Er loopt al een andere update van deze map (de launcher?). Wacht tot die klaar is.
+m10|Een eerdere update van deze map is onderbroken en kon niet worden afgemaakt. Sluit het spel en de launcher (en de virusscanner, als die bestanden vasthoudt) en probeer het opnieuw. Er is niets verwijderd.
+m11|Het installatiepakket is onvolledig (ontbreekt: {1}). Download het opnieuw en pak alles uit voordat je Instalador.exe opent. Er is niets veranderd.
+m12|De save van {1} kon niet worden gelezen ({2}): er is niets vervangen.
+m13|De save van {1} kon niet worden geback-upt (schijf vol of map zonder toestemming?): er is niets vervangen.
+m14|Back-up van de save van {1}: {2}
+m15|Het programma in deze map is al dat van dit pakket.
+m16|Het programma in deze map ({1}) is nieuwer dan dat van dit pakket ({2}): het blijft behouden.
+m17|Programma kopiëren: {1} van {2} bestanden
+m18|De bestanden konden niet worden vervangen ({1}); de vorige versie blijft behouden. Sluit het spel en de launcher (en de virusscanner, als die bestanden vasthoudt) en probeer het opnieuw.
+m19|Het vervangen van de bestanden is mislukt ({1}) en sommige oude bestanden zijn nog niet terug. Ze zijn bewaard: sluit het spel, de launcher en de virusscanner en open het installatieprogramma (of de launcher) opnieuw om het herstel af te maken.
+m20|Programma gekopieerd.
+m21|Programma {1} gekopieerd ({2} nieuwe of gewijzigde bestanden).
+m22|De compiler is niet gevonden (de map "compilador" naast het installatieprogramma). Download het pakket opnieuw en pak alles uit voordat je Instalador.exe opent.
+m23|De code van het spel wordt gelezen...
+m24|Het lezen van de code is mislukt (code {1}):
+m25|De code van het spel wordt omgezet naar C (ongeveer 1 minuut)...
+m26|Het omzetten is mislukt (code {1}):
+m27|De compiler is mislukt bij {1}:
+m28|Compileren: {1} van {2} delen
+m29|De native bibliotheek wordt gelinkt...
+m30|Het linken is mislukt:
+m31|De native bibliotheek is onvolledig. Installeer opnieuw.
+m32|Native bibliotheek gecompileerd.
+m33|Native bibliotheek gecompileerd:
+m34|Let op: de snelkoppeling op het bureaublad kon niet worden gemaakt ({1}). Open het spel met "Pokemon Alola PC.exe" in de installatiemap.
+m35|Niet genoeg vrije ruimte: {1} GB ({2} GB nodig).
+m36|Compiler:
+m37|De ROM eindigde eerder dan verwacht.
+m38|Spel kopiëren: {1} van {2} GB
+m39|Spel gekopieerd.
+m40|Het spel wordt op zijn plek gezet...
+m41|{1} klaar in {2} min.
+m42|Klaar!
+m43|Installatie voltooid in {1} min. Om te spelen: open "Pokemon Alola PC" (snelkoppeling op het bureaublad) en kies {2}.
+m44|Er is geen installatie van Alola PC in deze map gevonden.
+m45|Installatie gevonden: versie {1}, met {2}
+m46|Deze map heeft al een nieuwere versie ({1}) dan dit pakket ({2}). Er is niets veranderd.
+m47|Het programma kan niet vanuit zijn eigen map worden hersteld:
+m48|Download het pakket van deze versie en start Instalador.exe daaruit om het te herstellen.
+m49|Niet genoeg vrije ruimte om opnieuw te bouwen: {1} GB ({2} GB nodig). Er is niets veranderd.
+m50|De native code van {1} wordt opnieuw gebouwd (vanaf het geïnstalleerde spel)...
+m51|{1}: nieuwe native code.
+m52|Update voltooid in {1} min. Je saves blijven.
+m53|Dat bestand is geen 3DS-.cia.
+m54|Dat bestand is geen 3DS-.cia (of het is versleuteld).
+m55|Die .cia is geen ondersteunde update (programma {1}). Voorlopig: de 1.2 van Ultra Moon, Ultra Sun, Sun en Moon.
+m56|Die update is versleuteld. Gebruik je ontsleutelde kopie.
+m57|Dat is een andere versie van de update (v{1}); ondersteund wordt {2} (v{3}).
+m58|Update: {1} {2}
+m59|Installeer eerst {1} (de ROM van het spel); daarna de update.
+m60|Het programma in deze map is te oud om de update te installeren: werk eerst Alola PC bij.
+m61|De update wordt in het spel geïnstalleerd...
+m62|Het installeren van de update is mislukt (code {1}).
+m63|De native code van de update wordt op zijn plek gezet...
+m64|{1} {2} geïnstalleerd in {3} min. Je saves blijven.
+m65|Snelkoppeling "Pokemon Alola PC" op het bureaublad gemaakt.
+m66|De snelkoppeling op het bureaublad kon niet worden gemaakt.
+m67|Bestand niet gevonden:
+m68|Geen toestemming om "{1}" te gebruiken. Als het spel of de launcher open is, sluit die en probeer het opnieuw; kies anders een andere map (bijvoorbeeld in Documenten).
+m69|Fout bij het lezen of schrijven van bestanden:
+1104|Contouren verwijderen
+1105|Verwijdert de donkere lijnen die het spel rond personages en Pokémon tekent

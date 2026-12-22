@@ -20,6 +20,7 @@
 #include <vector>
 #include <cstdio>
 #include <atomic>
+#include "../idiomas/idiomas.h"
 #include "fluent.h"
 #include <winhttp.h>
 #include "../atualiza.h"   // (v0.6) LinkNosso: only this project's release links
@@ -36,8 +37,11 @@ const JogoInfo kJogos[4] = {
     { 0x00040000001B5100ull, L"Ultra Moon", L"momiji.cxi" }, { 0x00040000001B5000ull, L"Ultra Sun", L"ultrasun.cxi" },
     { 0x0004000000164800ull, L"Sun", L"sun.cxi" }, { 0x0004000000175E00ull, L"Moon", L"moon.cxi" } };
 
-bool gEN = true;
-const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return gEN ? en : pt; }
+// (21/12) fifteen languages (idiomas/idiomas.h): the others are looked up by the English text
+int gLang = Idiomas::EN;
+bool EN() { return gLang != Idiomas::PT; }
+const wchar_t* Tr(const wchar_t* t) { return Idiomas::AchaW(t, gLang); }   // (a text already chosen by EN() ? english : portuguese)
+const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return EN() ? Tr(en) : pt; }
 std::wstring gDirExe;   // this exe's folder (with the final backslash)
 float gDpi = 96;
 HWND gJan = nullptr;
@@ -561,7 +565,7 @@ void EscolherRom(HWND w)
     wchar_t buf[MAX_PATH * 2] = L"";
     OPENFILENAMEW ofn { sizeof(ofn) };
     ofn.hwndOwner = w;
-    ofn.lpstrFilter = gEN ? L"3DS ROM (*.3ds; *.cci)\0*.3ds;*.cci\0All files\0*.*\0"
+    ofn.lpstrFilter = EN() ? Tr(L"3DS ROM (*.3ds; *.cci)\0*.3ds;*.cci\0All files\0*.*\0")
                           : L"ROM de 3DS (*.3ds; *.cci)\0*.3ds;*.cci\0Todos os arquivos\0*.*\0";
     ofn.lpstrFile = buf;
     ofn.nMaxFile = MAX_PATH * 2;
@@ -580,7 +584,7 @@ void EscolherCia(HWND w)
     wchar_t buf[MAX_PATH * 2] = L"";
     OPENFILENAMEW ofn { sizeof(ofn) };
     ofn.hwndOwner = w;
-    ofn.lpstrFilter = gEN ? L"3DS update (*.cia)\0*.cia\0All files\0*.*\0" : L"Atualização de 3DS (*.cia)\0*.cia\0Todos os arquivos\0*.*\0";
+    ofn.lpstrFilter = EN() ? Tr(L"3DS update (*.cia)\0*.cia\0All files\0*.*\0") : L"Atualização de 3DS (*.cia)\0*.cia\0Todos os arquivos\0*.*\0";
     ofn.lpstrFile = buf;
     ofn.nMaxFile = MAX_PATH * 2;
     ofn.lpstrTitle = T(L"Escolha a atualização 1.2 do jogo (.cia, descriptografada)", L"Choose the game's 1.2 update (.cia, decrypted)");
@@ -633,9 +637,18 @@ void Caixa(float x, float y, float w, float h, const std::wstring& t, bool vazio
     Ret(x + 1, y + h - 1, w - 2, 1, 0, LinhaForte());
     Txt(t, x + 12, y, w - 24, h, 13, NORMAL, vazio ? TxTer() : TxPri());
 }
+// what the balloon says over a text that ends in "…"
+const wchar_t* ExplicaReticencias(const std::wstring& s)
+{
+    if (s == T(L"Procurar…", L"Browse…"))
+        return T(L"Abre uma janela para você escolher o arquivo ou a pasta no seu PC.", L"Opens a window to choose the file or the folder on your PC.");
+    return T(L"Em andamento: espere terminar.", L"In progress: wait for it to finish.");
+}
 void Desenha(float W, float H)
 {
+    gExplica = ExplicaReticencias;
     gAlvos.clear();
+    gCortados.clear();
     if (gMica) RT->Clear(D2D1::ColorF(0, 0, 0, 0));
     else RT->Clear(F(Fundo()));
     RT->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
@@ -691,8 +704,10 @@ void Desenha(float W, float H)
         auto linha = [&](wchar_t ic, const std::wstring& tit, const std::wstring& sub, const std::wstring& val, bool vazio, int id) {
             Ret(ix, yy, iw, 76, 4, gHover == id ? CartaoHv() : Cartao(), Borda());
             Icone(ic, ix + 16, yy + 22, 16, TxPri(), 32);
-            Txt(tit, ix + 62, yy + 14, iw - 560, 22, 14, NORMAL, TxPri());
-            Txt(sub, ix + 62, yy + 36, iw - 560, 22, 12, NORMAL, TxSec());
+            const bool duas = Largura(sub, 12) > iw - 560;   // (22/12: the 1.2 update's explanation was cut)
+            Txt(tit, ix + 62, yy + (duas ? 8 : 14), iw - 560, 22, 14, NORMAL, TxPri());
+            if (duas) Txt(sub, ix + 62, yy + 31, iw - 560, 34, 12, NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+            else Txt(sub, ix + 62, yy + 36, iw - 560, 22, 12, NORMAL, TxSec());
             Caixa(ix + iw - 476, yy + 20, 340, 34, val, vazio);
             Botao(ix + iw - 124, yy + 20, 108, 34, T(L"Procurar…", L"Browse…"), false, id);
             yy += 80;
@@ -779,6 +794,8 @@ void Desenha(float W, float H)
         Botao(W - 32 - 170, by, 170, 34, T(L"Abrir o launcher", L"Open the launcher"), true, 73, 0xE768);
         Botao(W - 32 - 170 - 12 - 110, by, 110, 34, T(L"Fechar", L"Close"), false, 71);
     }
+    if (const char* mo = getenv("INSTALADOR_MOUSE")) sscanf(mo, "%f,%f", &gMouseX, &gMouseY);   // (test aid)
+    Balao(W, H);   // (22/12) the whole text of what is cut under the mouse
 }
 
 void Pintar(HWND w)
@@ -870,9 +887,12 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case WM_DPICHANGED:
     {
-        gDpi = HIWORD(wp);
-        const RECT* r = (const RECT*)lp;
-        SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        RECT r = { ((const RECT*)lp)->left, ((const RECT*)lp)->top, 0, 0 };   // (always the whole 880x700 at the new scale)
+        r.right = r.left + MulDiv(880, HIWORD(wp), 96);
+        r.bottom = r.top + MulDiv(700, HIWORD(wp), 96);
+        gDpi = CabeNaTela(r, HIWORD(wp), 880, 700, false);
+        SetWindowPos(w, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
     case WM_SETTINGCHANGE:
@@ -882,12 +902,14 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     {
         const float k = 96.f / gDpi;
         const int h = Acerta(GET_X_LPARAM(lp) * k, GET_Y_LPARAM(lp) * k);
-        if (h != gHover) { gHover = h; InvalidateRect(w, nullptr, FALSE); }
+        const bool balao = MouseEm(GET_X_LPARAM(lp) * k, GET_Y_LPARAM(lp) * k);
+        if (h != gHover || balao) { gHover = h; InvalidateRect(w, nullptr, FALSE); }
         TRACKMOUSEEVENT t { sizeof(t), TME_LEAVE, w, 0 };
-        TrackMouseEvent(&t);
+        static const bool semSaida = getenv("LAUNCHER_SEM_SAIDA") != nullptr;   // (test aid: mouse messages with the real cursor elsewhere)
+        if (!semSaida) TrackMouseEvent(&t);
         return 0;
     }
-    case WM_MOUSELEAVE: gHover = -1; gPress = -1; InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_MOUSELEAVE: gHover = -1; MouseEm(-1, -1); gPress = -1; InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_LBUTTONDOWN:
     {
         const float k = 96.f / gDpi;
@@ -1114,10 +1136,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     // the language: the game's own setting (idioma=0 = Portuguese), as the launcher and the engine
     {
+        gLang = Idiomas::DoSistema();
         std::ifstream f((AppData() + L"config.ini").c_str());
         for (std::string l; std::getline(f, l);)
-            if (l.rfind("idioma=", 0) == 0) gEN = l.substr(7, 1) != "0";
-        if (const char* lg = getenv("INSTALADOR_LANG")) gEN = std::string(lg) != "pt";
+            if (l.rfind("idioma=", 0) == 0) gLang = Idiomas::Valido(atoi(l.c_str() + 7));
+        if (const char* lg = getenv("INSTALADOR_LANG")) gLang = Idiomas::DaSigla(lg);
+        Fluent::gLocal = Idiomas::Local(gLang);
     }
     if (!Iniciar())
     {
@@ -1156,7 +1180,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     gJan = CreateWindowExW(0, wc.lpszClassName, T(L"Instalador — Pokémon Alola PC", L"Installer — Pokémon Alola PC"),
                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT,
                            MulDiv(880, (int)gDpi, 96), MulDiv(700, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
-    gDpi = (float)GetDpiForWindow(gJan);
+    {
+        RECT r;
+        GetWindowRect(gJan, &r);
+        const float d = (float)GetDpiForWindow(gJan);
+        r.right = r.left + MulDiv(880, (int)d, 96);
+        r.bottom = r.top + MulDiv(700, (int)d, 96);
+        gDpi = CabeNaTela(r, d, 880, 700, true);
+        SetWindowPos(gJan, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     if (const char* foto = getenv("INSTALADOR_FOTO"))
     {
         if (const char* pr = getenv("INSTALADOR_FOTO_PROGRESSO"))   // the progress screen with some log lines

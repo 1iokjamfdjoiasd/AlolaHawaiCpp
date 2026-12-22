@@ -30,6 +30,12 @@ ESTILOS = [
 CPS = list(range(32, 127)) + list(range(160, 256)) + [
     0x2026, 0x2039, 0x203A, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x00B7, 0x2190, 0x2191, 0x2192,
     0x2193, 0x2713, 0x00D7, 0x2605, 0x25CF, 0x20AC]
+# (22/12) the letters of the languages in porte_recomp/idiomas (Polish, Turkish, Vietnamese, Russian...): only the ones used, so the
+# atlas keeps room for the letters taken from Windows (fonte_sistema.h)
+for _a in ('es', 'fr', 'de', 'it', 'nl', 'id', 'pl', 'vi', 'tr', 'ru'):
+    _t = open(os.path.join(AQUI, '..', 'idiomas', _a + '.txt'), encoding='utf-8').read()
+    CPS += [ord(c) for c in _t + _t.upper() if 0xFF < ord(c) < 0x2E80 and len(c) == 1 and not 0x300 <= ord(c) < 0x370]
+CPS += [ord(c) for c in 'ĄĆĘŁŃÓŚŹŻąćęłńóśźżĞğİıŞş']
 CPS = sorted(set(CPS))
 
 

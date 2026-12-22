@@ -241,6 +241,7 @@ struct OpDraw
     Pica::AttributeBuffer fixedAttr;    // fixed vertex attributes (bone of rigid meshes, constant colour)
     u32 mesh = 0;                       // identity for pairing with the previous picture
     bool hud = false;
+    u64 progId = 0;                     // (21/12) the program's own number (StableProg): the same in every session
     bool lyt = false;                   // (22/11) a menu / layout piece (its quad mesh is shared by many small draws)
     float uf[96][4];                    // the uniforms as floats (converted once, when recorded)
     float sig[3];                       // where it is placed (sums of the matrix rows): to tell identical objects apart
@@ -294,6 +295,9 @@ struct FrameList
     std::vector<std::vector<u16>> pairDiff;    // per draw: the uniform components (r * 4 + k) that change
     std::vector<std::vector<struct RotGroup>> pairRot;   // per draw: the rotation matrices that change (mixed by slerp)
     std::vector<std::vector<u16>> pairIdx;     // (22/11) per draw: whole-number values that change (indices): always the current value
+    // (21/12) effect particles, 8 in a draw: where each slot was in the picture before (another draw, another slot)
+    struct PartFrom { bool on = false; const OpDraw* cam = nullptr; const OpDraw* d[8] = {}; u8 slot[8] = {}; };
+    std::vector<PartFrom> partFrom;
     void Clear() { ops.clear(); drawsUsed = 0; snapsUsed = 0; swsUsed = 0; valid = false; unsafe = false; }
 };
 static u64 sGenCounter = 0;
@@ -434,6 +438,41 @@ static bool IsHud(const Pica::Uniforms& u)
     return u.f[89][3].ToFloat32() > 0.5f;
 }
 
+// (21/12) the number of a vertex program that is always the same: only the code it can reach from its entry point. The
+// program hash (OpDraw::prog) covers the whole shader memory, with what earlier scenes left there: the same effect shader
+// had another number from one session to the next. Worked out once per program
+static u64 StableProg(Pica::ShaderSetup& vs)
+{
+    static std::unordered_map<u64, u64> known;
+    static u64 lastKey = 0, last = 0;
+    const u64 key = vs.GetProgramCodeHash() * 0x9E3779B97F4A7C15ull + vs.entry_point + 1;
+    if (key == lastKey) return last;
+    lastKey = key;
+    if (const auto it = known.find(key); it != known.end()) return last = it->second;
+    const auto& code = vs.GetProgramCode();
+    std::vector<bool> seen(code.size(), false);
+    std::vector<std::pair<u32, u32>> todo { { vs.entry_point, (u32)code.size() } };
+    while (!todo.empty())
+    {
+        auto [pc, end] = todo.back();
+        todo.pop_back();
+        for (; pc < end && pc < code.size() && !seen[pc]; pc++)
+        {
+            seen[pc] = true;
+            // (PICA code: the operation in the top 6 bits; calls and jumps: where to in bits 10-21, how many in bits 0-7)
+            const u32 op = code[pc] >> 26, dest = (code[pc] >> 10) & 0xFFF, num = code[pc] & 0xFF;
+            if (op == 0x22) break;                                                      // END
+            if (op == 0x24 || op == 0x25 || op == 0x26) todo.emplace_back(dest, dest + num);   // CALL, CALLC, CALLU
+            else if (op == 0x2C || op == 0x2D) todo.emplace_back(dest, end);            // JMPC, JMPU
+        }
+    }
+    u64 h = 0xCBF29CE484222325ull;
+    for (u32 pc = 0; pc < code.size(); pc++)
+        if (seen[pc]) h = ((h ^ code[pc]) * 0x100000001B3ull) ^ (h >> 29);
+    known.emplace(key, h);
+    return last = h;
+}
+
 static void RecordDraw(bool indexed)
 {
     auto& pica = Core::System::GetInstance().GPU().PicaCore();
@@ -444,6 +483,7 @@ static void RecordDraw(bool indexed)
     d.regs = pica.regs.internal;
     d.uni = vs.uniforms;
     d.prog = vs.GetProgramCodeHash();
+    d.progId = StableProg(vs);
     d.swz = vs.GetSwizzleDataHash();
     d.entry = vs.entry_point;
     d.indexed = indexed;
@@ -534,6 +574,9 @@ static constexpr float kTurnAround = 0.7071f;
 static u64 sTurnArounds = 0;
 static u64 sIndexStepped = 0;
 static u64 sParticles = 0;   // (22/11) particle draws not mixed
+static u64 sPartFollowed = 0, sPartBorn = 0, sPartCrowd = 0;   // (21/12) particles paired by their real place and mixed / with no clear partner
+static u64 sFxCam = 0;       // (21/12) effect quads taken as a menu that follow the world's camera (PORTE_INTERP_CAMEFEITO)
+static u64 sCells = 0;       // (22/12) effect pieces that changed their cell of the sheet: the cell is not mixed
 static u64 sPartMixed = 0;   // (16/12) particles mixed anyway: their pair was clear (PORTE_INTERP_PARTMIX)
 static u64 sTexConst = 0;    // (16/12) texture scrolls over 0.02 mixed because their step is steady (PORTE_INTERP_ROLAGEM_CONSTANTE)
 static u64 sVelJump = 0, sVelMove = 0;   // (16/12) bones taken as a teleport / as a steady big move by their step (PORTE_INTERP_SALTO_VEL)
@@ -541,6 +584,8 @@ static u64 sSmallOwner = 0;   // (11/12) contact-shadow groups that changed owne
 static u64 sShadowRepaired = 0;   // (11/12) contact-shadow groups paired again with the same person's old group
 static u64 sSwReplayed = 0;   // (22/11) CPU draws sent again in the redraws
 static u64 sOtherProg = 0;   // (22/11) draws paired with another shader program: current values only   // (22/11) whole-number values that change (indices): not mixed
+static u64 sSteadyTurn = 0;  // (21/12) bones mixed although the radius guard said teleport: they were already moving like that
+static u64 sTeleWhole = 0;   // (21/12) draws whose bones all step together (a teleport of the whole model)
 static u64 sFlipMixed = 0;   // (22/11) bones that flipped > 120 degrees alone and were mixed (the bag)
 static u64 sTexScroll = 0;   // texture rows mixed as a scroll
 static u64 sTexSnaps = 0, sJumps = 0, sUnsafe = 0, sRotMixed = 0;
@@ -800,6 +845,19 @@ static bool RotGroups(const OpDraw& p, const OpDraw& d, std::vector<RotGroup>& o
             else if (mv <= 2.5f * prev + 1.0f) vel = 2;
             if (vel == 1) sVelJump++; else if (vel == 2 && mv > kMoveJump) sVelMove++;
         }
+        // (21/12, the opening's close-up of Lillie running) the guard compares the turn's axis with the bone's own distance,
+        // and a skinned bone's translation is not where the bone is: the bag's said 2750 while the rest of her was at 12900.
+        // In one picture the axis went just past the guard: a part of the bag changed at once and the rest was mixed - its
+        // grey outline hull covered the whole bag for 4 pictures. When ONLY that guard says teleport and the bone moved about
+        // as much one picture before (up to x2.5), it is the same move going on: mixed. PORTE_INTERP_RITMO=0: the old way
+        static const bool steadyOn = !(getenv("PORTE_INTERP_RITMO") && atoi(getenv("PORTE_INTERP_RITMO")) == 0);
+        bool steady = false;
+        if (steadyOn && slide >= 1e8f && slideNoGuard >= 0 && slideNoGuard <= kMoveJump + farRoom * far && p.wStepOk)
+        {
+            float mv = 0, prev = 0;
+            for (int i = 0; i < 3; i++) { mv = std::max(mv, std::fabs(g.t1[i] - g.t0[i])); prev = std::max(prev, std::fabs(p.wStep[r + i])); }
+            steady = prev > 1.0f && mv <= 2.5f * prev;
+        }
         if (vel == 1)
         {
             sCutMove++;
@@ -808,6 +866,7 @@ static bool RotGroups(const OpDraw& p, const OpDraw& d, std::vector<RotGroup>& o
         }
         else if (vel == 2) {}   // (a steady move: mixed)
         else if (slide >= 0 && slide <= kMoveJump + farRoom * far) {}   // (explained by the turn: no teleport)
+        else if (steady) sSteadyTurn++;   // (21/12) only the radius guard says "teleport", but it was already moving like this
         else
         for (int i = 0; i < 3 && !v; i++)
         {
@@ -908,6 +967,52 @@ static bool RotGroups(const OpDraw& p, const OpDraw& d, std::vector<RotGroup>& o
             }
         }
     }
+    // (21/12, Festival Plaza) a character that comes in: the game keeps it far away (the world's origin), all its bones on
+    // the same spot (no pose yet), and one picture later it stands in the scene. Judged bone by bone, most of them "jumped"
+    // (step) but a few had a turn that seemed to explain the move and were mixed: half of the body here, half there - black
+    // streaks of its outline across the screen. When the bones that moved past the limit were all on one spot (the same
+    // matrix) in only one of the two pictures, the WHOLE model was put in place (or taken away): all of them step.
+    // (Tried and dropped: "a third of them step, so all step" - the Charizard flight moves that fast for real: its wings
+    // and tail changed at once.) PORTE_INTERP_TELE_INTEIRO=0: the old way
+    static const bool teleWhole = !(getenv("PORTE_INTERP_TELE_INTEIRO") && atoi(getenv("PORTE_INTERP_TELE_INTEIRO")) == 0);
+    if (teleWhole && !violent)
+    {
+        const RotGroup* first = nullptr;
+        int moved = 0;
+        bool mixed = false;
+        bool same0 = true, same1 = true;
+        const auto spot = [](const float a[3], const float b[3], const float qa[4], const float qb[4]) {
+            return std::fabs(a[0] - b[0]) < 1.0f && std::fabs(a[1] - b[1]) < 1.0f && std::fabs(a[2] - b[2]) < 1.0f &&
+                   std::fabs(qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3]) > 0.9999f;
+        };
+        for (const RotGroup& g : out)
+        {
+            if (g.r >= 86 || g.moveRatio <= 1.0f) continue;
+            moved++;
+            mixed |= !g.step;
+            if (!first) { first = &g; continue; }
+            same0 &= spot(first->t0, g.t0, first->q0, g.q0);
+            same1 &= spot(first->t1, g.t1, first->q1, g.q1);
+        }
+        if (moved >= 2 && mixed && same0 != same1)
+        {
+            for (RotGroup& g : out)
+                if (g.r < 86 && g.moveRatio > 1.0f) g.step = true;
+            sTeleWhole++;
+        }
+    }
+    // (diagnosis) PORTE_INTERP_DIAGOSSOS=<gen>: every bone of every 3D draw of that picture, with its verdict
+    {
+        static const unsigned long long dg = getenv("PORTE_INTERP_DIAGOSSOS") ? strtoull(getenv("PORTE_INTERP_DIAGOSSOS"), nullptr, 10) : 0;
+        if (dg && sCur && (unsigned long long)sCur->gen >= dg && (unsigned long long)sCur->gen < dg + 40)
+        {
+            fprintf(stderr, "OSSOS g%llu mesh %08X nv %u viol %d:", (unsigned long long)sCur->gen, d.mesh, (u32)d.regs.pipeline.num_vertices, (int)(violent != nullptr));
+            for (const RotGroup& g : out)
+                fprintf(stderr, " c%d%s%s%s %.0fg r%.2f", g.r, g.step ? "P" : "m", g.rotCut ? "r" : "", g.moveCut ? "v" : "",
+                        2.0 * std::acos(std::min(1.0f, std::fabs(g.q0[0] * g.q1[0] + g.q0[1] * g.q1[1] + g.q0[2] * g.q1[2] + g.q0[3] * g.q1[3]))) * 57.2958, g.moveRatio);
+            fprintf(stderr, "\n");
+        }
+    }
     // (20/11: "most bones turn > 90 degrees -> whole draw as it is now" was REMOVED at the user's request - it seemed
     // to cause texture glitches on 180-degree turns; turned/big are only counted)
     (void)turned; (void)big;
@@ -992,6 +1097,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
     const size_t n = L.drawsUsed;
     L.pairP.assign(n, nullptr);
     L.pairState.assign(n, 0);
+    L.partFrom.assign(n, FrameList::PartFrom{});
     if (L.pairDiff.size() < n) L.pairDiff.resize(n);
     if (L.pairRot.size() < n) L.pairRot.resize(n);
     if (L.pairIdx.size() < n) L.pairIdx.resize(n);
@@ -1158,8 +1264,8 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
         L.pairP[i] = &p;
         // (17/12, revisão) only for the PORTE_INTERP_SALTO_VEL rule (off by default): 96 subtractions per paired draw
         // every picture otherwise for nothing
-        static const bool passoOn = getenv("PORTE_INTERP_SALTO_VEL") && atoi(getenv("PORTE_INTERP_SALTO_VEL")) != 0;
-        if (passoOn)
+        // (21/12) + the steady-move rule (PORTE_INTERP_RITMO, on): 3D draws only
+        if (Gfl2Layout(d))
         {   // (16/12) this draw's step from its pair, kept for the next picture's teleport / fast-move check
             OpDraw& dm = *L.draws[i];
             for (int r = 0; r < 96; r++) dm.wStep[r] = std::isfinite(d.uf[r][3]) && std::isfinite(p.uf[r][3]) ? d.uf[r][3] - p.uf[r][3] : 0.0f;
@@ -1317,14 +1423,25 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 // (16/12, estudo do quadro do meio: the Mantine foam runs 0.083 per picture, the Z move's aura up to 0.9;
                 // the real middle picture had them EXACTLY in the middle in 120 of 120 and 40 of 44 tests) a step bigger
                 // than 0.02 that is the SAME as this row's step one picture before (to 10%) is a steady scroll, not a
-                // cell swap (a swap jumps once). PORTE_INTERP_ROLAGEM_CONSTANTE=1 (test)
+                // cell swap (a swap jumps once). (21/12) ON: the light column of the Festival Plaza's arrivals (0.033-0.1 per
+                // picture) faded at 30 per second. PORTE_INTERP_ROLAGEM_CONSTANTE=0: the old way
                 {
-                    static const bool constOn = getenv("PORTE_INTERP_ROLAGEM_CONSTANTE") && atoi(getenv("PORTE_INTERP_ROLAGEM_CONSTANTE")) != 0;
+                    static const bool constOn = !(getenv("PORTE_INTERP_ROLAGEM_CONSTANTE") && atoi(getenv("PORTE_INTERP_ROLAGEM_CONSTANTE")) == 0);
                     const float stp = d.uf[r][3] - p.uf[r][3];
+                    // (21/12) an animation that shows another cell of its picture EVERY game frame also has a steady step:
+                    // told apart by the step being a whole cell - as big as the part of the texture the row shows (its
+                    // scale), or exactly 1/2..1/8 with the offset on that grid. Mixed, it would show two halves
+                    const auto cell = [&]() {
+                        const float st = std::fabs(stp), sc = std::max(std::fabs(d.uf[r][0]), std::fabs(d.uf[r][1]));
+                        if (sc > 1e-4f && sc < 0.9f && st > 0.9f * sc) return true;
+                        if (st < 0.12f) return false;
+                        const float k = std::round(1.0f / st), on = d.uf[r][3] / st;
+                        return k >= 1.0f && std::fabs(st * k - 1.0f) < 0.004f && std::fabs(on - std::round(on)) < 0.02f;
+                    };
                     OpDraw& dm = *L.draws[i];   // (the step is kept for the next picture's check)
                     if (same3 && std::isfinite(stp)) { dm.texStep[r] = stp; dm.texStepOk[r] = true; }
                     if (constOn && !scroll && same3 && std::isfinite(stp) && p.texStepOk[r] && std::fabs(stp) < 2.0f &&
-                        std::fabs(stp - p.texStep[r]) <= 0.1f * std::fabs(stp) + 1e-4f)
+                        std::fabs(stp - p.texStep[r]) <= 0.1f * std::fabs(stp) + 1e-4f && !cell())
                     {
                         scroll = true;
                         sTexConst++;
@@ -1483,6 +1600,207 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
     {
         static const bool partOn = !(getenv("PORTE_INTERP_PARTICULAS") && atoi(getenv("PORTE_INTERP_PARTICULAS")) == 0);
         static const int partMin = getenv("PORTE_INTERP_PARTMIN") ? atoi(getenv("PORTE_INTERP_PARTMIN")) : 4;
+        // (21/12, the Festival Plaza's arrival swirl at 30 FPS among everything else at 120: the user) the effects' particle
+        // shaders have their own layout: up to 8 particles in one draw (6 vertices each), 10 registers for each one from c1
+        // on: the colour, the size, the texture cell, -, the place in the world, the direction, -, the emitter's matrix (3
+        // rows). New ones come in at the front every picture, so a particle changes slot and draw all the time: pairing draw
+        // with draw mixed one particle with another one - that is why they were stepped. Here every PARTICLE is paired by
+        // its real place, among those of the same emitter: the nearest one both ways, clearly nearer than the next (in the
+        // swirl it moves ~10 units a picture, its neighbours are 40 away), and mixed from where it was. One without a clear
+        // partner (just born) shows its current values. PORTE_INTERP_PARTFITA=0: the old way
+        static const bool fitaOn = !(getenv("PORTE_INTERP_PARTFITA") && atoi(getenv("PORTE_INTERP_PARTFITA")) == 0);
+        const auto followed = [&](size_t i) { return i < L.partFrom.size() && L.partFrom[i].on; };
+        if (fitaOn)
+        {
+            const auto isPart = [](const OpDraw& d) {
+                const u32 nv = d.regs.pipeline.num_vertices;
+                return !d.hud && nv >= 6 && nv <= 48 && nv % 6 == 0 &&
+                       (d.progId == 0x6C0A12A3D0E34F07ull || d.progId == 0x1E3E703296BB8978ull);
+            };
+            const auto kind = [](const OpDraw& d) {
+                return (d.progId * 0x9E3779B97F4A7C15ull) ^ ((u64)d.regs.texturing.texture0.GetPhysicalAddress() << 20) ^
+                       (u64)d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress();
+            };
+            struct Part { const OpDraw* d; size_t di; int slot; float x, y, z, s, m[12]; };
+            const auto take = [](std::vector<Part>& v, const OpDraw& d, size_t di) {
+                for (int k = 0; k < (int)d.regs.pipeline.num_vertices / 6; k++)
+                {
+                    const int b = 1 + 10 * k;
+                    Part q { &d, di, k, d.uf[b + 4][0], d.uf[b + 4][1], d.uf[b + 4][2], d.uf[b + 1][0], {} };
+                    for (int a = 0; a < 12; a++) q.m[a] = d.uf[b + 7 + a / 4][a & 3];
+                    if (std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.s)) v.push_back(q);
+                }
+            };
+            std::unordered_map<u64, std::pair<std::vector<Part>, std::vector<Part>>> groups;   // now, before
+            for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
+                if (isPart(*L.draws[i])) take(groups[kind(*L.draws[i])].first, *L.draws[i], i);
+            if (!groups.empty())
+                for (size_t i = 0; i < W.drawsUsed; i++)
+                    if (isPart(*W.draws[i]))
+                        if (const auto it = groups.find(kind(*W.draws[i])); it != groups.end()) take(it->second.second, *W.draws[i], i);
+            const float inf = std::numeric_limits<float>::infinity();
+            const auto cost = [&](const Part& a, const Part& b) -> float {
+                float mv = 0;
+                for (int k = 0; k < 12; k++)
+                {
+                    const float df = std::fabs(a.m[k] - b.m[k]);
+                    if ((k & 3) == 3) mv += df;
+                    else if (!(df < 0.05f)) return inf;   // another emitter (another ribbon)
+                }
+                if (!(mv < 30.0f)) return inf;
+                return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)) + 2.0f * std::fabs(a.s - b.s);
+            };
+            for (auto& [key, g] : groups)
+            {
+                const auto& now = g.first;
+                const auto& old = g.second;
+                const size_t n = now.size(), m = old.size();
+                if (n == 0 || m == 0 || n > 400 || m > 400) continue;
+                static std::vector<float> n1, n2, o1, o2;   // the best and the second best cost of each one, both ways
+                static std::vector<int> nb, ob;
+                n1.assign(n, inf); n2.assign(n, inf); nb.assign(n, -1);
+                o1.assign(m, inf); o2.assign(m, inf); ob.assign(m, -1);
+                // (one that only goes up or down - the light pillars - keeps its spot on the ground: that says which one it is,
+                // even when it climbs farther than its neighbour is)
+                static std::vector<int> ng, og, ngN, ogN;
+                ng.assign(n, -1); ngN.assign(n, 0); og.assign(m, -1); ogN.assign(m, 0);
+                for (size_t a = 0; a < n; a++)
+                    for (size_t b = 0; b < m; b++)
+                    {
+                        const float c = cost(now[a], old[b]);
+                        if (c == inf) continue;
+                        if (std::fabs(now[a].x - old[b].x) < 0.5f && std::fabs(now[a].z - old[b].z) < 0.5f) { ng[a] = (int)b; ngN[a]++; og[b] = (int)a; ogN[b]++; }
+                        if (c < n1[a]) { n2[a] = n1[a]; n1[a] = c; nb[a] = (int)b; } else if (c < n2[a]) n2[a] = c;
+                        if (c < o1[b]) { o2[b] = o1[b]; o1[b] = c; ob[b] = (int)a; } else if (c < o2[b]) o2[b] = c;
+                    }
+                // who each one was (-1 = no clear partner)
+                static std::vector<int> was;
+                was.assign(n, -1);
+                size_t sure = 0;
+                bool cells = false;   // some of them show another cell of their picture (animated flames)
+                for (size_t a = 0; a < n; a++)
+                {
+                    if (ng[a] >= 0 && ngN[a] == 1 && ogN[ng[a]] == 1 && std::fabs(now[a].y - old[ng[a]].y) < 200.0f) was[a] = ng[a];
+                    else if (nb[a] >= 0 && ob[nb[a]] == (int)a)
+                    {
+                        // (a tie of two on the same spot - the glow and its twin - is no doubt: either one is right)
+                        const float next = std::min(n2[a], o2[nb[a]]);
+                        if ((n1[a] < 0.6f * next || next < 1.0f) && n1[a] <= 200.0f) was[a] = nb[a];
+                    }
+                    sure += was[a] >= 0;
+                    if (was[a] >= 0) cells |= memcmp(now[a].d->uf[3 + 10 * now[a].slot], old[was[a]].d->uf[3 + 10 * old[was[a]].slot], sizeof(float) * 4) != 0;
+                }
+                // (the attacks' flames and splashes looked worse this way: measured, the swirl's groups are 95-97% recognised and
+                // never change their texture cell; Flamethrower / Fire Blast change it nearly every picture and Hydro Pump's
+                // splashes are 15-50% recognised: those keep the old way. So do one or two big ones - Dragon Pulse's sphere, Hydro
+                // Pump's jets: not a swarm, the pairing of draws already gets them right)
+                static const float minSure = getenv("PORTE_INTERP_PARTFITA_MIN") ? (float)atof(getenv("PORTE_INTERP_PARTFITA_MIN")) : 0.9f;
+                if (cells || std::min(n, m) < 4 || (float)sure < minSure * (float)std::min(n, m)) { sPartCrowd++; continue; }
+                for (size_t a = 0; a < n; a++)
+                {
+                    const size_t di = now[a].di;
+                    auto& pf = L.partFrom[di];
+                    if (!pf.on)   // (the whole draw goes by this rule from here on; its camera from any draw of the kind)
+                    {
+                        pf.on = true;
+                        pf.cam = old[0].d;
+                        L.pairP[di] = old[0].d;
+                        L.pairState[di] = 1;
+                        L.pairRot[di].clear();
+                        L.pairDiff[di].assign(1, (u16)(5 << 2));   // (something moves: see MixUniforms)
+                        sPartMark[di] = 1;   // (says nothing about the camera: no vote on cuts)
+                    }
+                    if (was[a] < 0) { sPartBorn++; continue; }
+                    pf.d[now[a].slot] = old[was[a]].d;
+                    pf.slot[now[a].slot] = (u8)old[was[a]].slot;
+                    sPartFollowed++;
+                }
+            }
+        }
+        // (21/12, Spirit Shackle: the lit floor went black in the in-between pictures) the effects draw one shared quad with
+        // many textures, like the letters of a menu, so MarkLayout takes them for a layout and they are shown as they are -
+        // also their camera: the floor (mixed) stayed behind and hid the light lying on it. A piece that uses the very same
+        // camera as the 3D models of its picture is in the world: its own values stay as they are, its camera is mixed like
+        // everything else's. The menus have a camera of their own. PORTE_INTERP_CAMEFEITO=0: the old way
+        static const bool fxCam = !(getenv("PORTE_INTERP_CAMEFEITO") && atoi(getenv("PORTE_INTERP_CAMEFEITO")) == 0);
+        if (fxCam)
+        {
+            const auto cam3d = [](const OpDraw& d) { return !d.hud && d.uf[89][2] == -1.0f && d.uf[89][3] == 0.0f; };
+            const auto worldCam = [&](const FrameList& F) -> const OpDraw* {   // the camera most of the picture's models use
+                const OpDraw* best = nullptr;
+                int most = 2;
+                for (size_t i = 0; i < F.drawsUsed; i++)
+                {
+                    const OpDraw& d = *F.draws[i];
+                    if (d.lyt || d.regs.pipeline.num_vertices <= 96 || !cam3d(d) || (best && memcmp(best->uf[86], d.uf[86], sizeof(float) * 28) == 0)) continue;
+                    int n = 0;
+                    for (size_t k = i; k < F.drawsUsed; k++)
+                        n += !F.draws[k]->lyt && F.draws[k]->regs.pipeline.num_vertices > 96 && memcmp(F.draws[k]->uf[86], d.uf[86], sizeof(float) * 28) == 0;
+                    if (n > most) { most = n; best = &d; }
+                }
+                return best;
+            };
+            const OpDraw *cn = nullptr, *co = nullptr;
+            bool looked = false;
+            for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size() && i < L.partFrom.size(); i++)
+            {
+                const OpDraw& d = *L.draws[i];
+                if (!d.lyt || !cam3d(d) || followed(i) || !L.pairP[i] || !cam3d(*L.pairP[i])) continue;
+                if (!looked) { looked = true; cn = worldCam(L); co = worldCam(W); }
+                if (!cn || !co) break;
+                if (memcmp(cn->uf[86], d.uf[86], sizeof(float) * 28) != 0 || memcmp(co->uf[86], L.pairP[i]->uf[86], sizeof(float) * 28) != 0) continue;
+                // only what lies still ON THE GROUND of the battle arena (height 0; the place of each piece: c5, c15, c25...):
+                // the lights and shadows of the floor are at 0-2. The flames and splashes are at the height of the Pokémon
+                // (20-120), nothing hides them, and Hydro Pump and Fire Blast looked worse this way
+                static const float ground = getenv("PORTE_INTERP_CAMEFEITO_CHAO") ? (float)atof(getenv("PORTE_INTERP_CAMEFEITO_CHAO")) : 5.0f;
+                static const float still = getenv("PORTE_INTERP_CAMEFEITO_MOV") ? (float)atof(getenv("PORTE_INTERP_CAMEFEITO_MOV")) : 3.0f;
+                bool moved = d.regs.pipeline.num_vertices != L.pairP[i]->regs.pipeline.num_vertices;
+                for (u32 k = 0; k < std::min<u32>(8, std::max<u32>(1, d.regs.pipeline.num_vertices / 6)) && !moved; k++)
+                    for (int a = 0; a < 3; a++) moved |= !(std::fabs(d.uf[5 + 10 * k][a] - L.pairP[i]->uf[5 + 10 * k][a]) <= still);
+                for (u32 k = 0; k < std::min<u32>(8, std::max<u32>(1, d.regs.pipeline.num_vertices / 6)) && !moved; k++)
+                    moved |= !(std::fabs(d.uf[5 + 10 * k][1]) <= ground);
+                if (moved) continue;
+                L.partFrom[i].on = true;
+                L.partFrom[i].cam = L.pairP[i];
+                L.pairState[i] = 1;
+                L.pairRot[i].clear();
+                L.pairDiff[i].assign(1, (u16)(5 << 2));   // (as the particles above)
+                sPartMark[i] = 1;
+                sFxCam++;
+            }
+        }
+        // (22/12, the Z move's burst: white splashes cut by a straight edge) the effects' pieces play an animation drawn on a
+        // sheet of cells (8 in a row): the 3rd register of each piece says which cell. Mixed like a place, the picture in
+        // the middle showed half of a cell and half of the next one. It changes at once; the place, the size and the fade of
+        // the piece are still mixed. Only a jump from cell to cell (both on the same 1/2..1/16 grid): a texture that slides
+        // is mixed as before. PORTE_INTERP_CELULA=0: the old way
+        static const bool celOn = !(getenv("PORTE_INTERP_CELULA") && atoi(getenv("PORTE_INTERP_CELULA")) == 0);
+        if (celOn)
+            for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
+            {
+                const OpDraw& d = *L.draws[i];
+                const u32 nv = d.regs.pipeline.num_vertices;
+                if (L.pairState[i] != 1 || !L.pairP[i] || followed(i) || d.hud || nv < 6 || nv > 48 || nv % 6 != 0 ||
+                    (d.progId != 0x6C0A12A3D0E34F07ull && d.progId != 0x1E3E703296BB8978ull && d.progId != 0xEC4BAF05CD1FD810ull)) continue;
+                const OpDraw& p = *L.pairP[i];
+                for (u32 k = 0; k < nv / 6; k++)
+                {
+                    const int r = 3 + 10 * (int)k;
+                    const float *a = p.uf[r], *c = d.uf[r];
+                    if (a[0] == c[0] && a[1] == c[1]) continue;
+                    if (std::max(std::fabs(a[0] - c[0]), std::fabs(a[1] - c[1])) < 0.0624f) continue;
+                    bool cell = false;
+                    for (int n = 2; n <= 16 && !cell; n++)
+                    {
+                        cell = true;
+                        for (const float v : { a[0], a[1], c[0], c[1] }) cell &= std::fabs(v * n - std::round(v * n)) < 0.004f * n;
+                    }
+                    if (!cell) continue;
+                    auto& df = L.pairDiff[i];
+                    df.erase(std::remove_if(df.begin(), df.end(), [&](u16 x) { return (x >> 2) == r; }), df.end());
+                    sCells++;
+                }
+            }
         if (partOn)
         {
             std::unordered_map<u64, int> cnt;
@@ -1496,6 +1814,7 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
             {
                 const OpDraw& d = *L.draws[i];
                 const u32 nv = d.regs.pipeline.num_vertices;
+                if (followed(i)) continue;
                 if (nv < 24 || nv > 64 || d.hud || (L.pairState[i] != 1 && L.pairState[i] != 3)) continue;
                 const auto it = cnt.find(DrawKey(d));
                 if (it == cnt.end() || it->second < partMin) continue;
@@ -1558,6 +1877,20 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 }
     }
     CheckCut(L);
+    // (diagnosis) PORTE_INTERP_DIAGNAOMIX=a,b: in the pictures a..b, every draw of the top picture that is NOT mixed (st 0 =
+    // no partner, 2 = shown as it is) and, for a mixed one, how many of its values change
+    {
+        static int nA = -1, nB = -1;
+        if (nA < 0) { nA = 0; if (const char* e = getenv("PORTE_INTERP_DIAGNAOMIX")) sscanf(e, "%d,%d", &nA, &nB); }
+        if (nA > 0 && (int)L.gen >= nA && (int)L.gen <= nB)
+            for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
+            {
+                const OpDraw& d = *L.draws[i];
+                fprintf(stderr, "NM g%u d%zu st%d mesh %08X nv %u prog %llX tex %08X hud %d gfl2 %d part %d par %d dif %zu rot %zu c5 (%.0f %.0f %.0f)\n", (u32)L.gen, i, (int)L.pairState[i],
+                        d.mesh, (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.prog, d.regs.texturing.texture0.GetPhysicalAddress(), (int)d.hud, (int)Gfl2Layout(d),
+                        i < sPartMark.size() ? (int)sPartMark[i] : 0, (int)(L.pairP[i] != nullptr), L.pairDiff[i].size(), L.pairRot[i].size(), d.uf[5][0], d.uf[5][1], d.uf[5][2]);
+            }
+    }
     // (diagnosis) PORTE_INTERP_DUMPU=a,b: for the pictures a..b, the first 3D draws and their pairs
     static int dumpA = -1, dumpB = -1;
     if (dumpA < 0)
@@ -1743,6 +2076,41 @@ static void MixUniforms(const FrameList& L, const FrameList* with, float t, size
     if ((long)i == sAbcForce) return;
     if (!with || i >= L.pairState.size()) return;
     const u8 st = L.pairState[i];
+    if (st == 1 && i < L.partFrom.size() && L.partFrom[i].on)   // (21/12) effect particles: each one from where IT was
+    {
+        const auto& pf = L.partFrom[i];
+        const auto mix = [&](int r, const OpDraw& p, int pr) {
+            for (int k = 0; k < 4; k++)
+            {
+                const float a = p.uf[pr][k], b = d.uf[r][k];
+                if (a != b && std::isfinite(a) && std::isfinite(b)) out.f[r][k] = Pica::f24::FromFloat32(a + (b - a) * t);
+            }
+        };
+        for (int s = 0; s < 8; s++)
+            if (pf.d[s])
+                for (const int o : { 0, 1, 4, 5, 7, 8, 9 })   // (the texture cell changes at once; +3 and +6 are not used)
+                    mix(1 + 10 * s + o, *pf.d[s], 1 + 10 * pf.slot[s] + o);
+        if (pf.cam)   // the camera, as the other draws get it
+        {
+            for (int r = 85; r <= 89; r++) mix(r, *pf.cam, r);
+            RotGroup g {};
+            if (memcmp(pf.cam->uf[90], d.uf[90], sizeof(float) * 12) != 0)
+            {
+                if (ToRot(&pf.cam->uf[90], g.q0, g.s0) && ToRot(&d.uf[90], g.q1, g.s1))
+                {
+                    if (g.q0[0] * g.q1[0] + g.q0[1] * g.q1[1] + g.q0[2] * g.q1[2] + g.q0[3] * g.q1[3] < 0) for (float& c : g.q1) c = -c;
+                    for (int a = 0; a < 3; a++) { g.t0[a] = pf.cam->uf[90 + a][3]; g.t1[a] = d.uf[90 + a][3]; }
+                    float m[3][4];
+                    MixRot(g, t, m);
+                    for (int a = 0; a < 3; a++)
+                        for (int k = 0; k < 4; k++) out.f[90 + a][k] = Pica::f24::FromFloat32(m[a][k]);
+                }
+                else for (int r = 90; r <= 92; r++) mix(r, *pf.cam, r);
+            }
+        }
+        if (count) sMixed++;
+        return;
+    }
     // (22/11) paired with a draw of ANOTHER shader program (the Charizard flight's flash: the character's light effect
     // switches program): the same uniform registers mean other things there - never mix / step with it, current values only.
     // PORTE_INTERP_OUTROPROG=1: the old way
@@ -1860,7 +2228,7 @@ static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const Fr
     if (with) EnsurePairs(L, *with);
 
     const Pica::RegsInternal* last = &saveRegs;   // what the rasterizer last saw
-    sReplaying = true;
+    sReplaying = true; Common::g_porte_repetindo = true;
     Vulkan::g_porte_memo_mode = sNoMemo ? 0 : memo;
     for (const Op& op : L.ops)
     {
@@ -1932,7 +2300,7 @@ static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const Fr
         }
         }
     }
-    sReplaying = false;
+    sReplaying = false; Common::g_porte_repetindo = false;
     sReplaySkips += Common::g_porte_async_skips - porteSkips0;
     Vulkan::g_porte_memo_mode = 0;
     Vulkan::PorteSetDrawIdx(-1);
@@ -3348,7 +3716,9 @@ static void AbcTest(VideoCore::RasterizerInterface* in, FrameList* real)
         // Nothing explains it = the fault is a draw that is not drawn / not redrawn right (an effect layer), not a mix.
         static int culpLeft = getenv("PORTE_INTERP_ABC_CULPADOS") ? atoi(getenv("PORTE_INTERP_ABC_CULPADOS")) : 3;
         const char* dir = getenv("PORTE_INTERP_ABC_SALVAR");
-        if (dir && !veto && !earlyCut && imp >= 0.01 && culpLeft > 0)
+        static const double culpMin = getenv("PORTE_INTERP_ABC_CULPMIN") ? atof(getenv("PORTE_INTERP_ABC_CULPMIN")) : 0.01;   // (21/12) lower = small faults too
+        static const unsigned long long culpDe = getenv("PORTE_INTERP_ABC_CULPDE") ? strtoull(getenv("PORTE_INTERP_ABC_CULPDE"), nullptr, 10) : 0;   // (from this picture on)
+        if (dir && !veto && !earlyCut && sPrev->gen >= culpDe && imp >= culpMin && culpLeft > 0)
         {
             culpLeft--;
             static std::vector<u8> mm;
@@ -3388,6 +3758,31 @@ static void AbcTest(VideoCore::RasterizerInterface* in, FrameList* real)
                             base > 0 ? cs[k].gain / base : 0.0, d.mesh, (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.prog,
                             d.regs.texturing.texture0.GetPhysicalAddress(), (int)sCur->pairState[cs[k].i],
                             cs[k].i < sPartMark.size() ? (int)sPartMark[cs[k].i] : 0);
+                    // (21/12) its bones: register, stepped or mixed, how far it moved / the limit, from -> to
+                    if (k < 3 && cs[k].i < sCur->pairRot.size())
+                    {
+                        const OpDraw* pp = sCur->pairP[cs[k].i];
+                        int iguais = 0, antes = 0;
+                        for (size_t q = 0; q < sCur->drawsUsed; q++) iguais += sCur->draws[q]->mesh == d.mesh && DrawKey(*sCur->draws[q]) == DrawKey(d);
+                        for (size_t q = 0; q < sPrev2->drawsUsed; q++) antes += sPrev2->draws[q]->mesh == d.mesh && DrawKey(*sPrev2->draws[q]) == DrawKey(d);
+                        fprintf(cf, "#\tosso\tmalha igual: %d antes, %d agora; prog antes %llX", antes, iguais, pp ? (unsigned long long)pp->prog : 0ull);
+                        for (const RotGroup& g : sCur->pairRot[cs[k].i])
+                            fprintf(cf, " | c%d %s %.2f (%.0f %.0f %.0f)>(%.0f %.0f %.0f)", g.r, g.step ? "PASSO" : "mistura", g.moveRatio, g.t0[0], g.t0[1], g.t0[2], g.t1[0], g.t1[1], g.t1[2]);
+                        fprintf(cf, "\n");
+                        // (22/12) an effect quad (10 registers for each piece from c1 on): what each piece had before -> has now
+                        if (pp && d.regs.pipeline.num_vertices <= 48 && d.regs.pipeline.num_vertices % 6 == 0)
+                            for (u32 s = 0; s < d.regs.pipeline.num_vertices / 6; s++)
+                            {
+                                fprintf(cf, "#\tpeça %u progId %llX", s, (unsigned long long)d.progId);
+                                for (int o = 0; o < 10; o++)
+                                {
+                                    const float *x = pp->uf[1 + 10 * s + o], *y = d.uf[1 + 10 * s + o];
+                                    fprintf(cf, " | +%d (%.3g %.3g %.3g %.3g)", o, x[0], x[1], x[2], x[3]);
+                                    if (memcmp(x, y, sizeof(float) * 4) != 0) fprintf(cf, ">(%.3g %.3g %.3g %.3g)", y[0], y[1], y[2], y[3]);
+                                }
+                                fprintf(cf, "\n");
+                            }
+                    }
                 }
                 fflush(cf);
             }
@@ -3411,6 +3806,11 @@ static void AbcReport()
                 sAbcN ? sAbcErrI / sAbcN : 0.0, sAbcN ? sAbcErrHold / sAbcN : 0.0, (unsigned long long)sAbcWorse, sAbcWorst, (unsigned long long)sAbcWorstGen);
     sAbcN = sAbcStill = sAbcSkip = sAbcVeto = sAbcWorse = sAbcLost = sAbcFrozen = sAbcFzRefused = 0;
     sAbcErrI = sAbcErrHold = 0;
+    if (sFxCam) fprintf(stderr, "abc: peças de efeito que só acompanham a câmera %llu\n", (unsigned long long)sFxCam);
+    sFxCam = 0;
+    if (sPartFollowed || sPartBorn || sPartCrowd)
+        fprintf(stderr, "abc: peças de efeito %llu seguidas uma a uma, %llu sem par claro; %llu grupos confusos (como antes)\n", (unsigned long long)sPartFollowed, (unsigned long long)sPartBorn, (unsigned long long)sPartCrowd);
+    sPartFollowed = sPartBorn = sPartCrowd = 0;
     if (sParticles || sPartMixed)
         fprintf(stderr, "abc: partículas %llu puladas (30 por segundo), %llu misturadas (par claro)\n", (unsigned long long)sParticles,
                 (unsigned long long)sPartMixed);

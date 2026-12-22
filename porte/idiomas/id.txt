@@ -1,0 +1,1147 @@
+0|Spasi
+1|tidak ada
+2|D-pad atas
+3|D-pad bawah
+4|D-pad kiri
+5|D-pad kanan
+6|Silang
+7|Lingkaran
+8|Kotak
+9|Segitiga
+10|Stik kiri (
+11|Stik kanan (
+12|Cadangan itu tampaknya bukan save yang valid: tidak ada yang diganti
+13|Save saat ini tidak dapat dicadangkan (disk penuh atau tanpa izin?): tidak ada yang diganti
+14|Save tidak dapat diganti (disk penuh atau tanpa izin?): save sebelumnya tetap dipakai
+15|DIPULIHKAN
+16|Save dari cadangan: game dimulai ulang
+17|Mod ini tidak memiliki folder romfs (mods\<game>\NamaMod\romfs\...)
+18|Folder ini adalah romfs itu sendiri: buat folder dengan nama mod lalu masukkan romfs ke dalamnya
+19|romfs berada satu tingkat di bawah: pindahkan folder "
+20|" ke folder mods
+21|GPU TERINTEGRASI
+22|MEMORI VIDEO RENDAH
+23|MEMORI VIDEO
+24|Aktif
+25|Mati
+26|Normal
+27|Lanjutan
+28|Legendaris
+29|Tantangan
+30|Master Alola
+31|/7 tunggangan
+32|/8 tempat tidur
+33| level
+34| dalam tim
+35|/4 pulau
+36|TERSIMPAN
+37|State
+38| untuk memuat
+39|Keluar dari mode foto untuk menyimpan atau memuat state
+40|State tidak dapat disimpan sekarang
+41|Slot
+42| kosong
+43|State itu dibuat oleh program lain (emulator atau build lain) dan tidak dapat dimuat di sini
+44|State itu disimpan di versi game yang berbeda (sebelum atau sesudah pembaruan) dan tidak dapat dimuat
+45|State tidak dapat dimuat sekarang
+46|DIMUAT
+47|State otomatis
+48|kosong
+49|Tangkapan layar tidak tersimpan (disk penuh atau tanpa izin?)
+50|Tangkapan layar disimpan di
+51|Mode foto: aktifkan interpolasi (Grafis > Kehalusan) lalu mulai ulang game
+52|Dengan dua jendela, setiap layar punya jendelanya sendiri
+53|Tata letak disimpan untuk adegan:
+54|Tata letak adegan dibatalkan
+55|Posisi layar disimpan (Layar > Tata letak: Kustom)
+56|Posisi layar dibatalkan
+57|Adegan belum dikenali: kembali sebentar ke game
+58|Seret dan ubah ukuran layar.
+59| menyimpan untuk adegan ini, Esc membatalkan.
+60| menampilkan semua kontrol
+61|Layar atas memenuhi jendela
+62|Layar bawah memenuhi jendela
+63|Lapisan: layar atas di depan
+64|Lapisan: layar bawah di depan
+65|Di adegan ini: layar bawah disembunyikan
+66|Di adegan ini: layar atas disembunyikan
+67|Di adegan ini: kedua layar
+68|Sekarang kamu memindahkan layar bawah
+69|Sekarang kamu memindahkan layar atas
+70|Opasitas layar bawah:
+71|Potongan dihapus: seluruh layar bawah
+72|Potongan terlalu kecil
+73|Potongan diterapkan (
+74| menampilkan seluruh layar lagi)
+75|Putar mundur mati (Sistem > Putar mundur)
+76|Belum ada titik untuk kembali
+77|Mundur
+78| dtk
+79|Tukar layar berlaku saat Layar tunggal mati (di sini: Sesuaikan adegan ini)
+80|Layar tunggal mati
+81|Kehalusan baru berlaku setelah mulai ulang atau memuat state
+82|Lanjutkan
+83|Kembali ke game.
+84|Simpan state
+85|Menyimpan game sekarang ke state yang dipilih pada kartu (
+86|Muat state
+87|Kembali ke state yang dipilih pada kartu (
+88|Mode foto
+89|Menjeda game dan membebaskan kamera: WASD bergerak, panah atau tombol kanan mouse memutar, roda untuk zoom, H menampilkan antarmuka, F12 mengambil foto. Interpolasi harus aktif
+90|Tangkapan layar
+91|Gambar layar disimpan di folder capturas (Tentang > Buka folder data).
+92|Mulai ulang game
+93|Memulai ulang…
+94|Kembali ke layar judul. Yang belum disimpan akan hilang.
+95|Keluar
+96|Menutup game. Jika "Simpan state saat keluar" aktif (Sistem), state otomatis disimpan lebih dulu.
+97|STATE TERSIMPAN
+98|Otomatis
+99|Tersimpan sendiri saat game ditutup (Sistem > Simpan state saat keluar). Pilih kartu ini untuk kembali ke sana.
+100|State yang dipakai oleh Simpan dan Muat.
+101|MOD
+102|Mod aktif
+103|tidak ada (game asli)
+104| · setelah mulai ulang
+105|Aktifkan sebanyak yang kamu mau. Jika dua mod mengubah file yang sama, yang lebih atas (ke-1) yang dipakai. Perubahan berlaku setelah game dimulai ulang (Beranda > Mulai ulang game).
+106|Matikan semua
+107|Tanpa mod: mulai ulang game (Beranda > Mulai ulang game)
+108|Kembali ke game asli pada mulai ulang berikutnya.
+109|Aktif ·
+110|berisi kode: tidak akan berfungsi
+111|folder romfs tidak ada
+112|Mod berubah: mulai ulang game (Beranda > Mulai ulang game)
+113|Game hanya membaca mod melalui folder romfs: NamaMod\romfs\...
+114|Enter mematikannya. Panah: naik atau turun dalam daftar (yang di atas menang jika bentrok).
+115|Enter mengaktifkannya (masuk ke akhir daftar).
+116|Buka folder mods
+117|Satu folder per mod, dengan folder romfs mod di dalamnya. Mod kode (exefs) tidak berfungsi di sini
+118|SAVE KAMU
+119|Belum ada save. Save akan muncul di sini setelah kamu menyimpan di dalam game (menu X > Save).
+120|Dari file save: berubah saat kamu menyimpan di dalam game
+122|Save dari
+123|Waktu bermain
+125|Pokémon yang ditangkap.
+126|Island challenge
+127|Juara!
+128| dari 4
+129|Berdasarkan stempel Trainer Passport
+130|Uang
+131|Stempel
+132|Stempel Trainer Passport.
+133|Pertarungan
+134|Semua pertarungan (liar atau Trainer) sejak penghitungan dimulai di PC ini
+135|Buka folder save game
+136|CADANGAN
+137|Cadangan otomatis saat dibuka
+138|Setiap kali game dibuka, salinan save masuk ke folder backups (10 terbaru; hanya jika save berubah)
+139|Cadangkan save sekarang
+140|Cadangan selesai
+141|Tidak ada yang baru: cadangan terakhir sama dengan save
+142|Belum ada save untuk dicadangkan
+143|Pencadangan gagal (disk penuh atau tanpa izin?)
+144|Buka folder cadangan
+145|CADANGAN TERSIMPAN
+146| di Pokédex
+147|tampaknya bukan save
+148|Pilih sekali lagi untuk memulihkan cadangan ini (game dimulai ulang)
+149|Mengembalikan save ke cadangan ini. Save saat ini dicadangkan lebih dulu, lalu game dimulai ulang. Pilih dua kali untuk mengonfirmasi.
+150|State tersimpan ada di tab Beranda.
+151|Kustom
+152|pengaturanmu
+153|Ubah opsi apa pun di bawah: preset menjadi Kustom
+154|Pengaturanmu sendiri: muncul otomatis saat kamu mengubah opsi dari sebuah preset.
+155|Resolusi
+156|kehalusan
+157|tanpa interpolasi (30, aslinya)
+158|, FXAA aktif
+159| dan hapus keburaman.
+160|Kehalusan
+161|Mati (asli 30)
+162|Monitor (
+163|Kustom (
+164| - sekarang
+165|Kehalusan (FPS)
+166|Berlaku setelah mulai ulang atau memuat state
+167|Frame tambahan di antara gambar game (game tetap di 30). 200 = bawaan kami. Berlaku setelah mulai ulang atau memuat state
+168|FPS kustom
+169|(interpolasi mati)
+170|Penyetelan halus per 5 FPS (60 sampai 400), agar cocok dengan monitormu (mis. 75, 100, 180). Berlaku setelah mulai ulang atau memuat state
+171|Penyesuaian FPS otomatis
+172|Aktif: jika PC tidak sanggup, interpolasi membuat lebih sedikit frame agar game tidak melambat. Mati: selalu FPS yang dipilih
+173|Pembuatan frame
+174|Membuat frame di antara gambar (setiap titik bergerak mengikuti segitiga game); jeda +33 ms
+175|FPS maks. pembuat frame
+176|Jumlah total frame per detik yang ditampilkan (asli + buatan)
+177|VSync (tanpa garis robek)
+178|Menunggu monitor sebelum menampilkan frame: tanpa garis horizontal; tidak pernah melebihi Hz monitor
+179|Lewati frame duplikat
+180|Gambar
+181|Otomatis (
+182|Kartu grafis: berlaku saat game dibuka lagi
+183|Kartu grafis
+184|Kartu yang menggambar game. Otomatis = kartu khusus (terkuat). Grafis terintegrasi memakai memori PC dan lebih lambat. Berlaku saat game dibuka lagi
+185|Berlaku saat game dibuka lagi
+186|Resolusi internal
+187|Otomatis = ketajaman yang ditampilkan jendela. Lebih tinggi hanya mengurangi kecepatan (6x di jendela 1080p itu lambat)
+188|Kecerahan
+189|Membuat gambar game lebih terang atau gelap (menu tetap sama)
+190|Gamma
+191|Di atas 1.00 mencerahkan bagian gelap tanpa merusak bagian terang (cocok untuk gua dan malam); di bawahnya, kontras lebih tinggi
+192|Saturasi
+193|Warna lebih hidup (di atas 100%) atau lebih pudar; 0% = hitam putih
+194|Ketajaman
+195|Mempertajam tepi gambar game (cocok untuk resolusi rendah atau filter halus)
+196|FXAA (menghaluskan tepi)
+197|Menghaluskan tepi bergerigi pada objek. Paling berguna di resolusi rendah (1x-2x); hampir tanpa beban
+198|Hapus keburaman (Ultra Sun / Ultra Moon)
+199|Menghapus keburaman di beberapa area pada resolusi tinggi (kesalahan penskalaan). Hanya game Ultra; tidak ada perubahan di Sun dan Moon
+200|Haluskan saat diperbesar
+201|Skala bilangan bulat
+202|Tangkapan layar resolusi tinggi
+203|Hanya layar atas, pada resolusi internal (mis. 3x = 1200x720; dengan 16:9, 1280x720). Mati = jendela apa adanya
+204|Tekstur
+205|Filter tekstur
+206|Teks tajam
+207|Menjaga teks tetap tajam dengan filter xBRZ. Ini adalah variannya: jika mati, huruf memakai xBRZ biasa
+208|Sampling tekstur
+209|Tekstur kustom
+210|Paket tekstur di folder load\textures
+211|Muat tekstur di awal
+212|3D dan shader
+213|3D stereoskopis
+214|Saat 3D aktif, pembuat frame dijeda (hanya frame asli game)
+215|Kedalaman 3D
+216|Perkalian akurat
+217|Cache shader di disk
+218|Kompilasi shader asinkron
+219|Aktif (bawaan): saat efek pertama kali muncul game tidak tersendat; efeknya mungkin muncul sesaat kemudian. Mati: game menunggu shader (tersendat sebentar, gambar benar sejak frame pertama)
+221|Hapus keburaman
+222|Dua jendela (dua monitor)
+223|Layar lainnya di jendela sendiri: seret ke monitor lain. Tampil 60 FPS agar jendela utama tetap cepat. F11 membuat jendela aktif menjadi layar penuh
+224|Tata letak layar
+225|Satu layar per jendela
+226|TATA LETAK LAYAR  ·
+227|Membuka editor: seret layar dengan mouse dan gunakan roda untuk mengubah ukuran; Enter menyimpan, Esc membatalkan. Layar bawah bisa ditaruh di atas layar atas (mengambang)
+228|Menggunakan tata letak layar ini.
+229|Opasitas layar bawah
+230|Pada tata letak kustom, saat layar bawah menumpuk di atas layar atas
+231|Layar tunggal (Alola PC)
+232|LAYAR TUNGGAL: MASIH EKSPERIMENTAL
+233|Jenis tampilan ini masih diuji dan dapat menyebabkan bug, kecil atau besar. Jika ada masalah, matikan saja di sini.
+234|Layar bawah muncul saat game membutuhkannya (pertarungan, menu) dan tersembunyi saat hanya peta. Tahan E (atau LT di kontroler) untuk mengintip; di kontroler, stik kanan menggerakkan kursor di layar bawah dan RT mengetuk
+235|Peta mini Rotom
+236|Dengan Layar tunggal: saat berjalan, layar Rotom (peta, obrolan, dan pertanyaan) tetap kecil di sudut atas; bisa diklik
+237|Sesuaikan adegan ini
+238|Atur kedua layar sesukamu untuk adegan saat ini; Layar tunggal memakainya setiap kali adegan itu muncul
+239|Lapisan adegan ini
+240|layar atas di depan
+241|layar bawah di depan
+242|Layar mana yang di depan saat saling menutupi
+243|Sembunyikan di adegan ini
+244|Menyembunyikan salah satu layar hanya di adegan ini
+245|Pulihkan adegan ini
+246|Adegan kembali ke bawaan
+247|Kembali ke tata letak bawaan Layar tunggal untuk adegan ini
+248|16:9 asli (adegan lebih luas)
+249|Layar atas menjadi 16:9 dan menampilkan LEBIH BANYAK adegan di sisi (game menggambar pandangan lebih lebar), bukan ditarik. Antarmuka game (teks, menu) mungkin tampak sedikit lebih lebar.
+250|Tukar layar
+251|Layar tegak
+252|Saat layar tegak, pembuat frame dijeda
+253|Rasio aspek (satu layar)
+254|Ukuran layar besar
+255|Posisi layar kecil
+256|Jarak antarlayar
+257|Warna latar
+258|Tampilkan FPS
+259|Layar penuh
+260|Tanpa bingkai (disarankan)
+261|Eksklusif
+262|Mode layar penuh
+263|Tanpa bingkai: Alt+Tab instan. Eksklusif: game memakai monitor sendirian (bisa mengurangi jeda di beberapa PC); layar berkedip saat masuk dan keluar
+264|Posisi dan ukuran
+265|16:9 asli
+266|DASAR
+267|Dua jendela
+268|Rasio aspek
+269|LAYAR TUNGGAL (EKSPERIMENTAL)
+270|Volume (+ / -)
+271|Bisukan di latar belakang
+272|Tanpa suara saat kamu memakai program lain (game tetap berjalan)
+273|Bisukan saat dipercepat
+274|Tanpa suara yang dipercepat selama Tab aktif
+275|Bawaan sistem
+276| (terputus)
+277|Keluaran audio
+278|Tempat suara game diputar (headphone, speaker, TV...). Langsung berubah
+279|Mikrofon
+280|Game Alola hampir tidak memakainya. Asli = mikrofon PC (pilih di bawah)
+281|Perangkat mikrofon
+282|Emulasi audio
+283|Peregangan audio
+284|Audio waktu nyata
+285|Mengikuti kecepatan saat game melambat
+286|Hanya HLE
+287|Opsi ini hanya berfungsi jika mode emulasi audio disetel ke HLE (di bawah)
+288|Mode emulasi audio
+289|Perbarui ke
+290|Menutup game (seperti Keluar: menyimpan state otomatis jika opsi itu aktif) dan membuka launcher, yang memperbarui dengan satu klik dan mencadangkan save lebih dulu
+291|Tanpa batas
+292|Batas kecepatan
+293|Kecepatan percepatan
+294|Resolusi saat dipercepat
+295|Resolusi tinggi membatasi percepatan: 2x mencapai ~260%, 1x ~350%
+296|Percepat
+297|Beralih
+298|Selama ditahan
+299|Percepat pertarungan otomatis
+300|Selama pertarungan game berjalan dipercepat tanpa menekan apa pun
+301|Percepat hanya di pertarungan
+302|Tombol percepat hanya berfungsi selama pertarungan
+303|Kecepatan CPU yang diemulasikan
+304|Di atas 100% menghilangkan perlambatan dalam game; bisa menyebabkan gangguan
+305|Jeda saat menu terbuka
+306|Mati: game tetap berjalan di balik menu dan setiap perubahan (suara, gambar) langsung terlihat
+307|Putar mundur
+308|Menyimpan titik di memori saat kamu bermain; tombolnya kembali ke titik terakhir (tekan lagi untuk lebih jauh). Setiap titik menjeda game ~0,2 dtk dan memakai ~25 MB
+309|setiap 2 dtk
+310|setiap 5 dtk
+311|setiap 10 dtk
+312|Titik putar mundur
+313|Lebih rapat = kembali lebih tepat, tetapi setiap titik menghentikan game sesaat
+314|30 dtk ke belakang
+315|1 mnt ke belakang
+316|2 mnt ke belakang
+317|Berapa lama disimpan
+318|Memori: (detik / interval) x ~25 MB (1 mnt setiap 5 dtk = ~300 MB)
+319|Simpan state saat keluar
+320|Saat game ditutup, sebuah state masuk ke slot "otomatis" (tab Beranda). Ini tidak menggantikan menyimpan di dalam game
+321|Lanjutkan dari tempat terakhir
+322|Saat dibuka, memuat state otomatis beberapa detik setelah game dimulai
+323|Jeda di latar belakang
+324|Game berhenti (tanpa suara) saat kamu memakai program lain dan berlanjut saat kamu mengeklik jendelanya
+325|Di atas normal
+326|Tinggi
+327|Prioritas proses
+328|Lebih tinggi membantu saat PC sibuk (browser, Discord); program lain bisa sedikit melambat
+329|Terhubung: profilmu menampilkan game dan adegan (menjelajah / bertarung)
+330|ID aplikasi Discord tidak ada (discord_id di config.ini)
+331|Discord menolak ID aplikasi (discord_id di config.ini)
+332|Discord tidak terbuka (dicoba lagi setiap 15 dtk)
+333|Menghubungkan...
+334|Discord (tampilkan yang kamu mainkan)
+335|Log lanjutan (untuk melaporkan masalah)
+336|Berlaku saat game dibuka berikutnya
+337|Menulis semuanya ke file di folder log: FPS dan sendatan setiap detik, crash (dengan minidump), program yang menempel ke game, tombol, dan opsi yang diubah. F12 menandai momennya. Berlaku setelah dibuka lagi
+338|Buka folder log
+339|Mode New 3DS
+340|KECEPATAN
+341|BUKA DAN TUTUP
+342|Performa
+343|Log lanjutan
+344|Laporkan masalah
+345|Dibaca langsung dari memori game: muncul saat hal itu terjadi di cerita.
+346|Menunggu game memuat save untuk membaca kemajuan.
+347|Perjalananmu di Alola
+348| Normal: awal perjalanan. Lanjutan: tengah dan akhir cerita. Legendaris: momen-momen besar. Master Alola: semua yang lain.
+349|Menampilkan semua pencapaian game ini.
+350|Hanya yang sudah kamu buka, dengan tanggalnya.
+351|Hanya yang belum terbuka, dengan kemajuanmu.
+352|Tantangan: tambahan, di luar 100% dan Master Alola.
+353|Tantangan (tambahan)
+354|Belum ada: yang pertama datang tepat di awal perjalanan.
+355|Tidak ada yang tersisa: semuanya sudah terbuka!
+356|OPSI
+357|Notifikasi pencapaian
+358|Lengkap: notifikasi dan suara tiap tingkat. Tenang: hanya notifikasi, tanpa suara. Mati: tidak ada yang muncul (pencapaian tetap terbuka).
+359|Lengkap
+360|Tenang
+361|Dengarkan suara tiap tingkat
+362|Suara:
+363|Memutar satu tingkat per klik (Normal, Lanjutan, Legendaris, Master). Untuk memakai suaramu sendiri, taruh conquista_normal.wav, conquista_avancado.wav, conquista_lendario.wav, dan conquista_mestre.wav di folder sons\ pada data game lalu buka game lagi.
+364| atau
+365| membuka menu  ·
+367|Kontroler terhubung
+368|Ikon tombol
+369|Cara tombol ditampilkan: seperti kontroler yang terhubung (Otomatis), Xbox, PlayStation, atau Nintendo. Hanya gambarnya yang berubah, bukan fungsi tombolnya.
+370|Touchpad sebagai layar sentuh (PS4 / PS5)
+371|Touchpad DualShock 4 / DualSense menyentuh layar bawah: posisi jari di pad = titik di layar
+372|  (ditemukan)
+373|  (kontroler ini tidak punya)
+374|Giroskop
+375|Untuk bagian game yang memakai giroskop 3DS (seperti Poké Finder). Sensor kontroler: menggerakkan kontroler = menggerakkan 3DS (PS4, PS5, Switch). Stik kanan: stik memiringkan 3DS (untuk kontroler tanpa sensor, seperti Xbox)
+376|Sensor kontroler
+377|Zona mati stik
+378|Seberapa jauh stik dimiringkan sebelum karakter berjalan. Lebih rendah = bereaksi lebih cepat; lebih tinggi = mengabaikan stik yang aus (drift)
+379|Tombol 3DS
+380|tekan sebuah tombol…
+381|Enter, lalu tombol kontroler  ·
+382| atau Esc membatalkan
+383|Pulihkan tombol kontroler bawaan
+384|Tombol kontroler dipulihkan
+385|Pintasan
+386|tekan sebuah tombol…
+387|Enter, lalu tombolnya (Esc membatalkan). Esc dan F1 selalu membuka menu
+388|Pulihkan pintasan bawaan
+389|Pintasan dipulihkan
+390|Tombol editor layar
+391|Tombol mode foto
+392|Enter, lalu tombolnya (Esc membatalkan). Tombol yang sudah dipakai di mode ini bertukar tempat. Esc selalu membatalkan / keluar
+393|Pulihkan tombol editor
+394|Pulihkan tombol mode foto
+395|Tombol dipulihkan
+397|Pulihkan tombol bawaan
+398|Tema
+399|Gelap (bulan)
+400|Terang (matahari)
+401|Terang: krem dengan matahari. Gelap: biru malam dengan bulan.
+402|Warna aksen
+403|Warna kepala menu, tab yang dipilih, dan garis tepi opsi terpilih.
+404|Game di balik menu
+405|Seberapa banyak game yang terlihat di sekitar menu.
+406|Ukuran menu
+407|Teks dan tombol menu lebih besar atau lebih kecil
+408|Animasi menu
+409|Menu muncul perlahan dan bergeser antartab.
+410|Bahasa / Language
+411|Pokémon Sun, Moon, Ultra Sun, dan Ultra Moon di PC: kode game diterjemahkan ke C di PC-mu, dari salinan milikmu sendiri.
+412|BERITA PROYEK
+413|Memilihnya membuka posting di GitHub.
+414|Semua posting
+415|Membuka diskusi proyek di GitHub: ide, pertanyaan, dan berita.
+416|KREDIT
+417|Inti
+418|Emulator yang menangani sistem 3DS (suara, grafis, file). Membuka situsnya.
+419|Font menu
+420|Nunito untuk teks dan Anton untuk judul, dari Google Fonts.
+421|Kode
+422|Proyek ini sumber terbuka (GPLv2+). Membuka halamannya.
+423|FOLDER DAN FILE
+424|Buka folder data
+425|Pengaturan, save, state, tangkapan layar, dan log.
+427|* CHEAT (kode dalam format Gateway)/n*/n* Tempel setiap cheat di akhir file ini, seperti ini, tanpa tanda bintang di awal:/n*/n*     [Nama cheat]/n*     *citra_enabled/n*     12345678 90ABCDEF/n*/n* Baris *citra_enabled mengaktifkan cheat. Tanpa baris itu, cheat tetap mati./n* Setiap kode terdiri dari 8 karakter, satu spasi, dan 8 karakter lagi./n* Baris yang diawali tanda bintang adalah catatan./n* Setelah menyimpan, tutup game lalu buka lagi. Simpan salinan save-mu lebih dulu./n/n
+428|Membuka file cheat game ini, dengan petunjuk di dalamnya. Berlaku setelah kamu menutup game dan membukanya lagi.
+429|Pokémon adalah merek dagang Nintendo, Game Freak, dan The Pokémon Company. Proyek tidak resmi, tidak berafiliasi dengan mereka. Game tidak disertakan: gunakan salinanmu sendiri.
+430|Perlu mulai ulang
+431|LANJUTAN
+432|Kembali
+433|Kembali ke tampilan awal tab.
+434|TIDAK STABIL
+435|EKSPERIMENTAL
+436|BARU
+437| dari
+438| pencapaian
+439|Terbaru:
+440|Yang pertama datang tepat di awal perjalanan.
+441|Menunggu game memuat save...
+442|Tantangan tambahan:
+443|Terkunci
+444|Posting baru di GitHub
+445|PENCAPAIAN
+446|TERBUKA
+447|KEMAJUAN
+448|MASIH TERKUNCI
+449|Tantangan tambahan: tidak diperlukan untuk 100% maupun Master Alola.
+450|Terjadi saat kamu memainkan cerita: notifikasinya langsung muncul.
+451|TENTANG OPSI INI
+452|Di dalamnya:
+453|Bawaan:
+454|  kembali ke bawaan
+455|Pintasan:
+456|game dijeda di belakang
+457|Seret = pindahkan layar  ·  Roda = ukuran  ·  Ctrl + roda = ukuran halus
+458| = geser 1 piksel (
+459|: 10)  ·
+460| = layar mana yang digeser
+461| = ratakan tengah mendatar  ·
+462| = ratakan tengah tegak
+463| = opasitas layar bawah  ·
+464| = layar di bawah mouse memenuhi jendela
+465| + seret di layar bawah = tampilkan bagian itu saja  ·
+466| = seluruh layar lagi
+467| = layar mana yang di depan  ·
+468| = sembunyikan salah satu layar
+469| = simpan  ·  Esc = batal  ·
+470| = tutup daftar ini
+471|Semua tombol ini dapat diubah di Kontrol > Tombol editor layar
+472|KONTROL EDITOR
+473|Seret layar dengan mouse · roda = ukuran · F1 = semua kontrol · Enter menyimpan · Esc membatalkan
+474|Adegan:
+475|C = lapisan (
+476|atas di depan
+477|bawah di depan
+478|O = sembunyikan (
+479|layar bawah
+480|layar atas
+481|MODE FOTO
+483|Roda: zoom
+484|  Tampilkan antarmuka
+485|  Sembunyikan antarmuka
+486|  Ambil foto
+487| gerak ·
+488| naik/turun ·
+489| cepat ·
+490| atau tombol kanan memutar ·
+491| kamera game ·
+492|/Esc keluar
+493|MASTER ALOLA
+494|Semua pencapaian dari
+495|Pencapaian terbuka!
+496|  ·  pencapaian terbuka
+497| dari kemajuanmu di game
+498|PEMBERITAHUAN
+499|Layar tunggal memilih tata letaknya: matikan di Layar > Layar tunggal
+500|Versi baru
+501| tersedia: Esc > Sistem > Perbarui
+502|Game sudah berjalan (periksa bilah tugas). Gunakan jendela yang sudah terbuka.
+503|Jendela tidak dapat dibuat:
+504|ROM ini terenkripsi. Gunakan salinan terdekripsi milikmu (diambil dari konsolmu).
+505|Format ROM tidak didukung.
+506|ROM tidak dapat dimuat (kesalahan
+507|Peringatan: ROM ini tampaknya bukan Pokémon Sun, Moon, Ultra Sun, atau Ultra Moon
+508|Peringatan: ROM ini tampaknya bukan Pokémon {PORTE_GAME_LETTER}
+509|Kartu grafis tidak dapat memulai layar game (Vulkan). Perbarui driver grafis lalu buka game lagi.
+510|Save dipulihkan oleh launcher: game dimulai dari sana (state otomatis tetap disimpan)
+511|Melanjutkan dari tempat terakhir
+512|Emulasi berhenti (kesalahan 99): tes
+513|State 3  ·
+514|Keluaran suara gagal: memakai keluaran bawaan Windows
+515|State tersimpan tidak dapat dipakai
+516|Emulasi berhenti (kesalahan
+517|Dalam pertarungan
+518|Menjelajahi Alola
+519|Dipercepat
+520|akses memori tidak valid
+521|stack overflow
+522|dihentikan paksa (pemeriksaan keamanan)
+523|memori rusak
+524|instruksi tidak didukung CPU
+525|pembagian dengan nol
+526|pengecualian C++ tidak tertangani
+527|penghentian debug (abort)
+528|memori tidak cukup
+529|kesalahan tak terduga
+530|Laporan Alola PC
+531|Kirim ke GitHub/nMembuat laporan (.zip) berisi log, membuka halaman GitHub yang sudah terisi, dan menampilkan filenya agar bisa kamu seret ke sana.
+532|Hanya simpan laporan/nMembuat .zip di Desktop dan membuka foldernya.
+533|Tutup
+534|Sertakan file memori crash (.dmp): sangat membantu menemukan kesalahan, tetapi mungkin berisi nama folder dari PC-mu
+535|Log game tetap ada di PC-mu: <a href="log">buka folder log</a>
+536|Detail teknis
+537|Sembunyikan detail
+538|Ya = kirim ke GitHub   ·   Tidak = hanya simpan laporan
+539|(tidak dikenali)
+540|di
+541|Waduh, Alola PC mengalami crash!
+542|Game berhenti karena kesalahan:
+543|Game tertutup karena kesalahan tak terduga.
+544|Sepertinya memori kartu grafismu habis. Menurunkan resolusi internal (Grafis) biasanya mengatasinya./n/n
+545|Yang kamu simpan di dalam game masih ada; hanya kemajuan sejak simpanan terakhir yang mungkin hilang./n/nMau mengirimnya langsung ke GitHub? Dengan begitu pengembang bisa memperbaiki kesalahan ini di versi berikutnya.
+546| di
+547|**Apa yang sedang kamu lakukan saat game crash?**/n(tulis di sini: berjalan, bertarung, di menu, setelah berapa lama...)/n/n**Apakah selalu terjadi di tempat yang sama?**/n(ya / tidak / tidak yakin)/n/n
+550|Versi
+551|Kesalahan
+552|📎 File .zip tidak dapat dibuat: seret file dari folder log game ke sini (porte_*.txt dan azahar_log.txt).
+553|📎 Seret file "
+554|" dari folder yang terbuka di samping halaman ini ke kotak ini.
+555|Tutup game sebelum memperbarui.
+556|Unduh zip versi baru dan buka Instalador.exe di dalamnya: file itu memperbarui folder ini.
+557|?/n/nPenginstal akan terbuka, mengunduh versi baru, mencadangkan save, dan mengganti file. Save-mu tetap ada.
+558|Perbarui
+559|Penginstal tidak dapat dibuka.
+560|Belum ada cadangan untuk
+561| (game membuatnya setiap kali dibuka, dengan Save > Cadangan otomatis).
+562|   ·   sebelum pembaruan
+563|   ·   sebelum pemulihan
+564|Tutup game sebelum memulihkan save.
+565|Pulihkan save
+566| dari
+567|?/n/nSave saat ini dicadangkan lebih dulu (kamu bisa kembali).
+568|Pulihkan save
+569|Cadangan itu kosong atau rusak: save saat ini tidak diubah.
+570|Save saat ini tidak dapat diamankan (disk penuh atau folder tanpa izin?): tidak ada yang dipulihkan.
+571|Save dipulihkan:
+572|Save tidak dapat dipulihkan.
+573|Tutup game sebelum membuat laporan (jika tidak, log sesi baru tercampur dengan log crash). Pemberitahuannya tetap ada.
+574|Waktu crash tidak dapat dibaca: laporan hanya berisi log terbaru.
+575|Sertakan juga file memori crash (.dmp)?/n/nFile ini sangat membantu menemukan kesalahan, tetapi berisi sebagian memori game saat itu (mungkin nama folder dan data lain dari PC-mu). Tanpa file ini, laporan hanya berisi log dan pengaturan.
+576|Laporan
+577|Laporan disimpan di Desktop (
+578|). Kirimkan ke pengembang (GitHub > Issues).
+579|Laporan tidak dapat dibuat (apakah Desktop bisa ditulisi?). Pemberitahuannya tetap ada: coba lagi nanti.
+580|Program game
+581|PokemonUltraMoon-Recomp.exe tidak ada di folder ini: instal ulang atau salin lagi pembaruannya. Mungkin antivirus menghapusnya.
+582|: kode native-nya tidak ada (instalasi berhenti di tengah). Instal lagi game ini.
+583|: kode native-nya dari versi lain dan harus dibuat ulang (beberapa menit, tanpa ROM). Klik Main atau buka penginstal.
+584|: terpasang (berjalan sebagai 1.0: instalasi ini tidak punya kode native untuk 1.2; untuk memakainya di sini, pilih .cia di penginstal)
+585|: file game terlalu kecil. Instal lagi game ini.
+586|: terpasang
+587|: dari ROM
+588|: ROM yang diingat sudah tidak ada (dipindahkan?). Gunakan "Buka ROM…".
+589|Belum ada game terpasang: gunakan "Instal game…".
+590|Ikon kontroler
+591|Ikon kontroler tidak ada (folder icones_controle): game menampilkan tombol 3DS. Instal ulang untuk mendapatkannya.
+592|Vulkan terpasang di Windows
+593|Tidak ada Vulkan: perbarui driver grafis (NVIDIA, AMD, atau Intel).
+594|Folder dapat ditulisi
+595|Folder ini tidak dapat ditulisi (Program Files?): instal di tempat lain, mis. C:\Users\<kamu>\Pokemon Alola PC.
+596|Ruang disk kosong: %.1f GB
+597| (sedikit: kosongkan ruang)
+598|tar.exe Windows tidak ada: pembaruan otomatis dan laporan tidak berfungsi (perlu Windows 10 1803 atau lebih baru).
+599|Semuanya baik!/n/n
+600|Masalah ditemukan:/n/n
+601|/nSisanya baik-baik saja:/n/n
+602|/nVersi launcher:
+603|Periksa instalasi
+604|Tidak ditemukan:
+605| di folder ini.
+606|Game tidak dapat dimulai (kesalahan
+607|ROM 3DS (*.3ds;*.cci;*.cxi)/0*.3ds;*.cci;*.cxi/0Semua file/0*.*/0
+608|Pilih ROM Pokémon Sun, Moon, Ultra Sun, atau Ultra Moon milikmu (terdekripsi)
+609|ROM itu bukan Pokémon Sun, Moon, Ultra Sun, atau Ultra Moon (atau terenkripsi).
+610|Tunggu prakompilasi shader selesai (atau hentikan di halaman Shader).
+611|Pembaruan folder ini terputus di tengah dan belum selesai (file tetap disimpan). Tutup game dan antivirus lalu buka launcher lagi; jika tetap begitu, buka penginstal.
+612|Pembaruan tertunda
+613|Versi ini perlu membuat ulang kode native dari
+614| (beberapa menit, tanpa ROM; save-mu tetap ada)./n/nBuka penginstal untuk melakukannya sekarang?
+615| belum terpasang: gunakan "Instal game…" atau "Buka ROM…".
+616|Instalador.exe tidak ditemukan (buka langsung dari folder paket yang kamu unduh).
+617|Penginstal tidak dapat dibuka (versi uji ini memerlukan Python).
+618|Penginstal terbuka. Setelah selesai, buka launcher dari folder tempat kamu menginstal.
+619|Belum lengkap: instal lagi
+620|Perlu dibuat ulang (klik Main)
+621|Terpasang · %.2f GB
+622|Terpasang · 1.2 ·
+623|Terpasang · 1.0 ·
+624|Dari ROM:
+625|Belum terpasang
+626|Game berhenti karena kesalahan
+627|Game tertutup sendiri
+628|Pada
+629|. Laporan membantu memperbaikinya.
+630|Simpan laporan
+631|Nanti saja
+632|Memperbarui…
+633|Versi
+634| sudah siap. Save-mu tetap ada.
+635|Pembaruan tersedia
+636|Driver video baru
+637|Prakompilasi shader agar game tidak tersendat.
+638|Prakompilasi
+639|KURANG DIUJI
+640|  ·  kurang diuji: fokusnya Ultra Sun dan Ultra Moon
+641|Game kamu
+642|Game mencadangkan save setiap kali dibuka (Save > Cadangan otomatis) dan launcher sebelum setiap pembaruan. Saat memulihkan, save saat ini dicadangkan lebih dulu.
+643|.
+644|Pulihkan
+645|%d sampai %d dari %d cadangan · gulir dengan roda mouse atau Page Up / Page Down
+646|Masalah ditemukan
+647|Semuanya baik
+648|Lihat di bawah cara memperbaiki masing-masing.
+649|Instalasi lengkap.
+650|Periksa lagi
+651|%d sampai %d dari %d item · gulir dengan roda mouse atau Page Up / Page Down
+652|Proyek tidak resmi dan nirlaba. Tidak ada isi game yang disertakan: kamu memakai ROM-mu sendiri.
+653|Folder data
+654|Save, pengaturan, state, tangkapan layar, dan log
+655|Buka
+656|Kode sumber dan laporan bug
+657|Kredit
+658|Inti: Azahar (GPLv2+). Kompilator bawaan: GCC / MinGW-w64. Font: Segoe UI (Windows).
+659|Diperbarui oleh RecompLauncher
+660|Instalasi ini mendapat versi baru melalui RecompLauncher.
+661|Versi baru tersedia:
+662|Penginstal terbuka, mengunduh versi baru, mencadangkan save, dan mengganti file. Di akhir, klik Buka launcher.
+663|Mencari pembaruan…
+664|Menanyakan versi yang sudah terbit ke GitHub.
+665|Sudah versi terbaru
+666|Terakhir diperiksa: hari ini,
+667|Tidak dapat mencari pembaruan
+668|GitHub tidak menjawab. Periksa koneksimu lalu coba lagi.
+669|Cari pembaruan
+670|Belum diperiksa di sesi ini.
+671|Unduh dan instal
+672|Cari pembaruan
+673|Versi terpasang
+674|Game, launcher, dan penginstal selalu memakai versi yang sama
+675|Cari pembaruan saat launcher dibuka
+676|Hanya menanyakan apakah ada versi baru: tidak ada data tentangmu yang dikirim.
+677|Catatan rilis
+678|Perubahan di setiap versi, di GitHub
+679|Perbarui manual
+680|Unduh zip versi baru, ekstrak, lalu buka Instalador.exe: instalasi ini ditemukan otomatis.
+681|Tampilan
+682|Terang, gelap, atau sama dengan Windows
+683|Sistem
+684|Terang
+685|Gelap
+686|Bahasa
+687|Juga dipakai oleh game dan penginstal
+688|Saat bermain
+689|Tutup launcher saat game dimulai
+690|Mati: launcher hanya diperkecil dan tetap ada di bilah tugas
+691|Privasi
+692|Data anonim
+693|Hanya versi, game yang mana, dan apakah berjalan sebagai 1.0 atau 1.2, paling banyak sekali sehari. Tidak ada data pribadi.
+694|Enter bermain  ·  panah memilih  ·  klik dua kali pada game untuk bermain  ·  Esc di dalam game membuka menu
+695|Maukah kamu mengirim data anonim? Ini membantu mengetahui apakah semuanya berjalan sesuai rencana. Hanya dilakukan dengan persetujuanmu.
+696|Dikirim saat game dimulai, paling banyak sekali sehari: hanya versi, yang mana dari empat game, dan apakah berjalan sebagai 1.0 atau 1.2. Tidak ada data pribadi. Kamu bisa mengubahnya nanti di Pengaturan.
+697|Ya
+698|Tidak
+699|Pilihanmu tidak dapat disimpan (folder data tanpa izin?). Coba lagi di Pengaturan.
+700|Terima kasih! Data anonim aktif (bisa diubah di Pengaturan).
+701|Data anonim mati: tidak ada yang dikirim.
+702|Pilihanmu tidak dapat disimpan (folder data tanpa izin?): tidak ada yang berubah.
+703|Data anonim aktif.
+704|Daftar mod dibaca ulang.
+705|Instalasi sudah diperiksa.
+706|Berita tidak dapat diambil sekarang (tanpa internet?): menampilkan yang terakhir.
+707|Direct2D Windows tidak dapat dimulai.
+708|Mod ini tidak memiliki folder romfs (NamaMod\romfs\...): game tidak akan membacanya.
+709|Daftar mod tidak dapat disimpan.
+710|Mod berubah: berlaku saat game dibuka berikutnya.
+711|Aktifkan mod sebanyak yang kamu mau. Jika dua mod mengubah file yang sama, yang lebih atas yang dipakai. Tidak ada yang disalin: game menggabungkan mod saat dibuka, dan perubahan berlaku pada pembukaan berikutnya.
+712|Folder mod
+713|Baca lagi
+714|Belum ada mod untuk
+715|. Taruh setiap mod dalam satu folder di dalam folder mods, dengan folder romfs mod di dalamnya (NamaMod\romfs\...).
+716|Mod kode: tidak berfungsi di sini (kode game dikompilasi ulang)
+717|Folder romfs tidak ada di dalam mod
+718|No. %d dalam daftar  ·  %d file%ls
+719| tertutup oleh mod di atasnya
+720|Mati  ·  %d file
+721|%d sampai %d dari %d mod · gulir dengan roda mouse
+722|Tangkapan layar game (F12) dan foto mode foto (F9). Klik untuk membukanya.
+723|Folder tangkapan layar
+724|Belum ada tangkapan layar. Di dalam game, tekan F12 (atau Esc > Beranda > Tangkapan layar).
+725|%d tangkapan layar  ·  halaman %d dari %d
+726|Yang berubah di versi
+727|Lihat di GitHub
+728|Mencari…
+729|Cari lagi
+730|Mencari catatan versi ini di GitHub…
+731|Catatan versi ini belum tiba (tanpa internet, atau versinya belum terbit).
+732|Pengumuman
+733|Semua diskusi
+734|Mencari pengumuman…
+735|Belum ada pengumuman.
+736|Khusus
+737|Terintegrasi (memakai memori PC, lebih lambat)
+738|Lainnya
+739| · disarankan
+740|Kartu grafis mana yang harus dipakai game?
+741|PC ini punya lebih dari satu. Kartu khusus paling kuat; grafis terintegrasi menghemat baterai tetapi membuat game lebih lambat.
+742|Kamu bisa mengubahnya nanti di game: Grafis > Kartu grafis.
+743|Tutup game sebelum prakompilasi (memakai file yang sama).
+744|Game tidak dapat dimulai untuk prakompilasi (kesalahan
+745|Prakompilasi shader dari
+746|Belum ada game yang punya shader tersimpan: mainkan sebentar dulu.
+747|Menghentikan…
+748|Selesai dalam
+749|: semuanya siap untuk kartu grafis ini.
+750|Dihentikan sebelum selesai (yang sudah jadi tetap disimpan).
+751|Terlalu lama sehingga dihentikan. Coba lagi saat PC tidak terlalu sibuk.
+752|Cache shader dimatikan di menu game (Grafis > Lanjutan).
+753|Game tidak sempat memuat shader. Coba lagi.
+754|Game sudah terbuka: tutup lalu coba lagi.
+755|Game tidak dapat dimuat (lihat Periksa instalasi).
+756|Game tertutup karena kesalahan (kode
+757|Tunggu prakompilasi selesai.
+758|Tutup game lebih dulu (memakai file-file ini).
+759|Game ini belum punya shader tersimpan.
+760|Simpan cache shader
+761|Zip tidak dapat dibuat (folder tanpa izin?).
+762|Cache diekspor:
+763|Hapus cache shader dari
+764|?/n/nGunakan hanya jika game menampilkan grafis aneh atau tertutup saat dibuka. Game akan tersendat lagi saat tiap efek muncul pertama kali. Salinannya disimpan di shaders\backup.
+765|Hapus cache shader
+766|Salinan tidak dapat disimpan: tidak ada yang dihapus.
+767|Cache dihapus (salinan di shaders\backup).
+768|Pilih zip shader yang diekspor oleh Alola PC
+769|Zip itu tidak dapat dibaca.
+770|Zip itu terlalu besar untuk sebuah cache shader.
+771|Zip itu tidak dapat dibuka.
+772|Ada file rusak di zip itu: tidak ada yang diganti.
+773|Cache itu untuk
+774|: impor di barisnya.
+775|Zip itu tidak berisi cache shader Alola PC.
+776|Salinan cache saat ini tidak dapat disimpan: tidak ada yang diganti.
+777|File tidak dapat disalin (gunakan cadangan di shaders\backup).
+778|Diimpor:
+779| shader.
+780|/n/nPrakompilasi sekarang? Dengan begitu game terbuka dengan semuanya siap untuk kartu grafis ini.
+781|Impor shader
+783|Vulkan tidak dapat ditanyai
+784|menanyakan…
+785|Prakompilasi agar awal game tidak tersendat.
+786|Prakompilasi semua
+787|Game menyimpan setiap shader yang pernah dipakai dan membangunnya lagi saat dibuka. Setelah pembaruan driver video, pekerjaan itu dimulai dari awal: prakompilasi mengerjakannya sekarang, sebelum kamu bermain. Efek yang belum pernah kamu lihat tetap tersendat sekali; mengimpor cache teman yang sudah lebih jauh mengatasinya.
+788|Membuka game secara tersembunyi…
+789|Menyiapkan
+790|Menutup dan menyimpan…
+791|Belum ada shader tersimpan: akan muncul saat kamu bermain.
+792| shader ·
+793| · diperbarui
+794| · siap untuk kartu ini
+795| · perlu prakompilasi
+796|Hentikan
+797|Hapus cache game ini (salinannya disimpan)
+798|Impor zip shader
+799|Ekspor shader game ini (zip untukmu atau temanmu)
+800|Buka folder shader
+801|Zip yang diekspor berisi data game: berikan hanya kepada orang yang juga memiliki gamenya dan jangan pernah mempublikasikannya (termasuk di issue GitHub).
+802|lebih lama dari 0.5
+803|File itu tidak dapat dibuka.
+804|File itu bukan ROM 3DS (.3ds) atau pembaruan (.cia).
+805|.cia itu bukan pembaruan yang didukung. Untuk saat ini: 1.2 dari Pokémon Ultra Moon, Ultra Sun, Sun, dan Moon.
+806|Pembaruan itu terenkripsi. Gunakan salinan terdekripsi milikmu.
+807|Pembaruan 1.2 Pokémon Ultra Sun
+808|Pembaruan 1.2 Pokémon Moon
+809|Pembaruan 1.2 Pokémon Sun
+810|Pembaruan 1.2 Pokémon Ultra Moon
+811|File itu bukan ROM 3DS (.3ds).
+812|ROM tampaknya rusak (bagian utamanya tidak ditemukan).
+813|ROM itu bukan Pokémon Sun, Moon, Ultra Sun, atau Ultra Moon.
+814|ROM itu terenkripsi. Gunakan salinan terdekripsi milikmu (diambil dari konsolmu).
+815|instalador_motor.exe tidak ditemukan di samping Instalador.exe. Unduh lagi paketnya dan ekstrak semuanya.
+816|Koneksi dengan instalador_motor.exe tidak dapat disiapkan.
+817|instalador_motor.exe tidak dapat mulai dibaca. Tutup program lain lalu coba lagi.
+818|instalador_motor.exe tidak dapat dimulai (diblokir antivirus?).
+819|Pembaruan dibatalkan.
+820|GitHub menjawab
+821|Paket yang diunduh tidak lengkap. Coba lagi.
+822|Paket yang diunduh bukan versi
+823| (melainkan
+824|). Tidak ada yang diinstal.
+825|Unduhan gagal. Periksa koneksimu lalu coba lagi.
+826|Tautan pembaruan tidak dikenal: tidak ada yang diunduh.
+827|Mengunduh versi
+828|Unduhan tidak dapat dimulai.
+829|Folder ini sudah punya versi yang lebih baru (
+830|) daripada paket ini. Tidak ada yang diubah.
+831|Pilih ROM game lebih dulu.
+832|Pembaruan yang dipilih untuk Pokémon
+833|, tetapi ROM-nya
+834|. Pilih pembaruan untuk game yang sama.
+835|Instal dulu Pokémon
+836| di folder ini, atau pilih juga ROM-nya: game dan pembaruan diinstal bersamaan.
+837|Memulai…
+838|Membatalkan…
+839|Penginstal tidak dapat dihentikan: berlanjut sampai selesai (tidak ada yang setengah jadi).
+840|Membatalkan… (yang disalin instalasi ini dihapus)
+841|Pilih pembaruan 1.2 game (.cia, terdekripsi)
+842|File itu adalah ROM: pilih di kolom di atas.
+843|Lokasi instalasi
+844|Instal pembaruan 1.2
+845|Perbarui Pokémon Alola PC
+846|Instal Pokémon Alola PC
+847|versi
+848|Tidak bisa
+849|Folder ini sudah punya versi yang lebih baru
+850|Folder ini sudah versi
+851|Alola PC ditemukan:
+852| di PC ini
+853|Dengan
+854|Pembaruan masuk ke gamenya di folder ini. Save-mu tetap ada.
+855|"Perbarui" memeriksa dan memperbaiki instalasi.
+856|Tidak perlu ROM dan save-mu tetap ada (dicadangkan lebih dulu).
+857|Dengan ROM yang dipilih, gamenya ditambahkan.
+858|Menginstal game dari ROM-mu (hanya sekali) dan mengompilasi kode native di PC ini. Tidak ada isi game yang disertakan.
+859|Telusuri…
+860|ROM game
+861|Opsional: menambahkan game lain
+862|Salinanmu, terdekripsi (.3ds)
+863|Belum dipilih
+864|Pembaruan 1.2 (opsional)
+865|.cia terdekripsi dari game yang sama. Tanpa itu, game tetap 1.0.
+866|Instal ke
+867|Folder yang berisi game
+868|Folder baru atau yang berisi game
+869|Butuh beberapa detik dan sekitar 300 MB ruang kosong. Jika kode native harus dibuat ulang: beberapa menit dan sekitar 2 GB.
+870|Butuh sekitar 6 GB ruang kosong selama instalasi (3,6 GB setelahnya). Sekitar 8 menit per game.
+871|Diperbarui
+872|Terpasang
+873|Menginstal…
+874|Detail
+875|Instal
+876|Batal
+877|Buka launcher
+878|Instalasi belum selesai. Batalkan dan tutup?/n/n(yang sudah disalin instalasi ini dihapus; yang sudah ada di folder tetap seperti semula)
+879|Penginstal
+880|Tidak dapat membuka
+881| (tidak ada, atau diblokir antivirus). Buka foldernya lalu coba lagi.
+882|Game terpasang. Sekarang pembaruan 1.2.
+883|Selesai. Save-mu tetap ada.
+884|Selesai. ROM asli sekarang bisa disimpan.
+885|2/2 · Menginstal pembaruan 1.2…
+886|instalador_motor.exe berhenti sebelum selesai (kode
+887|Penginstal versi baru tidak dapat dibuka.
+888|Penginstal — Pokémon Alola PC
+889|Mengompilasi: 97 dari 164 bagian
+890|Geser ke atas
+891|Geser ke bawah
+892|Geser ke kiri
+893|Geser ke kanan
+894|Langkah lebih besar (tahan)
+895|Layar yang digeser panah
+896|Ratakan tengah mendatar
+897|Ratakan tengah tegak
+898|Layar bawah lebih transparan
+899|Layar bawah lebih pekat
+900|Layar di bawah mouse memenuhi jendela
+901|Layar mana yang di depan
+902|Sembunyikan salah satu layar
+903|Potong (tahan dan seret)
+904|Hapus potongan
+905|Daftar kontrol
+906|Simpan
+907|Maju
+908|Mundur
+909|Naik
+910|Turun
+911|Lebih cepat (tahan)
+912|Putar ke kiri
+913|Putar ke kanan
+914|Putar ke atas
+915|Putar ke bawah
+916|Tampilkan / sembunyikan antarmuka
+917|Kembali ke kamera game
+918|Hijau kebiruan
+919|Koral
+920|Biru
+921|Ungu
+922|Hijau
+923|Merah muda
+924|Emas
+925|Beranda
+926|Grafis
+927|Layar
+928|Suara
+929|Kontrol
+930|Save
+931|Tampilan
+932|Pencapaian
+933|Tentang
+934|Tidak ada
+936|Bikubik
+940|Mengikuti game
+941|Piksel
+942|Halus
+943|Berdampingan
+944|Berdampingan (penuh)
+945|Anaglif
+947|Interlaced terbalik
+948|Bertumpuk
+949|Layar tunggal
+950|Besar + kecil
+951|Hibrida
+952|Asli
+957|Regangkan
+958|Kanan atas
+959|Kanan tengah
+960|Kanan bawah
+961|Kiri atas
+962|Kiri tengah
+963|Kiri bawah
+964|Di atas yang besar
+965|Di bawah yang besar
+966|Hitam
+967|Abu-abu tua
+968|Biru malam
+969|Merah anggur
+970|Derau (simulasi)
+971|Mikrofon asli
+972|HLE (cepat)
+973|LLE (akurat)
+974|LLE multithread
+975|Sama
+980|Stik kanan
+981|Intip layar bawah (tahan)
+982|Sedikit
+983|Sedang
+984|Banyak
+985|Beta: berfungsi, tetapi masih disempurnakan; mungkin ada bug.
+986|Tidak stabil: bisa crash atau bermasalah; simpan di dalam game sebelum memakainya.
+987|Eksperimental: sebuah uji coba; bisa berubah atau hilang di versi berikutnya.
+988|Baru di versi ini.
+989|Perjalanan dimulai
+990|Jadilah Pokémon Trainer resmi di Alola
+991|Tangkapan pertama
+992|Tangkap Pokémon pertamamu
+993|Trial Ilima
+994|Selesaikan trial Captain Ilima (Normalium Z)
+995|Grand trial Melemele
+996|Kalahkan Kahuna Hala dan selesaikan trial Melemele
+998|Dapatkan Ride Pager dan panggil Tauros untuk pertama kali
+999|Trial Lana
+1000|Selesaikan trial Captain Lana (Waterium Z)
+1001|Trial Kiawe
+1002|Selesaikan trial Captain Kiawe (Firium Z)
+1003|Trial Mallow
+1004|Selesaikan trial Captain Mallow (Grassium Z)
+1005|Tim lengkap
+1006|Miliki 6 Pokémon dalam timmu
+1007|Berlayar
+1008|Buka Lapras untuk menyeberangi laut
+1009|Grand trial Akala
+1010|Kalahkan Kahuna Olivia dan selesaikan trial Akala
+1011|Trial Sophocles
+1012|Selesaikan trial Captain Sophocles (Electrium Z)
+1013|Trial Acerola
+1014|Selesaikan trial Captain Acerola (Ghostium Z)
+1015|Grand trial Ula'ula
+1016|Kalahkan Kahuna Nanu dan selesaikan trial Ula'ula
+1017|Partner berevolusi
+1018|Bawa Pokémon awalmu ke wujud terakhirnya
+1019|Terbang
+1020|Buka Charizard untuk terbang antarpulau
+1021|Semua tunggangan
+1022|Buka ketujuh tunggangan Ride Pager
+1023|Trial Mina
+1024|Selesaikan trial Captain Mina (Fairium Z)
+1025|Trial Vast Poni Canyon
+1026|Selesaikan trial Vast Poni Canyon (Dragonium Z)
+1027|Di balik Ultra Wormhole
+1028|Lewati Ultra Wormhole untuk pertama kali
+1029|Grand trial Poni
+1030|Kalahkan Kahuna Hapu dan selesaikan trial Poni
+1031|Legenda di sampul
+1032|Tangkap Pokémon legendaris di gamemu (Solgaleo atau Lunala)
+1033|Cahaya Ultra Megalopolis
+1034|Kalahkan Ultra Necrozma (Ultranecrozium Z)
+1035|Juara Alola
+1036|Selesaikan island challenge dan menangi Pokémon League
+1037|Buka semua pencapaian lain di game ini
+1038|Secepat kilat
+1039|Kalahkan seorang Trainer dalam waktu kurang dari 30 detik
+1040|Tanpa goresan
+1041|Kalahkan seorang Trainer tanpa satu pun Pokémon-mu pingsan
+1042|Melawan segala rintangan
+1043|Menangi pertarungan dengan Struggle
+1044|Menang sambil menahan sakit
+1045|Menangi pertarungan dengan salah satu Pokémon-mu keracunan, terbakar, lumpuh, tertidur, atau membeku
+1046|Trainer yang tekun
+1047|Naikkan Pokémon-mu total 50 level (dihitung sejak tantangan ini ada)
+1049|Temui Pokémon shiny
+1050|Tur tempat tidur
+1051|Berbaringlah di tempat tidur Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu, dan Lusamine
+1052|Raja piruet
+1053|Berputar 100 kali di Festival Plaza
+1054|Penggemar malasada
+1055|Makan 10 kali di Malasada Shop
+1057|Menangi 20 pertarungan beruntun di Battle Tree
+1058|Raja Mantine Surf
+1059|Raih 3.000 BP dalam satu kali Mantine Surf
+1060|Penjelajah wormhole
+1061|Tempuh 3.000 tahun cahaya atau lebih di Ultra Wormhole
+1062|Kualitas ultra
+1063|Kualitas
+1064|Seimbang
+1065|Ultra ringan
+1066|Semua
+1067|Terbuka
+1068|Tersisa
+1069|Tantangan
+1070|Main
+1071|Buka ROM…
+1072|Instal game…
+1073|Folder game
+1074|Game
+1075|Save dan cadangan
+1076|Pembaruan
+1077|Pengaturan
+1078|Yang baru
+1079|Mod
+1080|Tangkapan layar
+1081|Shader
+1083| (batas %d%%)
+1084|Layar: %d FPS  ·  game: %d  ·  %d%%
+1085|  (batas %d%%)
+1086| - layar kedua
+1087|ROM 3DS (*.3ds;*.cci;*.cxi;*.cia)/0*.3ds;*.cci;*.cxi;*.cia/0Semua file/0*.*/0
+1088|Pilih ROM-mu (terdekripsi): Pokémon
+1089|terintegrasi
+1090|khusus
+1092|lainnya
+1093|PC ini juga punya {1}: ganti di Grafis > Kartu grafis
+1094|Sepertinya kamu memakai grafis terintegrasi ({1}). Lambat? Coba resolusi 1x-2x dan 30 FPS
+1095|Memori kartu grafismu tampaknya sedikit ({1}). Tersendat? Turunkan resolusi internal
+1096|Memori kartu grafismu hampir penuh ({1} dari {2}). Turunkan resolusi internal
+1097|ROM 3DS (*.3ds; *.cci)/0*.3ds;*.cci/0Semua file/0*.*/0
+1098|Pembaruan 3DS (*.cia)/0*.cia/0Semua file/0*.*/0
+1099|Circle Pad pelan
+1100|Pilih ROM game di PC-mu (.3ds, terdekripsi) dan mainkan langsung dari sana, tanpa menginstal.
+1101|Membuka penginstal: menginstal game dari ROM-mu dan menyiapkannya untuk PC ini (lebih cepat daripada membuka ROM).
+1102|Membuka jendela untuk memilih file atau folder di PC-mu.
+1103|Sedang berlangsung: tunggu sampai selesai.
+m1|Instalasi dibatalkan.
+m2|Pembatalan datang setelah penggantian file: instalasi diselesaikan agar tidak setengah jadi.
+m3|File itu bukan ROM 3DS (.3ds).
+m4|ROM tampaknya rusak (bagian utamanya tidak ditemukan).
+m5|ROM itu bukan Pokémon Sun, Moon, Ultra Sun, atau Ultra Moon (kode game {1}).
+m6|ROM itu terenkripsi. Gunakan salinan terdekripsi milikmu (diambil dari konsolmu).
+m7|Game atau launcher di folder ini sedang terbuka. Tutup keduanya lalu coba lagi.
+m8|Folder tidak dapat dikunci untuk diperbarui (kesalahan Windows {1}).
+m9|Pembaruan lain untuk folder ini sedang berjalan (launcher?). Tunggu sampai selesai.
+m10|Pembaruan sebelumnya untuk folder ini terputus dan tidak dapat diselesaikan. Tutup game dan launcher (serta antivirus, jika menahan file) lalu coba lagi. Tidak ada yang dihapus.
+m11|Paket penginstal tidak lengkap (tidak ada: {1}). Unduh lagi paketnya dan ekstrak semuanya sebelum membuka Instalador.exe. Tidak ada yang diubah.
+m12|Save {1} tidak dapat dibaca ({2}): tidak ada yang diganti.
+m13|Save {1} tidak dapat dicadangkan (disk penuh atau folder tanpa izin?): tidak ada yang diganti.
+m14|Cadangan save {1}: {2}
+m15|Program di folder ini sudah sama dengan paket ini.
+m16|Program di folder ini ({1}) lebih baru daripada paket ini ({2}): tetap dipakai.
+m17|Menyalin program: {1} dari {2} file
+m18|File tidak dapat diganti ({1}); versi sebelumnya tetap dipakai. Tutup game dan launcher (serta antivirus, jika menahan file) lalu coba lagi.
+m19|Penggantian file gagal ({1}) dan beberapa file lama belum kembali. File-file itu tetap disimpan: tutup game, launcher, dan antivirus lalu buka lagi penginstal (atau launcher) untuk menyelesaikan pemulihan.
+m20|Program disalin.
+m21|Program {1} disalin ({2} file baru atau berubah).
+m22|Kompilator tidak ditemukan (folder "compilador" di samping penginstal). Unduh lagi paketnya dan ekstrak semuanya sebelum membuka Instalador.exe.
+m23|Membaca kode game...
+m24|Pembacaan kode gagal (kode {1}):
+m25|Menerjemahkan kode game ke C (sekitar 1 menit)...
+m26|Penerjemahan gagal (kode {1}):
+m27|Kompilator gagal pada {1}:
+m28|Mengompilasi: {1} dari {2} bagian
+m29|Menautkan pustaka native...
+m30|Penautan gagal:
+m31|Pustaka native tidak lengkap. Instal lagi.
+m32|Pustaka native selesai dikompilasi.
+m33|Pustaka native selesai dikompilasi:
+m34|Peringatan: pintasan di desktop tidak dapat dibuat ({1}). Buka game dengan "Pokemon Alola PC.exe" di folder instalasi.
+m35|Ruang kosong tidak cukup: {1} GB (perlu {2} GB).
+m36|Kompilator:
+m37|ROM berakhir lebih cepat dari yang diharapkan.
+m38|Menyalin game: {1} dari {2} GB
+m39|Game disalin.
+m40|Menempatkan game...
+m41|{1} siap dalam {2} mnt.
+m42|Selesai!
+m43|Instalasi selesai dalam {1} mnt. Untuk bermain: buka "Pokemon Alola PC" (pintasan di desktop) dan pilih {2}.
+m44|Tidak ada instalasi Alola PC di folder ini.
+m45|Instalasi ditemukan: versi {1}, dengan {2}
+m46|Folder ini sudah punya versi yang lebih baru ({1}) daripada paket ini ({2}). Tidak ada yang diubah.
+m47|Program tidak dapat diperbaiki dari foldernya sendiri:
+m48|Unduh paket versi ini dan jalankan Instalador.exe di dalamnya untuk memperbaiki.
+m49|Ruang kosong tidak cukup untuk membuat ulang: {1} GB (perlu {2} GB). Tidak ada yang diubah.
+m50|Membuat ulang kode native {1} (dari game yang terpasang)...
+m51|{1}: kode native baru.
+m52|Pembaruan selesai dalam {1} mnt. Save-mu tetap ada.
+m53|File itu bukan .cia 3DS.
+m54|File itu bukan .cia 3DS (atau terenkripsi).
+m55|.cia itu bukan pembaruan yang didukung (program {1}). Untuk saat ini: 1.2 dari Ultra Moon, Ultra Sun, Sun, dan Moon.
+m56|Pembaruan itu terenkripsi. Gunakan salinan terdekripsi milikmu.
+m57|Itu versi pembaruan yang lain (v{1}); yang didukung adalah {2} (v{3}).
+m58|Pembaruan: {1} {2}
+m59|Instal {1} dulu (ROM game), lalu pembaruannya.
+m60|Program di folder ini terlalu lama untuk menginstal pembaruan: perbarui Alola PC dulu.
+m61|Menginstal pembaruan ke dalam game...
+m62|Pemasangan pembaruan gagal (kode {1}).
+m63|Menempatkan kode native pembaruan...
+m64|{1} {2} terpasang dalam {3} mnt. Save-mu tetap ada.
+m65|Pintasan "Pokemon Alola PC" dibuat di desktop.
+m66|Pintasan di desktop tidak dapat dibuat.
+m67|File tidak ditemukan:
+m68|Tidak ada izin untuk memakai "{1}". Jika game atau launcher terbuka, tutup lalu coba lagi; jika tidak, pilih folder lain (misalnya di dalam Dokumen).
+m69|Kesalahan saat membaca atau menulis file:
+1104|Hapus garis tepi
+1105|Menghapus garis gelap yang digambar game di sekeliling karakter dan Pokémon

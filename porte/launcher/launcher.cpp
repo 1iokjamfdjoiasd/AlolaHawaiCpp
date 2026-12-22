@@ -32,6 +32,7 @@
 #include "../jogos.h"
 #include "../versao.h"     // (03/12) the port's version
 #include "../atualiza.h"   // (03/12) a newer release on GitHub?
+#include "../idiomas/idiomas.h"
 #include "fluent.h"        // (10/12, v0.6) the Windows 11 look
 #define PORTE_CANAL_W L"" PORTE_CANAL
 
@@ -77,8 +78,11 @@ HFONT fTitulo, fNome, fTexto, fPeq, fBotao;
 enum { BT_JOGAR, BT_ROM, BT_INSTALAR, BT_PASTA, BT_N };
 RECT gBt[BT_N];
 // (23/11) English by default; Portuguese only when the game's menu was set to it (idioma=0 in the game's config.ini)
-bool gEN = true;
-const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return gEN ? en : pt; }
+// (21/12) fifteen languages (idiomas/idiomas.h): the others are looked up by the English text
+int gLang = Idiomas::EN;
+bool EN() { return gLang != Idiomas::PT; }
+const wchar_t* Tr(const wchar_t* t) { return Idiomas::AchaW(t, gLang); }   // (a text already chosen by EN() ? english : portuguese)
+const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return EN() ? Tr(en) : pt; }
 const wchar_t* kBtPt[BT_N] = { L"Jogar", L"Abrir ROM…", L"Instalar jogo…", L"Pasta do jogo" };
 const wchar_t* kBtEn[BT_N] = { L"Play", L"Open ROM…", L"Install game…", L"Game folder" };
 
@@ -611,7 +615,7 @@ void AbrePainelBackups(HWND w)
 std::wstring NomeBackup(const std::wstring& f)
 {
     if (f.size() < 20) return f;
-    std::wstring s = f.substr(11, 2) + L"/" + f.substr(9, 2) + L"/" + f.substr(5, 4) + L"   " + f.substr(14, 2) + L":" + f.substr(16, 2) + L":" + f.substr(18, 2);
+    std::wstring s = (EN() ? f.substr(5, 4) + L"-" + f.substr(9, 2) + L"-" + f.substr(11, 2) : f.substr(11, 2) + L"/" + f.substr(9, 2) + L"/" + f.substr(5, 4)) + L"   " + f.substr(14, 2) + L":" + f.substr(16, 2) + L":" + f.substr(18, 2);
     if (f.find(L"antes_atualizar") != std::wstring::npos) s += T(L"   ·   antes de atualizar", L"   ·   before an update");
     else if (f.find(L"antes_restaurar") != std::wstring::npos) s += T(L"   ·   antes de restaurar", L"   ·   before a restore");
     return s;
@@ -857,7 +861,7 @@ std::vector<std::pair<bool, std::wstring>> VerificarItens()
     {
         wchar_t b[96];
         swprintf(b, 96, T(L"Espaço livre no disco: %.1f GB", L"Free disk space: %.1f GB"), livre.QuadPart / 1073741824.0);
-        if (!gEN) for (wchar_t* q = b; *q; q++) if (*q == L'.') *q = L',';   // 359,1 GB
+        if (Idiomas::Virgula(gLang)) for (wchar_t* q = b; *q; q++) if (*q == L'.') *q = L',';   // 359,1 GB
         if (livre.QuadPart < (1ull << 30)) mal(std::wstring(b) + T(L" (pouco: libere espaço)", L" (low: free some space)"));
         else bom(b);
     }
@@ -1095,7 +1099,7 @@ std::wstring EstadoJogo(const Card& c, Cor& cor, wchar_t& ic)
         wchar_t b[64];
         swprintf(b, 64, T(L"Instalado · %.2f GB", L"Installed · %.2f GB"), c.gb);
         std::wstring s = b;
-        if (!gEN) std::replace(s.begin(), s.end(), L'.', L',');   // 3,45 GB
+        if (Idiomas::Virgula(gLang)) std::replace(s.begin(), s.end(), L'.', L',');   // 3,45 GB
         ic = 0xE73E;
         cor = Fluent::Ok();
         if (c.v12)   // (v0.7) the version: "1.2" with its native code; without it this install runs the base game (11/12)
@@ -1191,7 +1195,7 @@ void PaginaJogos(float px, float pw, float y, float H)
     for (size_t k = 0; k < bs.size(); k++)
     {
         const B& b = bs[k];
-        const std::wstring t = (gEN ? kBtEn : kBtPt)[b.id];
+        const std::wstring t = Tr((EN() ? kBtEn : kBtPt)[b.id]);
         float bw = std::max(b.prim ? 130.f : 0.f, Fluent::Largura(t, 14) + 48);
         const float resto = 46.f * (float)(bs.size() - k - 1);   // the next ones, at least as icons
         const bool soIcone = !b.prim && bx + bw + resto > limite;
@@ -1350,8 +1354,10 @@ void LinhaConfig(float px, float pw, float y, wchar_t ic, const std::wstring& ti
 {
     Ret(px, y, pw, h, 4, Fluent::Cartao(), Fluent::Borda());
     Icone(ic, px + 16, y, 16, TxPri(), 32, h);
-    Txt(tit, px + 62, y + h / 2 - 21, pw - reserva, 22, 14, Fluent::NORMAL, TxPri());
-    Txt(sub, px + 62, y + h / 2 + 1, pw - reserva, 20, 12, Fluent::NORMAL, TxSec());
+    const bool duas = Fluent::Largura(sub, 12) > pw - reserva;   // (22/12) the privacy sentence was cut in all the languages: two lines
+    Txt(tit, px + 62, y + h / 2 - (duas ? 29 : 21), pw - reserva, 22, 14, Fluent::NORMAL, TxPri());
+    if (duas) Txt(sub, px + 62, y + h / 2 - 6, pw - reserva, 34, 12, Fluent::NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+    else Txt(sub, px + 62, y + h / 2 + 1, pw - reserva, 20, 12, Fluent::NORMAL, TxSec());
 }
 // a segmented choice (the options side by side, the chosen one in the accent colour), right-aligned at xr
 void Segmento(float xr, float y, const std::vector<std::wstring>& ops, int sel, int idBase)
@@ -1400,7 +1406,7 @@ void PaginaAtualizacoes(float px, float pw, float y, float)
     y += 134;
     LinhaConfig(px, pw, y, 0xE946, T(L"Versão instalada", L"Installed version"), std::wstring(kVersao) + L" · " PORTE_CANAL_W);
     Txt(T(L"O jogo, o launcher e o instalador têm sempre a mesma versão", L"The game, the launcher and the installer always share one version"),
-        px + pw - 420, y, 400, 68, 12, Fluent::NORMAL, TxTer(), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        px + pw - 500, y, 480, 68, 12, Fluent::NORMAL, TxTer(), DWRITE_TEXT_ALIGNMENT_TRAILING);
     y += 72;
     LinhaConfig(px, pw, y, 0xE895, T(L"Procurar ao abrir o launcher", L"Look for updates when the launcher opens"),
                 T(L"Só consulta se existe versão nova: nada sobre você é enviado.", L"It only asks whether a newer version exists: nothing about you is sent."));
@@ -1423,7 +1429,7 @@ void PaginaConfig(float px, float pw, float y, float)
     Segmento(px + pw - 16, y + 18, { T(L"Sistema", L"System"), T(L"Claro", L"Light"), T(L"Escuro", L"Dark") }, gTema, 90);
     y += 72;
     LinhaConfig(px, pw, y, 0xE775, T(L"Idioma", L"Language"), T(L"Vale também para o jogo e o instalador", L"Also used by the game and the installer"));
-    Segmento(px + pw - 16, y + 18, { L"Português", L"English" }, gEN ? 1 : 0, 93);
+    Botao(px + pw - 186, y + 17, 170, 34, Idiomas::kNome[gLang], false, 93, 0xE70D);   // (opens the list)
     y += 86;
     Txt(T(L"Ao jogar", L"When playing"), px, y, pw, 22, 14, Fluent::SEMI, TxPri());
     y += 30;
@@ -1441,10 +1447,23 @@ void PaginaConfig(float px, float pw, float y, float)
     Fluent::Chave(px + pw - 64, y + 24, gTele == 1, 30);
 }
 
+// what the balloon says over a text that ends in "…"
+const wchar_t* ExplicaReticencias(const std::wstring& s)
+{
+    if (s == Tr((EN() ? kBtEn : kBtPt)[BT_ROM]))
+        return T(L"Escolhe a ROM do jogo no seu PC (.3ds, descriptografada) e joga direto dela, sem instalar.",
+                 L"Choose the game's ROM on your PC (.3ds, decrypted) and play straight from it, without installing.");
+    if (s == Tr((EN() ? kBtEn : kBtPt)[BT_INSTALAR]))
+        return T(L"Abre o instalador: ele instala o jogo a partir da sua ROM e prepara tudo para este PC (roda mais rápido do que abrir a ROM).",
+                 L"Opens the installer: it installs the game from your ROM and prepares it for this PC (runs faster than opening the ROM).");
+    return T(L"Em andamento: espere terminar.", L"In progress: wait for it to finish.");
+}
 void Desenha(float W, float H)
 {
+    Fluent::gExplica = ExplicaReticencias;
     using namespace Fluent;
     gAlvos.clear();
+    gCortados.clear();
     gDicaIcone.clear();
     if (gMica) RT->Clear(D2D1::ColorF(0, 0, 0, 0));
     else RT->Clear(F(Fundo()));
@@ -1473,7 +1492,7 @@ void Desenha(float W, float H)
         if (s || hv) Ret(8, y, navW - 16, 38, 4, s ? Sutil() : SutilHv());
         if (s) Ret(8, y + 11, 3, 16, 1.5f, gAcc);
         Icone(kIc[i], 22, y, 15, TxPri(), 38);
-        Txt((gEN ? kTitEn : kTitPt)[i], 60, y, navW - 100, 38, 14, NORMAL, TxPri());
+        Txt(Tr((EN() ? kTitEn : kTitPt)[i]), 60, y, navW - 100, 38, 14, NORMAL, TxPri());
         if (i == 2 && !gNovaVersao.empty()) Ret(navW - 36, y + 15, 8, 8, 4, gAcc);   // (a new version: a dot, like Windows Update)
         if (i == 9 && (Shaders::DriverMudou() || Shaders::Rodando())) Ret(navW - 36, y + 15, 8, 8, 4, Shaders::Rodando() ? gAcc : Fluent::AvisoIc());
         Regiao(8, y, navW - 16, 38, 60 + i);
@@ -1484,7 +1503,7 @@ void Desenha(float W, float H)
     // the content layer (rounded top-left corner, like Windows Settings)
     Ret(navW, 0, W - navW + 20, H + 20, 8, Camada(), BordaClara());
     const float px = navW + 36, pw = W - navW - 72;
-    Txt((gEN ? kTitEn : kTitPt)[gNav], px, 26, pw, 44, 28, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
+    Txt(Tr((EN() ? kTitEn : kTitPt)[gNav]), px, 26, pw, 44, 28, SEMI, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, &gFonteD);
     const float y0 = 86;
     if (gNav == 0) PaginaJogos(px, pw, y0, H);
     else if (gNav == 1) PaginaSaves(px, pw, y0, H);
@@ -1509,6 +1528,7 @@ void Desenha(float W, float H)
     if (gPergunta)
     {
         gAlvos.clear();
+        gCortados.clear();   // (what is under the dialog does not answer)
         Ret(0, 0, W, H, 0, C(0x000000, gEscuro ? 0.45f : 0.3f));
         const float dw = std::min(540.f, W - 64), dh = 286;
         const float dx = (W - dw) / 2, dy = (H - dh) / 2;
@@ -1533,6 +1553,7 @@ void Desenha(float W, float H)
         Botao(dx + 24, fy + 24, bw, 34, T(L"Sim", L"Yes"), true, 20);
         Botao(dx + 24 + bw + 8, fy + 24, bw, 34, T(L"Não", L"No"), false, 21);
     }
+    Balao(W, H);   // (22/12) the whole text of what is cut under the mouse
 }
 
 void Pintar(HWND w)
@@ -1568,9 +1589,10 @@ void AplicaTema(HWND w)
     else if (gTema == 2) Fluent::gEscuro = true;
     Fluent::AplicaJanela(w);
 }
-// (v0.6) the language is the game's (config.ini idioma=0 Portuguese, 1 English): the game and the installer follow it
-void GravaIdioma(bool en)
+// (v0.6) the language is the game's (config.ini idioma=: idiomas.h): the game and the installer follow it
+void GravaIdioma(int lang)
 {
+    const std::string linha = "idioma=" + std::to_string(lang);
     const std::wstring p = AppData() + L"config.ini";
     std::vector<std::string> linhas;
     bool achou = false;
@@ -1580,12 +1602,12 @@ void GravaIdioma(bool en)
         for (std::string l; std::getline(f, l);)
         {
             if (!l.empty() && l.back() == 13) l.pop_back();
-            if (l.rfind("idioma=", 0) == 0) { l = en ? "idioma=1" : "idioma=0"; achou = true; }
+            if (l.rfind("idioma=", 0) == 0) { l = linha; achou = true; }
             linhas.push_back(l);
         }
         if (f.bad()) return;
     }
-    if (!achou) linhas.push_back(en ? "idioma=1" : "idioma=0");
+    if (!achou) linhas.push_back(linha);
     SHCreateDirectoryExW(nullptr, SemBarra(AppData()).c_str(), nullptr);
     const std::wstring tmp = p + L".launcher.tmp";
     {
@@ -1594,6 +1616,20 @@ void GravaIdioma(bool en)
         if (!f.good()) { f.close(); DeleteFileW(tmp.c_str()); return; }
     }
     if (!MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
+}
+// Configurações > Idioma: the fifteen languages, each with its own name
+void EscolheIdioma(HWND w)
+{
+    HMENU m = CreatePopupMenu();
+    for (int i = 0; i < Idiomas::N; i++) AppendMenuW(m, MF_STRING | (i == gLang ? MF_CHECKED : 0), 1 + i, Idiomas::kNome[i]);
+    POINT p;
+    GetCursorPos(&p);
+    const int r = (int)TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_NONOTIFY, p.x, p.y, 0, w, nullptr);
+    DestroyMenu(m);
+    if (r <= 0 || r - 1 == gLang) return;
+    gLang = r - 1;
+    Fluent::gLocal = Idiomas::Local(gLang);
+    GravaIdioma(gLang);
 }
 void ProcuraAtualizacao(HWND w)
 {
@@ -1621,10 +1657,10 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     case WM_ERASEBKGND: return 1;
     case WM_DPICHANGED:
     {
-        gDpi = HIWORD(wp);
+        RECT r = *(const RECT*)lp;
+        gDpi = Fluent::CabeNaTela(r, HIWORD(wp), 960, 660, false);
         gS = gDpi / 96.f;
-        const RECT* r = (const RECT*)lp;
-        SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(w, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
@@ -1644,12 +1680,14 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     case WM_MOUSEMOVE:
     {
         const int h = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-        if (h != gHover) { gHover = h; InvalidateRect(w, nullptr, FALSE); }
+        const bool balao = Fluent::MouseEm(GET_X_LPARAM(lp) * 96.f / gDpi, GET_Y_LPARAM(lp) * 96.f / gDpi);
+        if (h != gHover || balao) { gHover = h; InvalidateRect(w, nullptr, FALSE); }
         TRACKMOUSEEVENT t { sizeof(t), TME_LEAVE, w, 0 };
-        TrackMouseEvent(&t);
+        static const bool semSaida = getenv("LAUNCHER_SEM_SAIDA") != nullptr;   // (test aid: mouse messages with the real cursor elsewhere)
+        if (!semSaida) TrackMouseEvent(&t);
         return 0;
     }
-    case WM_MOUSELEAVE: gHover = -1; Fluent::gPress = -1; InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_MOUSELEAVE: gHover = -1; Fluent::MouseEm(-1, -1); Fluent::gPress = -1; InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_LBUTTONDOWN:
         Fluent::gPress = Acerto(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         SetCapture(w);
@@ -1750,7 +1788,7 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         else if (h == 85) { gChecarAoAbrir = !gChecarAoAbrir; Salvar(); }
         else if (h == 86) ShellExecuteW(w, L"open", L"https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases", nullptr, nullptr, SW_SHOWNORMAL);
         else if (h >= 90 && h <= 92) { gTema = h - 90; Salvar(); AplicaTema(w); }
-        else if (h == 93 || h == 94) { gEN = h == 94; GravaIdioma(gEN); SetWindowTextW(w, L"Pokémon Alola PC"); }
+        else if (h == 93) EscolheIdioma(w);
         else if (h == 95) { gFecharAoJogar = !gFecharAoJogar; Salvar(); }
         else if (h >= 10 && h < 20) Acao(w, h - 10);
         if (IsWindow(w)) InvalidateRect(w, nullptr, FALSE);
@@ -1896,16 +1934,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         gCards[i].regiao = kOrdem[i].reg;
         gCards[i].cor = kOrdem[i].cor;
     }
-    // language: the game's own setting (shared by the four games); no file or no "idioma=0" = English
+    // language: the game's own setting (shared by the four games); never chosen = Windows' (when it is one of the new ones) or English
+    gLang = Idiomas::DoSistema();
     {
         wchar_t ad[MAX_PATH * 2] = L"";
         if (GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH * 2))
         {
             std::ifstream f((std::wstring(ad) + L"\\Pokemon Ultra Moon\\config.ini").c_str());
             for (std::string l; std::getline(f, l);)
-                if (l.rfind("idioma=", 0) == 0) gEN = l.substr(7) != "0";
+                if (l.rfind("idioma=", 0) == 0) gLang = Idiomas::Valido(atoi(l.c_str() + 7));
         }
-        if (const char* lg = getenv("LAUNCHER_LANG")) gEN = std::string(lg) != "pt";   // test aid
+        if (const char* lg = getenv("LAUNCHER_LANG")) gLang = Idiomas::DaSigla(lg);   // test aid
+        Fluent::gLocal = Idiomas::Local(gLang);
     }
     Carregar();
     Atualizar();
@@ -2012,7 +2052,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     gS = gDpi / 96.f;
     HWND w = CreateWindowExW(0, wc.lpszClassName, L"Pokémon Alola PC", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                              MulDiv(1180, (int)gDpi, 96), MulDiv(780, (int)gDpi, 96), nullptr, nullptr, inst, nullptr);
-    gDpi = (float)GetDpiForWindow(w);
+    {
+        RECT r;
+        GetWindowRect(w, &r);
+        const float d = (float)GetDpiForWindow(w);
+        r.right = r.left + MulDiv(1180, (int)d, 96);
+        r.bottom = r.top + MulDiv(780, (int)d, 96);
+        gDpi = Fluent::CabeNaTela(r, d, 960, 660, true);
+        gS = gDpi / 96.f;
+        SetWindowPos(w, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     // (21/12, test aid) LAUNCHER_TESTE_PLACA=1: only the question "which card?" (with LAUNCHER_SIM: no window, the
     // recommended card), its answer and the config.ini keys go to LAUNCHER_TESTE_SAIDA; then it quits
     if (getenv("LAUNCHER_TESTE_PLACA"))
@@ -2044,6 +2093,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     {
         if (getenv("LAUNCHER_SEL")) gSel = std::clamp(atoi(getenv("LAUNCHER_SEL")), 0, 3);
         if (getenv("LAUNCHER_HOVER")) gHover = atoi(getenv("LAUNCHER_HOVER"));
+        if (const char* mo = getenv("LAUNCHER_MOUSE")) sscanf(mo, "%f,%f", &Fluent::gMouseX, &Fluent::gMouseY);   // (22/12) test aid: the balloon
         if (getenv("LAUNCHER_BACKUPS")) AbrePainelBackups(w);   // (03/12) test aid: the restore panel
         if (const char* pc = getenv("LAUNCHER_FOTO_PRECOMP"))   // (0.9) test aid: a precompile running "<game> <phase> <left> <total>"
             sscanf(pc, "%d %d %d %d", &Shaders::gRodando, &Shaders::gFase, &Shaders::gRest, &Shaders::gTotal);

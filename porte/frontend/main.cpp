@@ -110,6 +110,7 @@ static const int kDefaultTheme = 1;                 // the red "Y" theme
 static const unsigned kGameTitleLow = 0x00055D00;   // Pokémon X
 static const int kDefaultTheme = 0;                 // the blue "X" theme
 #endif
+#include "../idiomas/idiomas.h"   // (after PORTE_GAME_LETTER: one of the texts has the name of the game)
 static const char* kGameName = "Pokémon " PORTE_GAME_LETTER;
 #if defined(PORTE_RECOMP_ON)
 static const char* kVersion = "Pokémon Alola PC " PORTE_VERSAO " (recompiled code)";   // (04/12, v0.3) versao.h
@@ -163,7 +164,11 @@ static std::string DataDir()
     return Narrow(full);
 }
 
-static void OpenPath(const std::string& p) { ShellExecuteW(nullptr, L"open", Widen(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+static void OpenPath(const std::string& p)
+{
+    if (getenv("PORTE_HIDDEN")) { fprintf(stderr, "teste: abriria %s\n", p.c_str()); return; }   // (background tests never open windows)
+    ShellExecuteW(nullptr, L"open", Widen(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
 
 // ---------------------------------------------------------------------------
 // settings of this frontend (config.ini, key=value) + the Azahar ones we expose
@@ -255,6 +260,7 @@ struct Config
     int sharpness = 0;           // picture sharpening, % (0..100)
     bool fxaa = false;           // FXAA on the game picture
     bool semBorrao = true;       // (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon)
+    bool semContorno = false;    // (22/12) Gráficos > Remover contornos
     bool textosNitidos = true;   // (21/12, 0.9) Gráficos > Texturas > Textos nítidos: the filters skip the font sheet
     bool autoBudget = true;      // interpolation: lower the extra pictures when the game falls behind
     bool autoSaveExit = false;   // save state "automático" (slot 11) when the game is closed
@@ -352,8 +358,14 @@ static std::string TeclaNome(int t)   // (friendly names: arrows, Enter, Shift, 
     return n && *n ? n : "?";
 }
 
-static bool EN() { return gCfg.lang == 1; }
-static std::string BtnName(int b) { return b == B_Count - 1 && EN() ? std::string("Circle Pad slow") : std::string(kBtnName[b]); }
+// (21/12) English, or one of the languages looked up from the English text (idiomas/idiomas.h)
+static bool EN() { return gCfg.lang != Idiomas::PT; }
+static std::string Tr(const char* t)   // (a text already chosen by EN() ? english : portuguese)
+{
+    if (const std::string_view* x = Idiomas::Acha(t, gCfg.lang)) return std::string(*x);
+    return t;
+}
+static std::string BtnName(int b) { return b == B_Count - 1 && EN() ? Tr("Circle Pad slow") : std::string(kBtnName[b]); }
 static float gMuteSaved = -1;      // the player's volume while a "mute" option silences the game (-1 = not muted)
 static int gResBeforeTurbo = -1;
 // (v0.8) Tela única active: the player's own layout is kept in gTelaAntes (config.ini saves THAT one, never the
@@ -361,8 +373,18 @@ static int gResBeforeTurbo = -1;
 static bool gTelaUnicaAtiva = false;
 static struct { int layout; bool swap; u16 c[8]; u16 opac; } gTelaAntes {};
 static int gLayoutKeep = -1;       // the player's layout while a temporary one is shown (modo foto)   // the player's resolution while fast-forward lowers it (-1 = not lowered)
-static std::string T(const char* pt, const char* en) { return EN() ? en : pt; }
-static std::string T(const std::string& pt, const std::string& en) { return EN() ? en : pt; }   // (21/12: texts with names in them)
+static std::string T(const char* pt, const char* en) { return EN() ? Tr(en) : pt; }
+static std::string TF(const char* pt, const char* en, std::initializer_list<std::string> v)   // texts with names in them: {1}, {2}
+{
+    std::string s = T(pt, en);
+    int n = 0;
+    for (const std::string& x : v)
+    {
+        const std::string marca = "{" + std::to_string(++n) + "}";
+        if (const size_t p = s.find(marca); p != std::string::npos) s.replace(p, marca.size(), x);
+    }
+    return s;
+}
 
 // Azahar settings stored as numbers: name, read, write
 struct NumSetting { const char* key; std::function<int()> get; std::function<void(int)> set; };
@@ -497,13 +519,14 @@ static void LoadConfig()
     gCfg.sharpness = std::clamp(num("nitidez", gCfg.sharpness), 0, 100);
     gCfg.fxaa = num("fxaa", gCfg.fxaa) != 0;
     gCfg.semBorrao = num("remover_borrao", gCfg.semBorrao) != 0;
+    gCfg.semContorno = num("remover_contornos", gCfg.semContorno) != 0;
     gCfg.textosNitidos = num("textos_nitidos", gCfg.textosNitidos) != 0;
     Common::g_porte_textos_nitidos = gCfg.textosNitidos;
     gCfg.autoBudget = num("orcamento_auto", gCfg.autoBudget) != 0;
     gCfg.autoSaveExit = num("salvar_ao_sair", gCfg.autoSaveExit) != 0;
     gCfg.autoLoadStart = num("continuar_ao_abrir", gCfg.autoLoadStart) != 0;
     gCfg.saveBackup = num("backup_save", gCfg.saveBackup) != 0;
-    gCfg.uiScale = std::clamp(num("escala_menu", gCfg.uiScale), 70, 150);
+    gCfg.uiScale = std::clamp(num("escala_menu", gCfg.uiScale), 70, 130);
     gCfg.accent = std::clamp(num("cor_destaque", gCfg.accent), 0, 7);
     gCfg.menuAnim = num("animacoes_menu", gCfg.menuAnim) != 0;
     gCfg.shotHiRes = num("captura_alta", gCfg.shotHiRes) != 0;
@@ -603,7 +626,7 @@ static void SaveConfigNow()
             if (line.rfind("idioma=", 0) == 0)
             {
                 const int d = atoi(line.c_str() + 7);
-                if (d != gIdiomaDisco && gCfg.lang == gIdiomaDisco && (d == 0 || d == 1)) gCfg.lang = d;
+                if (d != gIdiomaDisco && gCfg.lang == gIdiomaDisco && d >= 0 && d < Idiomas::N) gCfg.lang = d;
                 break;
             }
     }
@@ -621,7 +644,7 @@ static void SaveConfigNow()
       << "mudo_ao_acelerar=" << gCfg.muteTurbo << "\n" << "modo_tela_cheia=" << gCfg.fsMode << "\n"
       << "zona_morta=" << gCfg.deadzone << "\n" << "prioridade=" << gCfg.priority << "\n"
       << "brilho=" << gCfg.brightness << "\n" << "gama=" << gCfg.gamma << "\n"
-      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n" << "remover_borrao=" << gCfg.semBorrao << "\n" << "textos_nitidos=" << gCfg.textosNitidos << "\n"
+      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n" << "remover_borrao=" << gCfg.semBorrao << "\n" << "remover_contornos=" << gCfg.semContorno << "\n" << "textos_nitidos=" << gCfg.textosNitidos << "\n"
       << "orcamento_auto=" << gCfg.autoBudget << "\n" << "salvar_ao_sair=" << gCfg.autoSaveExit << "\n"
       << "continuar_ao_abrir=" << gCfg.autoLoadStart << "\n" << "backup_save=" << gCfg.saveBackup << "\n"
       << "escala_menu=" << gCfg.uiScale << "\n" << "cor_destaque=" << gCfg.accent << "\n" << "animacoes_menu=" << gCfg.menuAnim << "\n"
@@ -819,6 +842,7 @@ static FontFaceData gFaces[F_Count];
 static float gFontBase = 48.f;
 static int gFontAtlasW = 1, gFontAtlasH = 1;
 static int gFace = F_Text;   // the style Text / TextWidth use when none is given (FaceScope changes it for a block)
+#include "fonte_sistema.h"
 struct FaceScope { int old; explicit FaceScope(int f) : old(gFace) { gFace = f; } ~FaceScope() { gFace = old; } };
 
 static bool InitUi()
@@ -849,11 +873,21 @@ static bool InitUi()
         }
     }
     if (o + (size_t)w * h > size) { fprintf(stderr, "menu: atlas das fontes incompleto\n"); return false; }
+    // (21/12) a copy with free rows below, for the letters taken from the fonts of Windows (fonte_sistema.h)
+    constexpr int kAlto = 6144;   // (22/12: 4096 before; room for Japanese and Chinese in the same session)
+    static std::vector<u8>& mem = *new std::vector<u8>;   // (never freed: the thread of the letters may still write on the way out)
+    mem.assign((size_t)w * kAlto, 0);
+    memcpy(mem.data(), p + o, (size_t)w * std::min<int>(h, kAlto));
     gFontAtlasW = w;
-    gFontAtlasH = h;
-    Porte::gAtlas = p + o;   // (the resource stays mapped for the whole run)
+    gFontAtlasH = kAlto;
+    FonteSistema::gMem = mem.data();
+    FonteSistema::gW = w;
+    FonteSistema::gH = kAlto;
+    FonteSistema::gY = h + 2;
+    FonteSistema::gLang = gCfg.lang;
+    Porte::gAtlas = mem.data();
     Porte::gAtlasW = w;
-    Porte::gAtlasH = h;
+    Porte::gAtlasH = kAlto;
     return true;
 }
 
@@ -862,6 +896,7 @@ static void BeginUi(int w, int h, std::vector<Porte::UiVert>& out)
     gUi.w = (float)w;
     gUi.h = (float)h;
     gUi.out = &out;
+    FonteSistema::Idioma(gCfg.lang);
 }
 
 static void Quad(const Rect& r0, int mode, Color c, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1)
@@ -917,6 +952,7 @@ static const FontGlyph* Glyph(u32 cp)
     static const FontGlyph none {};
     if (const FontGlyph* g = GlyphIn(gFace, cp)) return g;
     for (int f = 0; f < F_Count; f++) if (const FontGlyph* g = GlyphIn(f, cp)) return g;
+    if (const FontGlyph* g = FonteSistema::Acha(cp)) return g;   // (21/12) from the fonts of Windows
     if (const FontGlyph* g = GlyphIn(gFace, '?')) return g;
     return &none;
 }
@@ -1290,7 +1326,7 @@ static std::vector<BackupInfo> ListaBackupsDisco()
         b.path = Narrow(f.wstring());
         const std::string n = Narrow(f.filename().wstring());   // main_YYYYMMDD_HHMMSS.bin
         if (n.size() >= 20)
-            b.quando = n.substr(11, 2) + "/" + n.substr(9, 2) + "/" + n.substr(5, 4) + "  " + n.substr(14, 2) + ":" + n.substr(16, 2);
+            b.quando = (EN() ? n.substr(5, 4) + "-" + n.substr(9, 2) + "-" + n.substr(11, 2) : n.substr(11, 2) + "/" + n.substr(9, 2) + "/" + n.substr(5, 4)) + "  " + n.substr(14, 2) + ":" + n.substr(16, 2);
         std::error_code e1, e2;
         const std::uintmax_t tam = fs::file_size(f, e1);
         const fs::file_time_type t = fs::last_write_time(f, e2);
@@ -1636,7 +1672,8 @@ enum { K_Row = 0, K_Action, K_Card, K_Info, K_Preset, K_Chip, K_Back, K_Title, K
 static double NowSec();   // (defined with the presentation code)
 static void OptsArr(MenuItem& m, const char* const* names, int n, int idx)
 {
-    m.opts.assign(names, names + n);
+    m.opts.clear();
+    for (int i = 0; i < n; i++) m.opts.push_back(Tr(names[i]));
     m.optIdx = std::clamp(idx, 0, n - 1);
 }
 static MenuItem Header(const std::string& title)
@@ -1736,7 +1773,7 @@ static std::string PlacaChave(const PlacasVideo::Placa& p) { return p.temUuid ? 
 static std::string GBl(unsigned long long b)   // "7,8 GB" in Portuguese, "7.8 GB" in English (the log keeps the dot)
 {
     std::string s = PlacasVideo::GB(b);
-    if (!EN()) for (char& c : s) if (c == '.') c = ',';
+    if (Idiomas::Virgula(gCfg.lang)) for (char& c : s) if (c == '.') c = ',';
     return s;
 }
 static void EscolhePlacaVideo()
@@ -1801,16 +1838,16 @@ static void AvisosPlacaVideo()
             const int rec = PlacasVideo::Recomendada(gPlacas);
             if (p.Integrada() && rec != gPlacaUsada && gPlacas[rec].Dedicada())
                 ToastT(T("PLACA INTEGRADA", "INTEGRATED GPU"),
-                       T("O PC também tem a " + gPlacas[rec].nome + ": troque em Gráficos > Placa de vídeo",
-                         "This PC also has the " + gPlacas[rec].nome + ": switch in Graphics > Graphics card"), 12000);
+                       TF("O PC também tem a {1}: troque em Gráficos > Placa de vídeo",
+                          "This PC also has the {1}: switch in Graphics > Graphics card", { gPlacas[rec].nome }), 12000);
             else if (p.Integrada())
                 ToastT(T("PLACA INTEGRADA", "INTEGRATED GPU"),
-                       T(p.nome + " é integrada: se ficar lento, use Resolução 1x ou 2x e 30 FPS",
-                         "Looks like you are on integrated graphics (" + p.nome + "). Slow? Try 1x-2x resolution and 30 FPS"), 12000);
+                       TF("{1} é integrada: se ficar lento, use Resolução 1x ou 2x e 30 FPS",
+                          "Looks like you are on integrated graphics ({1}). Slow? Try 1x-2x resolution and 30 FPS", { p.nome }), 12000);
             else
                 ToastT(T("POUCA MEMÓRIA DE VÍDEO", "LOW VRAM"),
-                       T("A sua placa tem " + GBl(p.Vram()) + ": se travar, diminua a Resolução interna",
-                         "Looks like your GPU's VRAM is low (" + GBl(p.Vram()) + "). Stutters? Lower the internal resolution"), 12000);
+                       TF("A sua placa tem {1}: se travar, diminua a Resolução interna",
+                          "Looks like your GPU's VRAM is low ({1}). Stutters? Lower the internal resolution", { GBl(p.Vram()) }), 12000);
             if (!teste) { gCfg.placaAvisada = PlacaChave(p); SaveConfig(); }
         }
     }
@@ -1835,8 +1872,8 @@ static void AvisosPlacaVideo()
         {
             ultimoAvisoCheia = agora;
             ToastT(T("MEMÓRIA DE VÍDEO", "VRAM"),
-                   T("Quase cheia (" + GBl(u.usado) + " de " + GBl(u.orcamento) + "): se travar, diminua a Resolução interna",
-                     "Looks like your GPU's VRAM is almost full (" + GBl(u.usado) + " of " + GBl(u.orcamento) + "). Lower the internal resolution"), 10000);
+                   TF("Quase cheia ({1} de {2}): se travar, diminua a Resolução interna",
+                      "Looks like your GPU's VRAM is almost full ({1} of {2}). Lower the internal resolution", { GBl(u.usado), GBl(u.orcamento) }), 10000);
         }
     }
 }
@@ -2016,7 +2053,7 @@ static std::string PageName(int p)
 {
     static const char* pt[] = { "Início", "Gráficos", "Tela", "Som", "Controles", "Saves", "Sistema", "Aparência", "Conquistas", "Sobre" };
     static const char* en[] = { "Home", "Graphics", "Screen", "Sound", "Controls", "Saves", "System", "Look", "Achievements", "About" };
-    return EN() ? en[p] : pt[p];
+    return Tr(EN() ? en[p] : pt[p]);
 }
 
 static std::string HotName(int h) { return SDL_GetScancodeName((SDL_Scancode)gCfg.hot[h]); }
@@ -2362,8 +2399,8 @@ static void AchIconDraw(int i, bool locked, float x, float y, float s, float alp
 // (0.9) Ultra-only achievements count only in Ultra Sun / Ultra Moon
 static bool AchUltra() { const AlolaMem* M = MemOfTitle((u32)(gProgramId & 0xFFFFFFFF)); return M && M->ultra; }
 static bool AchAplica(int i) { return !kAch[i].soUltra || AchUltra(); }
-static std::string AchName(int i) { return EN() ? kAch[i].en : kAch[i].pt; }
-static std::string AchDesc(int i) { return EN() ? kAch[i].descEn : kAch[i].descPt; }
+static std::string AchName(int i) { return Tr(EN() ? kAch[i].en : kAch[i].pt); }
+static std::string AchDesc(int i) { return Tr(EN() ? kAch[i].descEn : kAch[i].descPt); }
 
 static void AchLoad()
 {
@@ -2435,7 +2472,7 @@ static DesafioBatalha gDesafio;
 // (no thread: a state load replaces the memory), then the battle challenges are decided
 static void AchVarre(Core::System& system)
 {
-    struct Leitura { u32 st; u16 hp, hpMax; };
+    struct Leitura { u32 st; u16 hp, hpMax; int nv; };
     static bool ativa = false;
     static size_t pos = 0, tam = 0;
     static const u8* base = nullptr;
@@ -2477,14 +2514,15 @@ static void AchVarre(Core::System& system)
         sd = v;
         for (int i = 0; i < 6; i++) { sd = sd * 0x41C64E6Du + 0x6073u; u16 w; memcpy(&w, base + o + 0x158 + i * 2, 2); c[i] = w ^ (u16)(sd >> 16); }
         const int nv = c[2] & 0xFF;
-        if (nv < 1 || nv > 100 || !c[5] || c[4] > c[5]) continue;
-        lidas[k].push_back({ (u32)c[0] | ((u32)c[1] << 16), c[4], c[5] });
+        // (22/12) + the HP a Pokémon can have and a real status: a copy whose battle part was already reused read "30972/34182"
+        if (nv < 1 || nv > 100 || !c[5] || c[5] > 999 || c[4] > c[5] || c[1] || c[0] > 0xFF) continue;
+        lidas[k].push_back({ (u32)c[0] | ((u32)c[1] << 16), c[4], c[5], nv });
     }
     pos = fim;
     if (pos < limite) return;
     ativa = false;
     gDesafio.pendente = false;
-    int lidos = 0;
+    int lidos = 0, ajustados = 0, caidos = 0;
     bool vivo = false, comStatus = false;
     std::string t;
     for (int k = 0; k < gDesafio.n; k++)
@@ -2500,12 +2538,22 @@ static void AchVarre(Core::System& system)
         }
         lidos++;
         vivo = vivo || melhor->hp > 0;
+        caidos += melhor->hp == 0;
+        for (const Leitura& a : lidas[k])
+            if (a.nv != melhor->nv && (a.nv == 30 || a.nv == 50)) { ajustados++; break; }
         comStatus = comStatus || (melhor->st != 0 && melhor->hp > 0);
         char b[64];
         snprintf(b, sizeof(b), " [hp %u/%u st %X, %d de %d cópias]", melhor->hp, melhor->hpMax, melhor->st, votos, (int)lidas[k].size());
         t += b;
+        if (getenv("PORTE_ACH_COPIAS")) for (const Leitura& a : lidas[k]) t += " {nv " + std::to_string(a.nv) + " hp " + std::to_string(a.hp) + "/" + std::to_string(a.hpMax) + "}";
     }
-    const bool venceu = gDesafio.derrotados > 0 && (lidos == 0 || vivo);
+    // (22/12) a LOST Battle Royal counted as a win: the Battle Royal, the Battle Tree and the like give the team back healed, so
+    // "someone is alive" says nothing there. They leave copies of the Pokémon taken along at the level of the rules (30 / 50):
+    // with those, the battle does not count for the challenges (a Battle Royal even ends with the others' Pokémon defeated,
+    // whoever won). Without them (a team already at level 50; a blackout): 3 or more fainted, or the whole team, and nobody
+    // down now = healed after a defeat
+    const bool curado = gDesafio.desmaiados >= std::min(3, gDesafio.n) && caidos == 0 && lidos > 0;
+    const bool venceu = gDesafio.derrotados > 0 && (lidos == 0 || vivo) && ajustados < 2 && !curado;
     std::vector<int> ganhou;
     auto marca = [&](int kind) {
         for (int i = 0; i < kAchCount; i++)
@@ -2516,7 +2564,7 @@ static void AchVarre(Core::System& system)
     if (venceu && gDesafio.struggle > 0) marca(AK_DStruggle);
     if (venceu && comStatus) marca(AK_DStatus);
     fprintf(stderr, "conquistas: desafios da batalha (%.2f s de leitura): %s, time vivo lido %d/%d:%s\n", (SDL_GetTicks64() - t0) / 1000.0,
-            venceu ? "VENCEU" : "não venceu", lidos, gDesafio.n, t.c_str());
+            venceu ? "VENCEU" : ajustados >= 2 ? "nível ajustado (não vale)" : curado ? "não venceu (time curado depois)" : "não venceu", lidos, gDesafio.n, t.c_str());
     if (!ganhou.empty()) AchUnlock(ganhou, false);
 }
 // main thread, every pass of the loop
@@ -2650,12 +2698,14 @@ static void AchTick(Core::System& system)
         static bool em = false;
         static Foto base {};
         static Uint64 tIni = 0;
+        static long long recsAntes[200];
         const Foto agora { now, { recs[4], recs[5], recs[21], recs[103], recs[105], recs[6] } };
         if (!recOk) hist.clear();
         else if (gInBattle && !em)
         {
             em = true;
             tIni = now;
+            std::copy(std::begin(recs), std::end(recs), std::begin(recsAntes));
             base = hist.empty() ? agora : hist.front();
             for (const Foto& f : hist) if (f.t + 2500 <= now) base = f;   // (the last one at least 2.5 s old)
             hist.clear();
@@ -2682,6 +2732,9 @@ static void AchTick(Core::System& system)
             fprintf(stderr, "conquistas: batalha ACABOU t=%.1f: %.1f s, %s, derrotados %+lld, capturados %+lld, Struggle %+lld, desmaiados %+lld\n",
                     now / 1000.0, gDesafio.duracao / 1000.0, gDesafio.treinador ? "contra treinador" : "selvagem", gDesafio.derrotados,
                     agora.r[5] - base.r[5], gDesafio.struggle, gDesafio.desmaiados);
+            std::string mud;
+            for (int i = 0; i < 200; i++) if (recs[i] != recsAntes[i]) mud += " " + std::to_string(i) + ":" + std::to_string(recs[i] - recsAntes[i]);
+            fprintf(stderr, "conquistas: contadores do jogo que mudaram na batalha:%s\n", mud.c_str());
         }
         else if (!gInBattle)
         {
@@ -2837,7 +2890,7 @@ static std::string AchData(int i, bool longo)
     tm lt {};
     localtime_s(&lt, &t0);
     char d[48];
-    strftime(d, sizeof(d), longo ? (EN() ? "%Y-%m-%d at %H:%M" : "%d/%m/%Y às %H:%M") : (EN() ? "%Y-%m-%d" : "%d/%m/%Y"), &lt);
+    strftime(d, sizeof(d), longo ? (gCfg.lang > Idiomas::EN ? "%Y-%m-%d %H:%M" : EN() ? "%Y-%m-%d at %H:%M" : "%d/%m/%Y às %H:%M") : (EN() ? "%Y-%m-%d" : "%d/%m/%Y"), &lt);
     return d;
 }
 static float AchFracao(int i)
@@ -2950,7 +3003,7 @@ static bool CreateWindow2()
         if (SDL_GetDisplayUsableBounds(display, &d) == 0) { x = d.x + (d.w - w) / 2; y = d.y + (d.h - h) / 2; }
         else { x = SDL_WINDOWPOS_CENTERED; y = SDL_WINDOWPOS_CENTERED; }
     }
-    const std::string title = std::string(kGameName) + (EN() ? " - second screen" : " - segunda tela");
+    const std::string title = std::string(kGameName) + T(" - segunda tela", " - second screen");
     if (!gWindow2.Create(w, h, true, title.c_str(), x, y)) return false;
     SDL_SetWindowMinimumSize(gWindow2.win, 320, 240);
     return true;
@@ -4505,7 +4558,7 @@ static std::vector<MenuItem> BuildItems(int page)
             info(T("Desafio das ilhas", "Island challenge"), (g.stamps >> 5 & 1) ? T("Campeão!", "Champion!") : std::to_string(islands) + T(" de 4", " of 4"),
                  T("Pelos selos do Passaporte de Treinador", "From the Trainer Passport stamps"));
             std::string money = std::to_string(g.money);
-            for (int k = (int)money.size() - 3; k > 0; k -= 3) money.insert(k, ".");
+            for (int k = (int)money.size() - 3; k > 0; k -= 3) money.insert(k, Idiomas::Virgula(gCfg.lang) ? "." : ",");
             info(T("Dinheiro", "Money"), "$ " + money, note);
             info(T("Selos", "Stamps"), std::to_string(__builtin_popcount(g.stamps)) + " / 15", T("Selos do Passaporte de Treinador. ", "Trainer Passport stamps. ") + note);
         }
@@ -4680,7 +4733,7 @@ static std::vector<MenuItem> BuildItems(int page)
             for (const auto& p : gPlacas)
             {
                 if (p.tipo == 4) continue;
-                std::string n = p.nome + " (" + (EN() ? p.TipoEn() : p.TipoPt());
+                std::string n = p.nome + " (" + Tr(EN() ? p.TipoEn() : p.TipoPt());
                 if (p.Dedicada() && p.Vram()) n += ", " + GBl(p.Vram());
                 po.push_back(n + ")");
                 uu.push_back(p.Uuid()); nn.push_back(p.nome);
@@ -4743,6 +4796,11 @@ static std::vector<MenuItem> BuildItems(int page)
                        T("Tira o borrão que algumas áreas ganham em resolução alta (um defeito de escala). Só nos Ultra; no Sun e no Moon não muda nada",
                          "Removes the blur some areas get at a high resolution (a scaling bug). Ultra games only; no change in Sun and Moon") });
         it.back().def = T("Ligado", "On");
+        it.push_back({ T("Remover contornos", "Remove outlines"), OnOff(gCfg.semContorno),
+                       [](int) { gCfg.semContorno = !gCfg.semContorno; Recomp::SemContorno(gCfg.semContorno); }, nullptr, false,
+                       T("Tira as linhas escuras que o jogo desenha em volta dos personagens e dos Pokémon",
+                         "Removes the dark lines the game draws around characters and Pokémon") });
+        it.back().def = T("Desligado", "Off");
         it.push_back({ T("Suavizar imagem ao esticar", "Smooth when stretching"), OnOff(v.filter_mode.GetValue()),
                        Toggle([&] { return v.filter_mode.GetValue(); }, [&](bool b) { v.filter_mode.SetValue(b); }) });
         it.push_back({ T("Escala inteira", "Integer scaling"), OnOff(v.use_integer_scaling.GetValue()),
@@ -4755,7 +4813,7 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back(Header(T("Texturas", "Textures")));
         static const char* tf[] = { "Nenhum", "Anime4K", "Bicúbico", "ScaleForce", "xBRZ", "MMPX" };
         static const char* tfEn[] = { "None", "Anime4K", "Bicubic", "ScaleForce", "xBRZ", "MMPX" };
-        it.push_back({ T("Filtro de texturas", "Texture filter"), (EN() ? tfEn : tf)[(int)v.texture_filter.GetValue()], Cycle(v.texture_filter, 6) }); OptsArr(it.back(), EN() ? tfEn : tf, 6, (int)v.texture_filter.GetValue());
+        it.push_back({ T("Filtro de texturas", "Texture filter"), Tr((EN() ? tfEn : tf)[(int)v.texture_filter.GetValue()]), Cycle(v.texture_filter, 6) }); OptsArr(it.back(), EN() ? tfEn : tf, 6, (int)v.texture_filter.GetValue());
         // (21/12, 0.9, issue #34) a variation of xBRZ for the letters: only listed with that filter chosen
         if (v.texture_filter.GetValue() == Settings::TextureFilter::xBRZ)
         {
@@ -4767,7 +4825,7 @@ static std::vector<MenuItem> BuildItems(int page)
         }
         static const char* ts[] = { "Do jogo", "Pixelado", "Suave" };
         static const char* tsEn[] = { "Game controlled", "Nearest", "Linear" };
-        it.push_back({ T("Amostragem de texturas", "Texture sampling"), (EN() ? tsEn : ts)[(int)v.texture_sampling.GetValue()], Cycle(v.texture_sampling, 3) }); OptsArr(it.back(), EN() ? tsEn : ts, 3, (int)v.texture_sampling.GetValue());
+        it.push_back({ T("Amostragem de texturas", "Texture sampling"), Tr((EN() ? tsEn : ts)[(int)v.texture_sampling.GetValue()]), Cycle(v.texture_sampling, 3) }); OptsArr(it.back(), EN() ? tsEn : ts, 3, (int)v.texture_sampling.GetValue());
         it.push_back({ T("Texturas personalizadas", "Custom textures"), OnOff(v.custom_textures.GetValue()),
                        Toggle([&] { return v.custom_textures.GetValue(); }, [&](bool b) { v.custom_textures.SetValue(b); }), nullptr, true,
                        T("Pacotes de texturas na pasta load\\textures", "Texture packs in the load\\textures folder") });
@@ -4778,7 +4836,7 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back(Header(T("3D e shaders", "3D and shaders")));
         static const char* s3[] = { "Desligado", "Lado a lado", "Lado a lado inteiro", "Anaglifo", "Entrelaçado", "Entrelaçado invertido" };
         static const char* s3En[] = { "Off", "Side by side", "Side by side (full)", "Anaglyph", "Interlaced", "Reverse interlaced" };
-        it.push_back({ T("3D estereoscópico", "Stereoscopic 3D"), (EN() ? s3En : s3)[std::min(5, (int)v.render_3d.GetValue())], Cycle(v.render_3d, 6), nullptr, false,
+        it.push_back({ T("3D estereoscópico", "Stereoscopic 3D"), Tr((EN() ? s3En : s3)[std::min(5, (int)v.render_3d.GetValue())]), Cycle(v.render_3d, 6), nullptr, false,
                        T("Com o 3D ligado o gerador de quadros pausa (mostra só os quadros do jogo)",
                          "With 3D on the frame generator pauses (only the game's own frames)") }); OptsArr(it.back(), EN() ? s3En : s3, 6, std::min(5, (int)v.render_3d.GetValue()));
         if (v.render_3d.GetValue() != Settings::StereoRenderOption::Off)   // (0.5) only with the 3D on
@@ -4800,6 +4858,7 @@ static std::vector<MenuItem> BuildItems(int page)
         Lugar(it, T("Fluidez (FPS)", "Smoothness (FPS)"), true, "");
         Lugar(it, T("VSync", "VSync"), true, "");
         Lugar(it, T("Remover borrão", "Remove blur"), true, "");
+        Lugar(it, T("Remover contornos", "Remove outlines"), true, "");
         break;
     }
 
@@ -4823,7 +4882,7 @@ static std::vector<MenuItem> BuildItems(int page)
             for (int i = 0; i < 6; i++)
             {
                 const bool custom = i == 5;
-                it.push_back({ (EN() ? loEn : loPt)[i], "", nullptr,
+                it.push_back({ Tr((EN() ? loEn : loPt)[i]), "", nullptr,
                                custom ? std::function<void()>([] { DesligaTelaUnicaParaDisposicao(); Settings::values.layout_option.SetValue(LayoutOption::CustomLayout); ApplyLive(); gMenu.open = false; StartLayoutEdit(); })
                                       : std::function<void()>([i] { DesligaTelaUnicaParaDisposicao(); Settings::values.layout_option.SetValue(lo[i]); ApplyLive(); }),
                                false,
@@ -4905,7 +4964,7 @@ static std::vector<MenuItem> BuildItems(int page)
                                T("Qual das duas telas fica na frente quando uma passa por cima da outra", "Which screen is in front when one covers the other") });
                 static const char* opp[] = { "nenhuma", "tela de baixo", "tela de cima" };
                 static const char* ope[] = { "none", "bottom screen", "top screen" };
-                it.push_back({ T("Esconder nesta cena", "Hide in this scene"), (EN() ? ope : opp)[std::clamp(oc, 0, 2)],
+                it.push_back({ T("Esconder nesta cena", "Hide in this scene"), Tr((EN() ? ope : opp)[std::clamp(oc, 0, 2)]),
                                [](int d) { auto& a = cenaAtualOuNova(); a[10] = (a[10] + (d < 0 ? 2 : 1)) % 3; SaveConfig(); TelaUnicaAplica(true); }, nullptr, false,
                                T("Some com uma das telas só nesta cena", "Hides one of the screens in this scene only") });
             }
@@ -4926,7 +4985,7 @@ static std::vector<MenuItem> BuildItems(int page)
                        T("Com as telas em pé o gerador de quadros pausa", "With upright screens the frame generator pauses") });
         static const char* ar[] = { "Original", "16:9", "4:3", "21:9", "16:10", "Esticar" };
         static const char* arEn[] = { "Original", "16:9", "4:3", "21:9", "16:10", "Stretch" };
-        it.push_back({ T("Proporção (uma tela)", "Aspect ratio (single)"), (EN() ? arEn : ar)[(int)v.aspect_ratio.GetValue()], Cycle(v.aspect_ratio, 6) }); OptsArr(it.back(), EN() ? arEn : ar, 6, (int)v.aspect_ratio.GetValue());
+        it.push_back({ T("Proporção (uma tela)", "Aspect ratio (single)"), Tr((EN() ? arEn : ar)[(int)v.aspect_ratio.GetValue()]), Cycle(v.aspect_ratio, 6) }); OptsArr(it.back(), EN() ? arEn : ar, 6, (int)v.aspect_ratio.GetValue());
         char prop[16];
         snprintf(prop, sizeof(prop), "%.1fx", v.large_screen_proportion.GetValue());
         it.push_back({ T("Tamanho da tela grande", "Large screen size"), prop,
@@ -4934,13 +4993,13 @@ static std::vector<MenuItem> BuildItems(int page)
         static const char* sp[] = { "Direita, em cima", "Direita, no meio", "Direita, embaixo", "Esquerda, em cima", "Esquerda, no meio",
                                     "Esquerda, embaixo", "Acima da grande", "Abaixo da grande" };
         static const char* spEn[] = { "Top right", "Middle right", "Bottom right", "Top left", "Middle left", "Bottom left", "Above large", "Below large" };
-        it.push_back({ T("Posição da tela pequena", "Small screen position"), (EN() ? spEn : sp)[(int)v.small_screen_position.GetValue()],
+        it.push_back({ T("Posição da tela pequena", "Small screen position"), Tr((EN() ? spEn : sp)[(int)v.small_screen_position.GetValue()]),
                        Cycle(v.small_screen_position, 8) }); OptsArr(it.back(), EN() ? spEn : sp, 8, (int)v.small_screen_position.GetValue());
         it.push_back({ T("Espaço entre as telas", "Gap between screens"), std::to_string(v.screen_gap.GetValue()) + " px",
                        [&](int d) { v.screen_gap.SetValue(std::clamp(v.screen_gap.GetValue() + d * 10, 0, 200)); } }); it.back().bar = v.screen_gap.GetValue() / 200.f; it.back().def = "0 px";
         static const char* bg[] = { "Preto", "Cinza escuro", "Azul noite", "Vinho" };
         static const char* bgEn[] = { "Black", "Dark gray", "Night blue", "Wine" };
-        it.push_back({ T("Cor do fundo", "Background color"), (EN() ? bgEn : bg)[std::clamp(gCfg.bgColor, 0, 3)],
+        it.push_back({ T("Cor do fundo", "Background color"), Tr((EN() ? bgEn : bg)[std::clamp(gCfg.bgColor, 0, 3)]),
                        [](int d) { gCfg.bgColor = (gCfg.bgColor + d + 4) % 4; } }); OptsArr(it.back(), EN() ? bgEn : bg, 4, std::clamp(gCfg.bgColor, 0, 3));
         it.push_back({ WithKey(T("Mostrar FPS", "Show FPS"), H_Fps), OnOff(gCfg.showFps), [](int) { gCfg.showFps = !gCfg.showFps; } });
         it.push_back({ WithKey(T("Tela cheia", "Fullscreen"), H_Full), OnOff(gCfg.fullscreen), [](int) { SetFullscreen(!gCfg.fullscreen); } });
@@ -5056,12 +5115,12 @@ static std::vector<MenuItem> BuildItems(int page)
             static const char* mp[] = { "Automático", "Desligado", "Ruído (simulado)", "Microfone real" };
             static const char* me[] = { "Automatic", "Off", "Noise (simulated)", "Real microphone" };
             const int cur = std::min(3, (int)v.input_type.GetValue());
-            it.push_back({ T("Microfone", "Microphone"), (EN() ? me : mp)[cur], [](int d) {
+            it.push_back({ T("Microfone", "Microphone"), Tr((EN() ? me : mp)[cur]), [](int d) {
                 int c = std::min(3, (int)Settings::values.input_type.GetValue());
                 c = (c + d + 4) % 4;
                 Settings::values.input_type.SetValue((AudioCore::InputType)c); }, nullptr, true,
                 T("Os jogos de Alola quase não usam. Real = o microfone do PC (escolha abaixo)", "The Alola games hardly use it. Real = the PC's microphone (choose below)") });
-            OptsArr(it.back(), EN() ? me : mp, 4, cur); it.back().def = EN() ? me[0] : mp[0];
+            OptsArr(it.back(), EN() ? me : mp, 4, cur); it.back().def = Tr(EN() ? me[0] : mp[0]);
             if (cur == 3)
             {
                 static std::vector<std::string> mics;
@@ -5100,7 +5159,7 @@ static std::vector<MenuItem> BuildItems(int page)
                            T("Esta opção só vale com o modo da emulação do som em HLE (abaixo)", "This option only works with the audio emulation mode set to HLE (below)") });
         static const char* ae[] = { "HLE (rápido)", "LLE (preciso)", "LLE em várias threads" };   // (0.5) under its own chip
         static const char* aeEn[] = { "HLE (fast)", "LLE (accurate)", "LLE multithreaded" };
-        it.push_back({ T("Modo da emulação do som", "Audio emulation mode"), (EN() ? aeEn : ae)[(int)v.audio_emulation.GetValue()], Cycle(v.audio_emulation, 3), nullptr, true }); OptsArr(it.back(), EN() ? aeEn : ae, 3, (int)v.audio_emulation.GetValue());
+        it.push_back({ T("Modo da emulação do som", "Audio emulation mode"), Tr((EN() ? aeEn : ae)[(int)v.audio_emulation.GetValue()]), Cycle(v.audio_emulation, 3), nullptr, true }); OptsArr(it.back(), EN() ? aeEn : ae, 3, (int)v.audio_emulation.GetValue());
         break;
     }
 
@@ -5118,7 +5177,7 @@ static std::vector<MenuItem> BuildItems(int page)
         {
             static const char* rp[] = { "Mesma", "1x", "2x", "3x", "4x" };
             static const char* re[] = { "Same", "1x", "2x", "3x", "4x" };
-            it.push_back({ T("Resolução ao acelerar", "Resolution while fast-forwarding"), (EN() ? re : rp)[gCfg.turboRes],
+            it.push_back({ T("Resolução ao acelerar", "Resolution while fast-forwarding"), Tr((EN() ? re : rp)[gCfg.turboRes]),
                            [](int d) { gCfg.turboRes = (gCfg.turboRes + d + 5) % 5; }, nullptr, false,
                            T("A resolução alta é o que limita o acelerar: 2x chega a ~260%, 1x a ~350%",
                              "High resolution is what limits fast-forward: 2x reaches ~260%, 1x ~350%") }); OptsArr(it.back(), EN() ? re : rp, 5, gCfg.turboRes);
@@ -5266,7 +5325,7 @@ static std::vector<MenuItem> BuildItems(int page)
             for (int f = 0; f < (td ? 4 : 3); f++)
             {
                 MenuItem m;
-                m.label = EN() ? nomes[f][1] : nomes[f][0];
+                m.label = Tr(EN() ? nomes[f][1] : nomes[f][0]);
                 m.value = std::to_string(cont[f]);
                 m.kind = K_Filtro;
                 m.estilo = gAchFiltro == f ? 1 : 0;
@@ -5317,7 +5376,7 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back(Titulo(T("OPÇÕES", "OPTIONS")));
         static const char* kAvisoPt[3] = { "Completo", "Discreto", "Desligado" };
         static const char* kAvisoEn[3] = { "Full", "Quiet", "Off" };
-        it.push_back({ T("Avisos de conquista", "Achievement notices"), EN() ? kAvisoEn[gCfg.achAviso] : kAvisoPt[gCfg.achAviso],
+        it.push_back({ T("Avisos de conquista", "Achievement notices"), Tr(EN() ? kAvisoEn[gCfg.achAviso] : kAvisoPt[gCfg.achAviso]),
                        [](int d) { gCfg.achAviso = (gCfg.achAviso + (d < 0 ? 2 : 1)) % 3; SaveConfig(); }, nullptr, false,
                        T("Completo: o aviso e o som de cada nível. Discreto: só o aviso, sem som. Desligado: nada aparece (as conquistas continuam sendo desbloqueadas).",
                          "Full: the notice and the sound of each difficulty. Quiet: only the notice, no sound. Off: nothing shows (achievements are still unlocked).") });
@@ -5361,7 +5420,7 @@ static std::vector<MenuItem> BuildItems(int page)
         {   // (03/12) Controles > Giroscópio: the game parts that use the 3DS's motion sensor (the Poké Finder...)
             static const char* gp[] = { "Sensor do controle", "Analógico direito", "Desligado" };
             static const char* ge[] = { "Controller sensor", "Right stick", "Off" };
-            std::string val = (EN() ? ge : gp)[gCfg.gyro];
+            std::string val = Tr((EN() ? ge : gp)[gCfg.gyro]);
             if (gCfg.gyro == 0 && gPad) val += PorteMotion::temSensor ? T("  (encontrado)", "  (found)") : T("  (este controle não tem)", "  (this controller has none)");
             it.push_back({ T("Giroscópio", "Gyroscope"), val, [](int d) { gCfg.gyro = (gCfg.gyro + d + 3) % 3; }, nullptr, false,
                            T("Para as partes do jogo que usam o giroscópio do 3DS (como o Poké Finder). Sensor do controle: mexer o controle = mexer o 3DS "
@@ -5382,7 +5441,7 @@ static std::vector<MenuItem> BuildItems(int page)
             std::string val = gMenu.waitPad == b ? T("aperte um botão…", "press a button…") : PadLabel(gCfg.pad[b]);
             static const char* dirPt[] = { "Direcional cima", "Direcional baixo", "Direcional esquerda", "Direcional direita" };
             static const char* dirEn[] = { "D-pad up", "D-pad down", "D-pad left", "D-pad right" };
-            const std::string name = b >= B_Up && b <= B_Right ? (EN() ? dirEn : dirPt)[b - B_Up] : BtnName(b);
+            const std::string name = b >= B_Up && b <= B_Right ? Tr((EN() ? dirEn : dirPt)[b - B_Up]) : BtnName(b);
             it.push_back({ "3DS " + name, val, nullptr, [b] { gMenu.waitPad = b; }, false,
                            T("Enter e depois o botão do controle  ·  ", "Enter, then the controller button  ·  ") + PadIcon(SDL_CONTROLLER_BUTTON_GUIDE) +
                                T(" ou Esc cancela", " or Esc cancels") });
@@ -5397,7 +5456,7 @@ static std::vector<MenuItem> BuildItems(int page)
             static const char* he[H_Count] = { "Save state", "Load state", "Screen layout", "Swap screens", "Show FPS", "Fullscreen", "Screenshot", "Fast-forward", "Photo mode", "Rewind", "Peek at the bottom screen (hold)" };
             for (int h = 0; h < H_Count; h++)
                 if (h != H_Rewind || PORTE_REWIND_HABILITADO)
-                it.push_back({ EN() ? he[h] : hp[h], gMenu.waitHot == h ? T("aperte uma tecla…", "press a key…") : HotName(h), nullptr, [h] { gMenu.waitHot = h; }, false,
+                it.push_back({ Tr(EN() ? he[h] : hp[h]), gMenu.waitHot == h ? T("aperte uma tecla…", "press a key…") : HotName(h), nullptr, [h] { gMenu.waitHot = h; }, false,
                                T("Enter e depois a tecla (Esc cancela). Esc e F1 sempre abrem o menu", "Enter, then the key (Esc cancels). Esc and F1 always open the menu") });
             it.push_back({ T("Restaurar atalhos padrão", "Restore default shortcuts"), "", nullptr, [] {
                 std::copy(std::begin(kDefaultHot), std::end(kDefaultHot), gCfg.hot); SaveConfig(); Toast(T("Atalhos restaurados", "Shortcuts restored")); } });
@@ -5408,7 +5467,7 @@ static std::vector<MenuItem> BuildItems(int page)
             it.push_back(Header(grupo == 0 ? T("Teclas do editor de telas", "Screen editor keys") : T("Teclas do modo foto", "Photo mode keys")));
             const int ini = grupo == 0 ? 0 : TF_Frente, fim = grupo == 0 ? TF_Frente : T_Count;
             for (int t = ini; t < fim; t++)
-                it.push_back({ EN() ? kTeclaEn[t] : kTeclaPt[t], gMenu.waitTecla == t ? T("aperte uma tecla…", "press a key…") : TeclaNome(t), nullptr,
+                it.push_back({ Tr(EN() ? kTeclaEn[t] : kTeclaPt[t]), gMenu.waitTecla == t ? T("aperte uma tecla…", "press a key…") : TeclaNome(t), nullptr,
                                [t] { gMenu.waitTecla = t; }, false,
                                T("Enter e depois a tecla (Esc cancela). Uma tecla já usada neste modo troca de lugar com esta. Esc sempre cancela / sai",
                                  "Enter, then the key (Esc cancels). A key already used in this mode swaps places with this one. Esc always cancels / leaves") });
@@ -5434,14 +5493,14 @@ static std::vector<MenuItem> BuildItems(int page)
                        [](int d) { gCfg.temaMenu = (gCfg.temaMenu + d + 2) % 2; }, nullptr, false,
                        T("Claro: creme com o sol. Escuro: azul-noite com a lua.", "Light: cream with the sun. Dark: night blue with the moon.") });
         it.back().opts = { T("Claro (sol)", "Light (sun)"), T("Escuro (lua)", "Dark (moon)") }; it.back().optIdx = gCfg.temaMenu; it.back().def = T("Claro (sol)", "Light (sun)");
-        it.push_back({ T("Cor de destaque", "Accent colour"), (EN() ? kDestaquesEn : kDestaquesPt)[gCfg.destaque],
+        it.push_back({ T("Cor de destaque", "Accent colour"), Tr((EN() ? kDestaquesEn : kDestaquesPt)[gCfg.destaque]),
                        [](int d) { gCfg.destaque = (gCfg.destaque + d + (int)std::size(kDestaques)) % (int)std::size(kDestaques); }, nullptr, false,
                        T("A cor do cabeçalho, da aba escolhida e do contorno da opção selecionada.", "The colour of the header, the chosen tab and the outline of the selected option.") });
-        OptsArr(it.back(), EN() ? kDestaquesEn : kDestaquesPt, (int)std::size(kDestaques), gCfg.destaque); it.back().def = EN() ? kDestaquesEn[0] : kDestaquesPt[0];
+        OptsArr(it.back(), EN() ? kDestaquesEn : kDestaquesPt, (int)std::size(kDestaques), gCfg.destaque); it.back().def = Tr(EN() ? kDestaquesEn[0] : kDestaquesPt[0]);
         {
             static const char* gl[] = { "Nada", "Pouco", "Médio", "Bastante" };
             static const char* glEn[] = { "None", "A little", "Medium", "A lot" };
-            it.push_back({ T("Jogo atrás do menu", "Game behind the menu"), (EN() ? glEn : gl)[gCfg.glass],
+            it.push_back({ T("Jogo atrás do menu", "Game behind the menu"), Tr((EN() ? glEn : gl)[gCfg.glass]),
                            [](int d) { gCfg.glass = std::clamp(gCfg.glass + d, 0, 3); }, nullptr, false,
                            T("Quanto do jogo aparece em volta do menu.", "How much of the game shows around the menu.") }); OptsArr(it.back(), EN() ? glEn : gl, 4, gCfg.glass);
         }
@@ -5459,7 +5518,9 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back({ T("Animações do menu", "Menu animations"), OnOff(gCfg.menuAnim), [](int) { gCfg.menuAnim = !gCfg.menuAnim; }, nullptr, false,
                        T("O menu aparece e troca de aba deslizando.", "The menu fades in and slides between tabs.") });
         it.back().def = T("Ligado", "On");
-        it.push_back({ T("Idioma / Language", "Idioma / Language"), EN() ? "English" : "Português", [](int) { gCfg.lang = EN() ? 0 : 1; } }); it.back().opts = { "Português", "English" }; it.back().optIdx = EN() ? 1 : 0;
+        it.push_back({ T("Idioma / Language", "Idioma / Language"), Idiomas::kNomeU8[Idiomas::Valido(gCfg.lang)],
+                       [](int d) { gCfg.lang = (Idiomas::Valido(gCfg.lang) + d + Idiomas::N) % Idiomas::N; } });
+        it.back().opts.assign(std::begin(Idiomas::kNomeU8), std::end(Idiomas::kNomeU8)); it.back().optIdx = Idiomas::Valido(gCfg.lang);
         break;
     }
 
@@ -5494,8 +5555,46 @@ static std::vector<MenuItem> BuildItems(int page)
             char n[32];
             snprintf(n, sizeof(n), "%016llX.txt", (unsigned long long)gProgramId);
             std::string p = FileUtil::GetUserPath(FileUtil::UserPath::CheatsDir) + n;
-            if (!FileUtil::Exists(p)) { std::ofstream f(P(p)); f << "# [Nome da trapaça]\n# código\n"; }
-            OpenPath(p); }, false, T("Abre o arquivo de trapaças deste jogo. Valem ao reiniciar o jogo.", "Opens this game's cheats file. They take effect when the game restarts.") });
+            // (21/12) the reader only knows [name], *citra_enabled, codes and * for a comment: the old template used # (read as
+            // a broken code) and did not say how to turn a cheat on. An untouched old template is replaced
+            bool novo = !FileUtil::Exists(p);
+            if (!novo)
+            {
+                std::ifstream f(P(p));
+                const std::string t((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                novo = t == "# [Nome da trapaça]\n# código\n";
+            }
+            if (novo)
+            {
+                std::ofstream f(P(p));
+                f << T("* TRAPAÇAS (códigos no formato Gateway)\n"
+                       "*\n"
+                       "* Cole cada trapaça no fim deste arquivo, assim, sem o asterisco do começo:\n"
+                       "*\n"
+                       "*     [Nome da trapaça]\n"
+                       "*     *citra_enabled\n"
+                       "*     12345678 90ABCDEF\n"
+                       "*\n"
+                       "* A linha *citra_enabled liga a trapaça. Sem ela, a trapaça fica desligada.\n"
+                       "* Cada código tem 8 caracteres, um espaço e mais 8 caracteres.\n"
+                       "* Linhas que começam com asterisco são anotações.\n"
+                       "* Depois de salvar, feche o jogo e abra de novo. Guarde uma cópia do seu save antes.\n"
+                       "\n",
+                       "* CHEATS (codes in the Gateway format)\n"
+                       "*\n"
+                       "* Paste each cheat at the end of this file, like this, without the asterisk at the start:\n"
+                       "*\n"
+                       "*     [Cheat name]\n"
+                       "*     *citra_enabled\n"
+                       "*     12345678 90ABCDEF\n"
+                       "*\n"
+                       "* The line *citra_enabled turns the cheat on. Without it, the cheat stays off.\n"
+                       "* Each code has 8 characters, a space and 8 more characters.\n"
+                       "* Lines that start with an asterisk are notes.\n"
+                       "* After saving, close the game and open it again. Keep a copy of your save first.\n"
+                       "\n");
+            }
+            OpenPath(p); }, false, T("Abre o arquivo de trapaças deste jogo, com a explicação de como usar. Valem ao fechar o jogo e abrir de novo.", "Opens this game's cheats file, with instructions inside. They take effect after you close the game and open it again.") });
         it.back().kind = K_Action;
         it.push_back(Paragrafo(T("Pokémon é marca da Nintendo, Game Freak e The Pokémon Company. Projeto não oficial, sem ligação com elas. Não inclui o jogo: use a sua própria cópia.",
                                  "Pokémon is a trademark of Nintendo, Game Freak and The Pokémon Company. Unofficial project, not affiliated with them. The game is not included: use your own copy.")));
@@ -5667,23 +5766,43 @@ static void Tri(float cx, float cy, float s, int dir, Color c)
         else FillRect({ cx + s * 0.3f - k, cy - len / 2, 1.01f, len }, c);
     }
 }
-// greedy word wrap
+// greedy word wrap. (21/12) Japanese and Chinese have no spaces: a line may break after any of their characters, but none
+// starts with a closing mark ( 、。） ) or ends with an opening one
+static bool Ideograma(u32 c) { return (c >= 0x2E80 && c < 0xAC00) || (c >= 0xF900 && c < 0xFB00) || (c >= 0xFF00 && c < 0xFFF0); }
+static bool NaoComeca(u32 c)
+{
+    static const std::u32string s = U"、。，．！？：；）」』】》〉ー・…‥”’ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々％～)!?,.:;]}";
+    return s.find((char32_t)c) != std::u32string::npos;
+}
+static bool NaoTermina(u32 c) { static const std::u32string s = U"（「『【《〈“‘([{"; return s.find((char32_t)c) != std::u32string::npos; }
 static std::vector<std::string> Wrap(const std::string& s, float size, float maxW)
 {
     std::vector<std::string> lines;
     std::string line, word;
+    bool espaco = false, antes = false;   // (a space before the word in progress / to be put before the next one)
     auto flush = [&] {
         if (word.empty()) return;
-        const std::string tryLine = line.empty() ? word : line + " " + word;
+        const std::string tryLine = line.empty() ? word : line + (espaco ? " " : "") + word;
         if (!line.empty() && TextWidth(tryLine, size) > maxW) { lines.push_back(line); line = word; }
         else line = tryLine;
         word.clear();
     };
-    for (char ch : s)
+    u32 ant = 0;
+    for (size_t i = 0; i < s.size();)
     {
-        if (ch == ' ') flush();
-        else if (ch == '\n') { flush(); lines.push_back(line); line.clear(); }
-        else word += ch;
+        const u8 b = (u8)s[i];
+        const size_t n = std::min<size_t>(s.size() - i, b < 0x80 ? 1 : (b >> 5) == 6 ? 2 : (b >> 4) == 14 ? 3 : (b >> 3) == 30 ? 4 : 1);
+        if (b == ' ') { flush(); antes = true; ant = 0; }
+        else if (b == '\n') { flush(); lines.push_back(line); line.clear(); antes = false; ant = 0; }
+        else
+        {
+            const u32 c = n == 3 ? ((b & 0x0Fu) << 12) | (((u8)s[i + 1] & 0x3Fu) << 6) | ((u8)s[i + 2] & 0x3Fu) : n == 1 ? b : 0;
+            if (ant && !word.empty() && (Ideograma(ant) || Ideograma(c)) && !NaoComeca(c) && !NaoTermina(ant)) { flush(); antes = false; }
+            if (word.empty()) { espaco = antes; antes = false; }
+            word.append(s, i, n);
+            ant = c ? c : 1;
+        }
+        i += n;
     }
     flush();
     if (!line.empty()) lines.push_back(line);
@@ -6334,6 +6453,12 @@ static void DrawMenu(int w, int h)
         const MenuItem& it = items[gMenu.sel];
         const int a = std::clamp(it.slot, 0, kAchCount - 1);
         const bool has = it.estilo == 1;
+        // (22/12) drawn smaller, again, until it fits the panel (long texts, bigger menu)
+        const float inteiro = s;
+        const size_t antes = gUi.out ? gUi.out->size() : 0;
+        for (float k = 1;; k -= 0.05f)
+        {
+        const float s = inteiro * k;
         const float px = A.x + 20 * s, pw = A.w - 40 * s, cx = A.x + A.w / 2;
         float yy = A.y + 20 * s;
         Text(T("CONQUISTA", "ACHIEVEMENT"), px, yy, 12 * s, pal.h2, 0, F_Bold);
@@ -6347,7 +6472,7 @@ static void DrawMenu(int w, int h)
         else Disc(cx, yy + D / 2, D / 2, Mix(pal.aside, pal.text, 0.07f));
         AchIconDraw(a, !has, cx - E / 2, yy + (D - E) / 2 - 2 * s, E, has ? 1.f : 0.75f);
         yy += D + 14 * s;
-        for (const std::string& l : Wrap(it.label, 22 * s, pw)) { Text(l, cx, yy, Fit(l, 22 * s, pw), pal.asideTitle, 1, F_Title); yy += 28 * s; }
+        { FaceScope face(F_Title); for (const std::string& l : Wrap(it.label, 22 * s, pw)) { Text(l, cx, yy, Fit(l, 22 * s, pw), pal.asideTitle, 1); yy += 28 * s; } }
         yy += 4 * s;
         {
             const std::string nm = AchTierName(a);
@@ -6363,6 +6488,7 @@ static void DrawMenu(int w, int h)
             Text(T("DESBLOQUEADA", "UNLOCKED"), px, yy, 12 * s, pal.h2, 0, F_Bold);
             yy += 20 * s;
             Text(it.def, px, yy, Fit(it.def, 15 * s, pw), pal.value, 0, F_Bold);
+            yy += 20 * s;
         }
         else if (it.bar >= 0)
         {
@@ -6373,6 +6499,7 @@ static void DrawMenu(int w, int h)
             const Rect bar { px, yy, pw, 8 * s };
             RoundRect(bar, 4 * s, WithAlpha(pal.text, 0.10f));
             if (it.bar > 0) RoundRect({ bar.x, bar.y, std::max(bar.h, bar.w * it.bar), bar.h }, 4 * s, AchTierColor(a, true));
+            yy += bar.h;
         }
         else
         {
@@ -6382,6 +6509,9 @@ static void DrawMenu(int w, int h)
                                                      : T("Acontece jogando a história: o aviso aparece na hora.", "It happens as you play the story: the notice shows up right away.");
             for (const std::string& l : Wrap(quando, 13 * s, pw))
             { Text(l, px, yy, 13 * s, pal.dim, 0, F_Bold); yy += 18 * s; }
+        }
+        if (yy <= A.y + A.h - 10 * inteiro || k < 0.55f || !gUi.out) break;
+        gUi.out->erase(gUi.out->begin() + antes, gUi.out->end());
         }
     }
     else if (gMenu.sel < n)
@@ -6393,7 +6523,8 @@ static void DrawMenu(int w, int h)
         yy += 24 * s;
         std::string titulo = it.kind == K_Back ? it.value : SemTecla(it.label);
         if (it.kind == K_Card || it.kind == K_Info || it.kind == K_Progress || it.kind == K_AchSum || it.kind == K_Filtro) titulo = it.label;
-        for (char& ch : titulo) ch = (char)toupper((unsigned char)ch);
+        if (gCfg.lang >= Idiomas::NL) titulo = Idiomas::Maiusculas(titulo, gCfg.lang);   // (22/12: İ, Ł, Ш, Ệ...)
+        else for (char& ch : titulo) ch = (char)toupper((unsigned char)ch);
         // (accented capitals: the Latin-1 lower case letters up)
         std::string up;
         for (u32 cp : DecodeUtf8(titulo))
@@ -6404,8 +6535,6 @@ static void DrawMenu(int w, int h)
                                                                  : (b[0] = (char)(0xE0 | cp >> 12), b[1] = (char)(0x80 | (cp >> 6 & 0x3F)), b[2] = (char)(0x80 | (cp & 0x3F)), 3);
             up.append(b, k);
         }
-        for (const std::string& l : Wrap(up, 26 * s, pw)) { Text(l, px, yy, Fit(l, 26 * s, pw), pal.asideTitle, 0, F_Title); yy += 32 * s; }
-        yy += 6 * s;
         std::string body = it.hint;
         if (body.empty())
             body = "";   // (no generic button hints: the user's rule for the new menu)
@@ -6417,13 +6546,28 @@ static void DrawMenu(int w, int h)
         static const char* seloTxtEn[] = { "", "Beta: works, but is still being finished; it may have bugs.",
                                            "Unstable: may crash or misbehave; save the game before using it.",
                                            "Experimental: a test; it may change or go away in a later version.", "New in this version." };
-        if (it.selo > 0 && it.selo <= S_Novo) body += (body.empty() ? "" : "\n\n") + std::string((EN() ? seloTxtEn : seloTxtPt)[it.selo]);
-        for (const std::string& l : Wrap(body, 14 * s, pw))
+        if (it.selo > 0 && it.selo <= S_Novo) body += (body.empty() ? "" : "\n\n") + std::string(Tr((EN() ? seloTxtEn : seloTxtPt)[it.selo]));
+        // (22/12) a long text with a bigger menu (115%, 130%) was cut in the middle of a sentence and the lines after it left the
+        // panel: the letters get smaller until everything fits. The title is measured with its own (narrower) font
+        const bool temDef = !it.def.empty() && (it.kind == K_Row || it.kind == K_Slider);
+        const float resto = (temDef ? 26 + (it.change && it.value != it.def ? 20 : 0) : 0) * s + (it.sub.empty() ? 0 : 24) * s;
+        const float fim = A.y + A.h - (it.kind == K_Action && !it.value.empty() ? 44 : 14) * s;
+        std::vector<std::string> lt, lb;
+        float k = 1;
+        for (;; k -= 0.04f)
         {
-            if (yy > A.y + A.h - 60 * s) break;
-            Text(l, px, yy, 14 * s, pal.asideText, 0, F_Text);
-            yy += 20 * s;
+            { FaceScope face(F_Title); lt = Wrap(up, 26 * s * k, pw); }
+            lb = body.empty() ? std::vector<std::string>() : Wrap(body, 14 * s * k, pw);
+            if (k < 0.62f || yy + (32 * lt.size() + 6 + 20 * lb.size()) * s * k + resto <= fim) break;
         }
+        for (const std::string& l : lt)
+        {
+            FaceScope face(F_Title);
+            Text(l, px, yy, Fit(l, 26 * s * k, pw), pal.asideTitle);
+            yy += 32 * s * k;
+        }
+        yy += 6 * s * k;
+        for (const std::string& l : lb) { Text(l, px, yy, 14 * s * k, pal.asideText, 0, F_Text); yy += 20 * s * k; }
         if (!it.def.empty() && (it.kind == K_Row || it.kind == K_Slider))
         {
             yy += 6 * s;
@@ -6653,11 +6797,11 @@ static void DrawOverlay(int w, int h)
     {
         const std::string big = std::to_string(gFpsTela);
         char sm[48];
-        snprintf(sm, sizeof(sm), EN() ? "game %d · %d%%" : "jogo %d · %d%%", gFpsJogo, gFpsVel);
+        snprintf(sm, sizeof(sm), T("jogo %d · %d%%", "game %d · %d%%").c_str(), gFpsJogo, gFpsVel);
         if (const double lim = Settings::values.frame_limit.GetValue(); lim > 0 && std::lround(lim) != 100 && !gTurbo)
         {
             const size_t n = strlen(sm);
-            snprintf(sm + n, sizeof(sm) - n, EN() ? " (limit %d%%)" : " (limite %d%%)", (int)std::lround(lim));
+            snprintf(sm + n, sizeof(sm) - n, T(" (limite %d%%)", " (limit %d%%)").c_str(), (int)std::lround(lim));
         }
         const float bs = 26 * s, ls = 11 * s;
         const float wb = TextWidth(big, bs, F_Title), wl = std::max(TextWidth("FPS", ls, F_Bold), TextWidth(sm, ls, F_Bold));
@@ -7793,12 +7937,14 @@ static std::string PickRom()
     wchar_t buf[MAX_PATH * 4] = L"";
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
-    ofn.lpstrFilter = EN() ? L"3DS ROM (*.3ds;*.cci;*.cxi;*.cia)\0*.3ds;*.cci;*.cxi;*.cia\0All files\0*.*\0"
+    ofn.lpstrFilter = EN() ? Idiomas::AchaW(L"3DS ROM (*.3ds;*.cci;*.cxi;*.cia)\0*.3ds;*.cci;*.cxi;*.cia\0All files\0*.*\0", gCfg.lang)
                            : L"ROM de 3DS (*.3ds;*.cci;*.cxi;*.cia)\0*.3ds;*.cci;*.cxi;*.cia\0Todos os arquivos\0*.*\0";
     ofn.lpstrFile = buf;
     ofn.nMaxFile = MAX_PATH * 4;
-    ofn.lpstrTitle = EN() ? L"Choose your Pokémon " PORTE_GAME_WLETTER L" ROM (decrypted)" : L"Escolha a sua ROM de Pokémon " PORTE_GAME_WLETTER L" (descriptografada)";
+    const std::wstring outra = std::wstring(Idiomas::AchaW(L"Choose your ROM (decrypted): Pokémon ", gCfg.lang)) + PORTE_GAME_WLETTER;
+    ofn.lpstrTitle = gCfg.lang > Idiomas::EN ? outra.c_str() : EN() ? L"Choose your Pokémon " PORTE_GAME_WLETTER L" ROM (decrypted)" : L"Escolha a sua ROM de Pokémon " PORTE_GAME_WLETTER L" (descriptografada)";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (getenv("PORTE_HIDDEN")) return {};   // (background tests never open windows)
     return GetOpenFileNameW(&ofn) ? Narrow(buf) : std::string();
 }
 
@@ -8067,7 +8213,9 @@ int main(int argc, char** argv)
     // (22/11) Sistema > Log avançado (or PORTE_LOG=1): stderr and everything else to <dados>\log\porte_*.txt
     if ((gCfg.logAdv && !hidden) || getenv("PORTE_LOG"))
         if (PorteLog::Start(Widen(gDataDir))) PorteLog::Header(kVersion, kGameName, Widen(ConfigPath()));
-    if (gCfg.lang < 0) gCfg.lang = 1;   // (23/11) English by default, whatever the Windows language (Português in the menu)
+    // (23/11) English by default; (21/12) Japanese, Korean, Chinese, Spanish, French, German and Italian follow Windows the first time
+    if (gCfg.lang < 0) gCfg.lang = Idiomas::DoSistema();
+    gCfg.lang = Idiomas::Valido(gCfg.lang);
     // (0.5) RecompLauncher tells how the game was started: from its big screen mode (full screen, for the controller)
     // and which controller is plugged in (its button icons from the first frame, before SDL finds it)
     if (const char* m = getenv("RECOMPLAUNCHER_MODE"); m && strcmp(m, "bigpicture") == 0) gCfg.fullscreen = true;
@@ -8217,7 +8365,29 @@ int main(int argc, char** argv)
     ApplyBgColor();
 
     Settings::values.use_vsync.SetValue(gCfg.vsync);
-    if (!gWindow.Create(gCfg.winW, gCfg.winH, hidden))
+    // (22/12) the first window (800x960) was taller than a 1366x768 screen: its title bar was above the top edge, out of reach.
+    // It gets smaller (same shape) until it fits above the taskbar with its title bar. PORTE_TELA_TESTE=<w>,<h>: that space (test)
+    int winX = SDL_WINDOWPOS_CENTERED, winY = SDL_WINDOWPOS_CENTERED;
+    {
+        SDL_Rect d { 0, 0, 0, 0 };
+        const char* tt = getenv("PORTE_TELA_TESTE");
+        const bool ok = tt ? sscanf(tt, "%d,%d", &d.w, &d.h) == 2 : !hidden && SDL_GetDisplayUsableBounds(0, &d) == 0;
+        const int borda = GetSystemMetrics(SM_CYCAPTION) + GetSystemMetrics(SM_CYSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+        if (ok && d.w >= 320 && d.h - borda >= 240)
+        {
+            const float f = std::min({ 1.f, d.w / (float)gCfg.winW, (d.h - borda) / (float)gCfg.winH });
+            if (f < 1.f)
+            {
+                fprintf(stderr, "janela: %dx%d não cabe na tela (%dx%d livres)", gCfg.winW, gCfg.winH, d.w, d.h - borda);
+                gCfg.winW = std::max(320, (int)(gCfg.winW * f));
+                gCfg.winH = std::max(240, (int)(gCfg.winH * f));
+                fprintf(stderr, " -> %dx%d\n", gCfg.winW, gCfg.winH);
+            }
+            winX = d.x + (d.w - gCfg.winW) / 2;
+            winY = d.y + borda + (d.h - borda - gCfg.winH) / 2;
+        }
+    }
+    if (!gWindow.Create(gCfg.winW, gCfg.winH, hidden, kGameName, winX, winY))
     {
         Error(T("Não consegui criar a janela: ", "Could not create the window: ") + SDL_GetError());
         if (!hidden) Sessao("fechada");   // (an error already explained on screen, not a crash)
@@ -8376,6 +8546,7 @@ int main(int argc, char** argv)
         std::wstring dir = exe;
         dir = dir.substr(0, dir.find_last_of(L"\\/") + 1);
         Recomp::SemBorrao(gCfg.semBorrao);   // (04/12) Gráficos > Remover borrão (applied when the native code goes on)
+        Recomp::SemContorno(gCfg.semContorno);   // (22/12) Gráficos > Remover contornos (idem)
         CarregaMinis();   // (0.5) the save states' miniatures of this game
         if (Recomp::Start(system, dir)) fprintf(stderr, "código nativo ligado\n");
     }
@@ -9643,13 +9814,13 @@ int main(int argc, char** argv)
 #else
             if (gen > 0)
 #endif
-                snprintf(b, sizeof(b), EN() ? "Screen: %d FPS  ·  game: %d  ·  %d%%" : "Tela: %d FPS  ·  jogo: %d  ·  %d%%", shown, fps, speed);
+                snprintf(b, sizeof(b), T("Tela: %d FPS  ·  jogo: %d  ·  %d%%", "Screen: %d FPS  ·  game: %d  ·  %d%%").c_str(), shown, fps, speed);
             else
                 snprintf(b, sizeof(b), "%d FPS  ·  %d%%", fps, speed);
             if (const double lim = Settings::values.frame_limit.GetValue(); lim > 0 && std::lround(lim) != 100 && !gTurbo)
             {
                 const size_t n = strlen(b);
-                snprintf(b + n, sizeof(b) - n, EN() ? "  (limit %d%%)" : "  (limite %d%%)", (int)std::lround(lim));
+                snprintf(b + n, sizeof(b) - n, T("  (limite %d%%)", "  (limit %d%%)").c_str(), (int)std::lround(lim));
             }
             {
                 std::lock_guard<std::recursive_mutex> lk(gUiMutex);

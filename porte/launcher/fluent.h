@@ -19,6 +19,7 @@ inline IDWriteFactory* gDW = nullptr;
 inline ID2D1RenderTarget* RT = nullptr;    // the target being drawn now
 inline bool gEscuro = true, gMica = true;
 inline int gHover = -1, gPress = -1;
+inline const wchar_t* gLocal = L"";   // (21/12) the language, for the right drawing of the Chinese / Japanese characters
 inline std::wstring gFonte = L"Segoe UI Variable Text", gFonteD = L"Segoe UI Variable Display", gIcones = L"Segoe Fluent Icons";
 
 struct Cor { float r, g, b, a; };
@@ -115,7 +116,7 @@ inline IDWriteTextFormat* Fmt(const std::wstring& fam, float pt, DWRITE_FONT_WEI
                               DWRITE_PARAGRAPH_ALIGNMENT pa = DWRITE_PARAGRAPH_ALIGNMENT_CENTER, bool quebra = false)
 {
     IDWriteTextFormat* f = nullptr;
-    gDW->CreateTextFormat(fam.c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, pt, L"", &f);
+    gDW->CreateTextFormat(fam.c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, pt, gLocal, &f);
     if (!f) return nullptr;
     f->SetTextAlignment(al);
     f->SetParagraphAlignment(pa);
@@ -130,6 +131,31 @@ inline IDWriteTextFormat* Fmt(const std::wstring& fam, float pt, DWRITE_FONT_WEI
     }
     return f;
 }
+// (22/12, the owner's idea) every text that did not fit in the last picture ("…"), with its place: the mouse over it shows it whole
+struct Cortado { float x, y, w, h; std::wstring s; };
+inline std::vector<Cortado> gCortados;
+inline float gMouseX = -1, gMouseY = -1;   // (in the window's units; -1 = outside)
+inline std::wstring gBalao;                // the text the balloon shows now
+// (the owner: "of ALL the ...") a text that ends in "…" by itself (Abrir ROM…, Buscando…): the balloon explains it
+inline const wchar_t* (*gExplica)(const std::wstring&) = nullptr;
+inline bool Reticencias(const std::wstring& s) { return s.size() > 1 && s.back() == L'…' && gExplica; }
+inline const Cortado* SobCorte()
+{
+    for (size_t i = gCortados.size(); i-- > 0;)   // (the last drawn is on top)
+    {
+        const Cortado& c = gCortados[i];
+        if (gMouseX >= c.x && gMouseX < c.x + c.w && gMouseY >= c.y && gMouseY < c.y + c.h) return &c;
+    }
+    return nullptr;
+}
+// the mouse moved (or left): true = the balloon appears, changes or goes away (draw again)
+inline bool MouseEm(float x, float y)
+{
+    gMouseX = x;
+    gMouseY = y;
+    const Cortado* c = SobCorte();
+    return (c ? c->s : std::wstring()) != gBalao;
+}
 enum Peso { NORMAL = DWRITE_FONT_WEIGHT_NORMAL, SEMI = DWRITE_FONT_WEIGHT_SEMI_BOLD };
 // one line (vertically centred in h) or, with quebra, a paragraph from the top
 inline void Txt(const std::wstring& s, float x, float y, float w, float h, float pt, int peso, Cor cor,
@@ -142,6 +168,22 @@ inline void Txt(const std::wstring& s, float x, float y, float w, float h, float
     ID2D1SolidColorBrush* b = nullptr;
     RT->CreateSolidColorBrush(F(cor), &b);
     RT->DrawText(s.c_str(), (UINT32)s.size(), f, D2D1::RectF(x, y, x + w, y + h), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    IDWriteTextLayout* l = nullptr;   // did it fit?
+    gDW->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, w, h, &l);
+    if (l)
+    {
+        DWRITE_TEXT_METRICS m {};
+        l->GetMetrics(&m);
+        DWRITE_LINE_METRICS lm[4] {};
+        UINT32 n = 0;
+        const bool corta = quebra ? m.height > h + 4 : SUCCEEDED(l->GetLineMetrics(lm, 4, &n)) && n > 0 && lm[0].isTrimmed;
+        if (corta)
+            if (static const char* arq = getenv("FLUENT_CORTES"); arq)   // (22/12, test aid) every text that does not fit, listed in a file
+                if (FILE* fc = fopen(arq, "ab")) { std::string u(s.size() * 3 + 1, 0); u.resize(WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), u.data(), (int)u.size(), nullptr, nullptr)); fprintf(fc, "%.0f,%.0f %.0fx%.0f|%s\n", x, y, w, h, u.c_str()); fclose(fc); }
+        if (corta) gCortados.push_back({ x, y, w, h, s });
+        else if (Reticencias(s)) gCortados.push_back({ x, y, w, h, gExplica(s) });
+        l->Release();
+    }
     b->Release();
     f->Release();
 }
@@ -246,6 +288,7 @@ inline void Botao(float x, float y, float w, float h, const std::wstring& t, boo
     }
     else if (ic) Icone(ic, x, y, 14, tc, w, h);
     else Txt(t, x, y, w, h, 14, NORMAL, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (Reticencias(t)) gCortados.push_back({ x, y, w, h, gExplica(t) });   // (the whole button, not only its letters)
     if (ativo) Regiao(x, y, w, h, id);
 }
 // a toggle switch (Windows 11)
@@ -274,4 +317,50 @@ inline void BarraAviso(float x, float y, float w, float h, int sev, const std::w
     Txt(texto, x + 48 + tw, y, w - 48 - tw - 16 - reservaDir, h, 14, NORMAL, TxPri());
 }
 
+// (22/12) a window that fits the screen: Windows' zoom (125%, 150%) on a small screen made it taller than the space above the
+// taskbar - the installer's buttons were out of sight, and that window has a fixed size. The scale goes down until the smallest
+// size the pages are made for (minL x minA) fits, and the window stays inside the work area. 'r' = the window wanted, in pixels at
+// 'dpi' (in: size and place, out: what to use); returns the scale to draw with
+inline float CabeNaTela(RECT& r, float dpi, int minL, int minA, bool centro)
+{
+    MONITORINFO mi { sizeof(mi) };
+    GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi);
+    RECT a = mi.rcWork;
+    if (const char* t = getenv("FLUENT_TELA"))   // (test aid: "<width>,<height>,<dpi>" of the space above the taskbar)
+    {
+        int lw = 0, lh = 0, d = 96;
+        if (sscanf(t, "%d,%d,%d", &lw, &lh, &d) == 3)
+        {
+            r.right = r.left + MulDiv(r.right - r.left, d, (int)dpi);
+            r.bottom = r.top + MulDiv(r.bottom - r.top, d, (int)dpi);
+            dpi = (float)d;
+            a = { 0, 0, lw, lh };
+        }
+    }
+    const float al = (float)(a.right - a.left), aa = (float)(a.bottom - a.top);
+    const float d = std::max(48.f, std::min({ dpi, al * 96 / minL, aa * 96 / minA }));
+    const LONG l = std::min((LONG)al, (LONG)((r.right - r.left) * d / dpi)), h = std::min((LONG)aa, (LONG)((r.bottom - r.top) * d / dpi));
+    const LONG x = centro ? a.left + ((LONG)al - l) / 2 : std::clamp(r.left, a.left, a.right - l);
+    const LONG y = centro ? a.top + ((LONG)aa - h) / 2 : std::clamp(r.top, a.top, a.bottom - h);
+    r = { x, y, x + l, y + h };
+    return d;
+}
+
+// the balloon with the whole text, under the cut one (above it when there is no room): drawn last, over everything
+inline void Balao(float W, float H)
+{
+    const Cortado* c = SobCorte();
+    gBalao = c ? c->s : std::wstring();
+    if (!c) return;
+    const Cortado t = *c;
+    const size_t antes = gCortados.size();   // (the balloon itself never opens another one)
+    const float pt = 12.5f, lmax = std::min(460.f, W - 32), lt = std::min(lmax, Largura(t.s, pt) + 25), ht = Altura(t.s, lt - 24, pt) + 16;
+    const float bx = std::clamp(t.x - 12, 8.f, std::max(8.f, W - lt - 8));
+    float by = t.y + std::min(t.h, 40.f) + 4;
+    if (by + ht > H - 8) by = std::max(8.f, t.y - ht - 4);
+    Ret(bx + 1, by + 2, lt, ht, 6, C(0x000000, gEscuro ? 0.35f : 0.12f));   // (a soft shadow)
+    Ret(bx, by, lt, ht, 6, gEscuro ? C(0x2C2C2C) : C(0xF9F9F9), gEscuro ? C(0xFFFFFF, 0.14f) : C(0x000000, 0.14f));
+    Txt(t.s, bx + 12, by + 7, lt - 24, ht, pt, NORMAL, TxPri(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+    gCortados.resize(antes);
+}
 }   // namespace Fluent

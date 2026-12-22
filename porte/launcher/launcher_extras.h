@@ -273,14 +273,15 @@ inline std::wstring DataDaFoto(const Foto& f)
     FileTimeToLocalFileTime(&f.t, &l);
     FileTimeToSystemTime(&l, &s);
     wchar_t b[48];
-    if (gEN) swprintf(b, 48, L"%04u-%02u-%02u %02u:%02u", s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute);
+    if (EN()) swprintf(b, 48, L"%04u-%02u-%02u %02u:%02u", s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute);
     else swprintf(b, 48, L"%02u/%02u/%04u %02u:%02u", s.wDay, s.wMonth, s.wYear, s.wHour, s.wMinute);
     return b;
 }
 inline void PaginaCapturas(float px, float pw, float y, float H)
 {
-    Txt(T(L"As capturas de tela do jogo (F12) e do modo foto (F9). Clique numa para abrir.", L"The game's screenshots (F12) and photo mode pictures (F9). Click one to open it."),
-        px, y, pw - 330, 32, 13, Fluent::NORMAL, TxSec());
+    const std::wstring oque = T(L"As capturas de tela do jogo (F12) e do modo foto (F9). Clique numa para abrir.", L"The game's screenshots (F12) and photo mode pictures (F9). Click one to open it.");
+    if (Fluent::Largura(oque, 13) > pw - 330) Txt(oque, px, y - 1, pw - 330, 36, 12, Fluent::NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
+    else Txt(oque, px, y, pw - 330, 32, 13, Fluent::NORMAL, TxSec());
     Botao(px + pw - 172, y, 172, 32, T(L"Pasta das capturas", L"Screenshots folder"), false, 330, 0xE838);
     y += 48;
     if (gFotos.empty())
@@ -382,7 +383,7 @@ inline void LeCacheNov()
             const std::string v = dj.substr(va, vb - va);
             if (k == "title") an.titulo = Wide(TextoJson(v));
             else if (k == "html_url") an.url = Wide(TextoJson(v));
-            else if (k == "created_at") { const std::string d = TextoJson(v); an.data = Wide(gEN ? d.substr(0, 10) : d.substr(8, 2) + "/" + d.substr(5, 2) + "/" + d.substr(0, 4)); }
+            else if (k == "created_at") { const std::string d = TextoJson(v); an.data = Wide(EN() ? d.substr(0, 10) : d.substr(8, 2) + "/" + d.substr(5, 2) + "/" + d.substr(0, 4)); }
             else if (k == "body") corpo = TextoJson(v);
             else if (k == "category") Atualiza::Membros(dj, va, [&](const std::string& k2, size_t xa, size_t xb) { if (k2 == "name") cat = Atualiza::Texto(dj.substr(xa, xb - xa)); });
         });

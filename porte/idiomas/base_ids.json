@@ -1,0 +1,6508 @@
+[
+{
+"en": "Space",
+"pt": [
+"Espaço"
+]
+},
+{
+"en": "none",
+"pt": [
+"nenhum",
+"nenhuma"
+]
+},
+{
+"en": "D-pad up",
+"pt": [
+"Direcional cima"
+]
+},
+{
+"en": "D-pad down",
+"pt": [
+"Direcional baixo"
+]
+},
+{
+"en": "D-pad left",
+"pt": [
+"Direcional esquerda"
+]
+},
+{
+"en": "D-pad right",
+"pt": [
+"Direcional direita"
+]
+},
+{
+"en": "Cross",
+"pt": [
+"Cruz"
+]
+},
+{
+"en": "Circle",
+"pt": [
+"Círculo"
+]
+},
+{
+"en": "Square",
+"pt": [
+"Quadrado"
+]
+},
+{
+"en": "Triangle",
+"pt": [
+"Triângulo"
+]
+},
+{
+"en": "Left stick (",
+"pt": [
+"Analógico esq. ("
+]
+},
+{
+"en": "Right stick (",
+"pt": [
+"Analógico dir. ("
+]
+},
+{
+"en": "That backup does not look like a valid save: nothing was replaced",
+"pt": [
+"Esse backup não parece um save válido: nada foi trocado"
+]
+},
+{
+"en": "Could not back up the save of now (disk full or no permission?): nothing was replaced",
+"pt": [
+"Não consegui fazer o backup do save de agora (disco cheio ou sem permissão?): nada foi trocado"
+]
+},
+{
+"en": "Could not replace the save (disk full or no permission?): the previous save is kept",
+"pt": [
+"Não consegui trocar o save (disco cheio ou sem permissão?): o save de antes continua"
+]
+},
+{
+"en": "RESTORED",
+"pt": [
+"RESTAURADO"
+]
+},
+{
+"en": "Save from the backup: the game restarted",
+"pt": [
+"Save do backup: o jogo reiniciou"
+]
+},
+{
+"en": "The mod has no romfs folder inside (mods\\<game>\\ModName\\romfs\\...)",
+"pt": [
+"Falta a pasta romfs dentro do mod (mods\\<jogo>\\NomeDoMod\\romfs\\...)"
+]
+},
+{
+"en": "This folder is the romfs itself: make a folder with the mod's name and put the romfs inside it",
+"pt": [
+"Esta pasta é o próprio romfs: crie uma pasta com o nome do mod e ponha o romfs dentro dela"
+]
+},
+{
+"en": "The romfs is one level below: move the \"",
+"pt": [
+"O romfs está um nível abaixo: mova a pasta \""
+]
+},
+{
+"en": "\" folder into the mods folder",
+"pt": [
+"\" para a pasta de mods"
+]
+},
+{
+"en": "INTEGRATED GPU",
+"pt": [
+"PLACA INTEGRADA"
+]
+},
+{
+"en": "LOW VRAM",
+"pt": [
+"POUCA MEMÓRIA DE VÍDEO"
+]
+},
+{
+"en": "VRAM",
+"pt": [
+"MEMÓRIA DE VÍDEO"
+]
+},
+{
+"en": "On",
+"pt": [
+"Ligado"
+]
+},
+{
+"en": "Off",
+"pt": [
+"Desligado"
+]
+},
+{
+"en": "Normal",
+"pt": [
+"Normal"
+]
+},
+{
+"en": "Advanced",
+"pt": [
+"Avançado"
+]
+},
+{
+"en": "Legendary",
+"pt": [
+"Lendário"
+]
+},
+{
+"en": "Challenge",
+"pt": [
+"Desafio"
+]
+},
+{
+"en": "Alola Master",
+"pt": [
+"Mestre de Alola"
+]
+},
+{
+"en": "/7 rides",
+"pt": [
+"/7 montarias"
+]
+},
+{
+"en": "/8 beds",
+"pt": [
+"/8 camas"
+]
+},
+{
+"en": " levels",
+"pt": [
+" níveis"
+]
+},
+{
+"en": " in the party",
+"pt": [
+" no time"
+]
+},
+{
+"en": "/4 islands",
+"pt": [
+"/4 ilhas"
+]
+},
+{
+"en": "SAVED",
+"pt": [
+"SALVO"
+]
+},
+{
+"en": "State ",
+"pt": [
+"Estado "
+]
+},
+{
+"en": " to load",
+"pt": [
+" para carregar"
+]
+},
+{
+"en": "Leave photo mode to save or load a state",
+"pt": [
+"Saia do modo foto para salvar ou carregar um estado"
+]
+},
+{
+"en": "Could not save the state now",
+"pt": [
+"Não foi possível salvar o estado agora"
+]
+},
+{
+"en": "Slot ",
+"pt": [
+"O slot "
+]
+},
+{
+"en": " is empty",
+"pt": [
+" está vazio"
+]
+},
+{
+"en": "That state was made by another program (another emulator or build) and cannot be loaded here",
+"pt": [
+"Esse estado foi feito por outro programa (outro emulador ou versão) e não pode ser carregado aqui"
+]
+},
+{
+"en": "That state was saved in another version of the game (before or after the update) and cannot be loaded",
+"pt": [
+"Esse estado foi salvo em outra versão do jogo (antes ou depois da atualização) e não pode ser carregado"
+]
+},
+{
+"en": "Could not load the state now",
+"pt": [
+"Não foi possível carregar o estado agora"
+]
+},
+{
+"en": "LOADED",
+"pt": [
+"CARREGADO"
+]
+},
+{
+"en": "Automatic state",
+"pt": [
+"Estado automático"
+]
+},
+{
+"en": "empty",
+"pt": [
+"vazio"
+]
+},
+{
+"en": "The screenshot was not saved (disk full or no permission?)",
+"pt": [
+"A captura não foi salva (disco cheio ou sem permissão?)"
+]
+},
+{
+"en": "Screenshot saved to ",
+"pt": [
+"Captura salva em "
+]
+},
+{
+"en": "Photo mode: turn on the interpolation (Graphics > Smoothness) and restart the game",
+"pt": [
+"Modo foto: ligue a interpolação (Gráficos > Fluidez) e reinicie o jogo"
+]
+},
+{
+"en": "With two windows each screen has its own",
+"pt": [
+"Com duas janelas cada tela fica na sua"
+]
+},
+{
+"en": "Layout saved for the scene: ",
+"pt": [
+"Disposição salva para a cena: "
+]
+},
+{
+"en": "Scene layout cancelled",
+"pt": [
+"Disposição da cena cancelada"
+]
+},
+{
+"en": "Screens' places saved (Screen > Layout: Custom)",
+"pt": [
+"Posição das telas salva (Tela > Disposição: Personalizada)"
+]
+},
+{
+"en": "Screens' places cancelled",
+"pt": [
+"Posição das telas cancelada"
+]
+},
+{
+"en": "The scene is not known yet: go back to the game for a moment",
+"pt": [
+"Ainda não sei qual é a cena: volte ao jogo um instante"
+]
+},
+{
+"en": "Drag and resize the screens. ",
+"pt": [
+"Arraste e redimensione as telas. "
+]
+},
+{
+"en": " saves for this scene, Esc cancels. ",
+"pt": [
+" salva para esta cena, Esc cancela. "
+]
+},
+{
+"en": " shows all the controls",
+"pt": [
+" mostra todos os controles"
+]
+},
+{
+"en": "Top screen fills the window",
+"pt": [
+"Tela de cima na janela inteira"
+]
+},
+{
+"en": "Bottom screen fills the window",
+"pt": [
+"Tela de baixo na janela inteira"
+]
+},
+{
+"en": "Layer: the top screen goes over",
+"pt": [
+"Camada: a tela de cima fica por cima"
+]
+},
+{
+"en": "Layer: the bottom screen goes over",
+"pt": [
+"Camada: a tela de baixo fica por cima"
+]
+},
+{
+"en": "In this scene: bottom screen hidden",
+"pt": [
+"Nesta cena: tela de baixo escondida"
+]
+},
+{
+"en": "In this scene: top screen hidden",
+"pt": [
+"Nesta cena: tela de cima escondida"
+]
+},
+{
+"en": "In this scene: both screens",
+"pt": [
+"Nesta cena: as duas telas"
+]
+},
+{
+"en": "Now you move the bottom screen",
+"pt": [
+"Agora você mexe na tela de baixo"
+]
+},
+{
+"en": "Now you move the top screen",
+"pt": [
+"Agora você mexe na tela de cima"
+]
+},
+{
+"en": "Bottom screen opacity: ",
+"pt": [
+"Opacidade da tela de baixo: "
+]
+},
+{
+"en": "Crop removed: the whole bottom screen",
+"pt": [
+"Recorte tirado: a tela de baixo inteira"
+]
+},
+{
+"en": "Crop too small",
+"pt": [
+"Recorte pequeno demais"
+]
+},
+{
+"en": "Crop applied (",
+"pt": [
+"Recorte aplicado ("
+]
+},
+{
+"en": " shows the whole screen again)",
+"pt": [
+" volta a tela inteira)"
+]
+},
+{
+"en": "Rewind is off (System > Rewind)",
+"pt": [
+"Rewind desligado (Sistema > Voltar no tempo)"
+]
+},
+{
+"en": "Nothing to go back to yet",
+"pt": [
+"Ainda não há para onde voltar"
+]
+},
+{
+"en": "Went back ",
+"pt": [
+"Voltou "
+]
+},
+{
+"en": " s",
+"pt": [
+" s"
+]
+},
+{
+"en": "Swap screens applies with Single screen off (here: Customize this scene)",
+"pt": [
+"Inverter telas vale com a Tela única desligada (aqui: Personalizar esta cena)"
+]
+},
+{
+"en": "Single screen off",
+"pt": [
+"Tela única desligada"
+]
+},
+{
+"en": "The new smoothness takes effect on restart or state load",
+"pt": [
+"A fluidez nova vale ao reiniciar o jogo ou carregar um estado"
+]
+},
+{
+"en": "Resume",
+"pt": [
+"Continuar"
+]
+},
+{
+"en": "Back to the game.",
+"pt": [
+"Volta para o jogo."
+]
+},
+{
+"en": "Save state",
+"pt": [
+"Salvar estado"
+]
+},
+{
+"en": "Saves the game now in the state chosen on the cards (",
+"pt": [
+"Salva o jogo agora no estado escolhido nos cartões ("
+]
+},
+{
+"en": "Load state",
+"pt": [
+"Carregar estado"
+]
+},
+{
+"en": "Goes back to the state chosen on the cards (",
+"pt": [
+"Volta para o estado escolhido nos cartões ("
+]
+},
+{
+"en": "Photo mode",
+"pt": [
+"Modo foto"
+]
+},
+{
+"en": "Pauses the game and frees the camera: WASD moves, arrows or the right mouse button turn, the wheel zooms, H shows the interface, F12 takes the picture. Needs the interpolation on",
+"pt": [
+"Pausa o jogo e solta a câmera: WASD anda, setas ou botão direito do mouse giram, roda dá zoom, H mostra a interface, F12 fotografa. Precisa da interpolação ligada"
+]
+},
+{
+"en": "Screenshot",
+"pt": [
+"Captura de tela"
+]
+},
+{
+"en": "A picture of the screen goes to the capturas folder (About > Open the data folder).",
+"pt": [
+"Uma imagem da tela vai para a pasta capturas (Sobre > Abrir a pasta de dados)."
+]
+},
+{
+"en": "Restart the game",
+"pt": [
+"Reiniciar o jogo"
+]
+},
+{
+"en": "Restarting…",
+"pt": [
+"Reiniciando…"
+]
+},
+{
+"en": "Back to the title screen. Anything not saved is lost.",
+"pt": [
+"Volta para a tela de título. O que não foi salvo se perde."
+]
+},
+{
+"en": "Quit",
+"pt": [
+"Sair"
+]
+},
+{
+"en": "Closes the game. With \"Save state on exit\" on (System), the automatic state is saved first.",
+"pt": [
+"Fecha o jogo. Com \"Salvar estado ao sair\" ligado (Sistema), o estado automático é salvo antes."
+]
+},
+{
+"en": "SAVE STATES",
+"pt": [
+"ESTADOS SALVOS"
+]
+},
+{
+"en": "Automatic",
+"pt": [
+"Automático",
+"Automática"
+]
+},
+{
+"en": "Saved by itself when the game closes (System > Save state on exit). Choosing this card goes back to it.",
+"pt": [
+"Salvo sozinho quando o jogo fecha (Sistema > Salvar estado ao sair). Escolher este cartão volta para ele."
+]
+},
+{
+"en": "The state Save and Load use.",
+"pt": [
+"O estado que Salvar e Carregar usam."
+]
+},
+{
+"en": "MODS",
+"pt": [
+"MODS"
+]
+},
+{
+"en": "Mods on",
+"pt": [
+"Mods ligados"
+]
+},
+{
+"en": "none (original game)",
+"pt": [
+"nenhum (jogo original)"
+]
+},
+{
+"en": " · after restart",
+"pt": [
+" · vale ao reiniciar"
+]
+},
+{
+"en": "Turn on as many as you like. When two change the same file, the one higher up (1st) wins. Changes take effect when the game restarts (Home > Restart).",
+"pt": [
+"Ligue quantos quiser. Quando dois mudam o mesmo arquivo, ganha o que está mais acima (1º). Mudanças valem ao reiniciar o jogo (Início > Reiniciar)."
+]
+},
+{
+"en": "Turn all off",
+"pt": [
+"Desligar todos"
+]
+},
+{
+"en": "No mods: restart the game (Home > Restart)",
+"pt": [
+"Sem mods: reinicie o jogo (Início > Reiniciar)"
+]
+},
+{
+"en": "Back to the original game at the next restart.",
+"pt": [
+"Volta ao jogo original no próximo reinício."
+]
+},
+{
+"en": "On · ",
+"pt": [
+"Ligado · "
+]
+},
+{
+"en": "has code: will not work",
+"pt": [
+"tem código: não funciona"
+]
+},
+{
+"en": "romfs folder missing",
+"pt": [
+"falta a pasta romfs"
+]
+},
+{
+"en": "Mods changed: restart the game (Home > Restart)",
+"pt": [
+"Mods mudaram: reinicie o jogo (Início > Reiniciar)"
+]
+},
+{
+"en": "The game only reads the mod through its romfs folder: ModName\\romfs\\...",
+"pt": [
+"O jogo só lê o mod pela pasta romfs: NomeDoMod\\romfs\\..."
+]
+},
+{
+"en": "Enter turns it off. Arrows: up or down the list (the one above wins conflicts).",
+"pt": [
+"Enter desliga. Setas: sobe ou desce na lista (o de cima ganha nos conflitos)."
+]
+},
+{
+"en": "Enter turns it on (it goes to the end of the list).",
+"pt": [
+"Enter liga (entra no fim da lista)."
+]
+},
+{
+"en": "Open the mods folder",
+"pt": [
+"Abrir a pasta de mods"
+]
+},
+{
+"en": "One folder per mod, with the mod's romfs folder inside. Code mods (exefs) do not work here",
+"pt": [
+"Uma pasta por mod, com a pasta romfs do mod dentro. Mods de código (exefs) não funcionam aqui"
+]
+},
+{
+"en": "YOUR SAVE",
+"pt": [
+"SEU SAVE"
+]
+},
+{
+"en": "No game save yet. It shows up here once you save in the game (X menu > Save).",
+"pt": [
+"Nenhum save do jogo ainda. Ele aparece aqui depois que você salvar dentro do jogo (menu X > Salvar)."
+]
+},
+{
+"en": "From the save file: changes when you save in the game",
+"pt": [
+"Do arquivo de save: muda quando você salva dentro do jogo"
+]
+},
+{
+"en": "Trainer",
+"pt": [
+"Treinador"
+]
+},
+{
+"en": "Save from ",
+"pt": [
+"Save vindo do "
+]
+},
+{
+"en": "Play time",
+"pt": [
+"Tempo de jogo"
+]
+},
+{
+"en": "Pokédex",
+"pt": [
+"Pokédex"
+]
+},
+{
+"en": "Pokémon caught. ",
+"pt": [
+"Pokémon capturados. "
+]
+},
+{
+"en": "Island challenge",
+"pt": [
+"Desafio das ilhas"
+]
+},
+{
+"en": "Champion!",
+"pt": [
+"Campeão!"
+]
+},
+{
+"en": " of 4",
+"pt": [
+" de 4"
+]
+},
+{
+"en": "From the Trainer Passport stamps",
+"pt": [
+"Pelos selos do Passaporte de Treinador"
+]
+},
+{
+"en": "Money",
+"pt": [
+"Dinheiro"
+]
+},
+{
+"en": "Stamps",
+"pt": [
+"Selos"
+]
+},
+{
+"en": "Trainer Passport stamps. ",
+"pt": [
+"Selos do Passaporte de Treinador. "
+]
+},
+{
+"en": "Battles",
+"pt": [
+"Batalhas"
+]
+},
+{
+"en": "Every battle (wild or trainer) since the counter started on this PC",
+"pt": [
+"Toda batalha (selvagem ou com treinador) desde que o contador começou neste PC"
+]
+},
+{
+"en": "Open the game's save folder",
+"pt": [
+"Abrir a pasta do save do jogo"
+]
+},
+{
+"en": "BACKUP",
+"pt": [
+"BACKUP"
+]
+},
+{
+"en": "Automatic backup when opening",
+"pt": [
+"Backup automático ao abrir"
+]
+},
+{
+"en": "Each time the game opens, a copy of the save goes to the backups folder (the 10 newest; only when the save changed)",
+"pt": [
+"Cada vez que o jogo abre, uma cópia do save vai para a pasta backups (as 10 mais novas; só quando o save mudou)"
+]
+},
+{
+"en": "Back up the save now",
+"pt": [
+"Fazer backup do save agora"
+]
+},
+{
+"en": "Backup done",
+"pt": [
+"Backup feito"
+]
+},
+{
+"en": "Nothing new: the last backup equals the save",
+"pt": [
+"Nada novo: o último backup já é igual ao save"
+]
+},
+{
+"en": "There is no save to keep yet",
+"pt": [
+"Ainda não há save para guardar"
+]
+},
+{
+"en": "The backup failed (disk full or no permission?)",
+"pt": [
+"O backup falhou (disco cheio ou sem permissão?)"
+]
+},
+{
+"en": "Open the backups folder",
+"pt": [
+"Abrir a pasta de backups"
+]
+},
+{
+"en": "KEPT BACKUPS",
+"pt": [
+"BACKUPS GUARDADOS"
+]
+},
+{
+"en": " in the Pokédex",
+"pt": [
+" na Pokédex"
+]
+},
+{
+"en": "does not look like a save",
+"pt": [
+"não parece um save"
+]
+},
+{
+"en": "Choose it again to restore this backup (the game restarts)",
+"pt": [
+"Escolha de novo para restaurar este backup (o jogo reinicia)"
+]
+},
+{
+"en": "Takes the save back to this backup. The save of now becomes a backup first, and the game restarts. Choose it twice to confirm.",
+"pt": [
+"Volta o save para este backup. O save de agora vira um backup antes, e o jogo reinicia. Escolha duas vezes para confirmar."
+]
+},
+{
+"en": "The save states are on the Home tab.",
+"pt": [
+"Os estados salvos ficam no Início."
+]
+},
+{
+"en": "Custom",
+"pt": [
+"Personalizado",
+"Personalizada"
+]
+},
+{
+"en": "your own",
+"pt": [
+"seu ajuste"
+]
+},
+{
+"en": "Change any option below: the preset becomes Custom",
+"pt": [
+"Mude qualquer opção abaixo: a predefinição vira Personalizado"
+]
+},
+{
+"en": "Your own setup: it shows by itself when you change one of a preset's options.",
+"pt": [
+"O seu ajuste: aparece sozinho quando você muda uma das opções de uma predefinição."
+]
+},
+{
+"en": "Resolution ",
+"pt": [
+"Resolução "
+]
+},
+{
+"en": "smoothness ",
+"pt": [
+"fluidez "
+]
+},
+{
+"en": "no interpolation (30, the original)",
+"pt": [
+"sem interpolação (30, o original)"
+]
+},
+{
+"en": ", FXAA on",
+"pt": [
+", FXAA ligado"
+]
+},
+{
+"en": " and remove blur.",
+"pt": [
+" e remover borrão."
+]
+},
+{
+"en": "Smoothness",
+"pt": [
+"Fluidez"
+]
+},
+{
+"en": "Off (original 30)",
+"pt": [
+"Desligada (30 original)"
+]
+},
+{
+"en": "Monitor (",
+"pt": [
+"Monitor ("
+]
+},
+{
+"en": "Custom (",
+"pt": [
+"Personalizado ("
+]
+},
+{
+"en": " - now ",
+"pt": [
+" - agora "
+]
+},
+{
+"en": "Smoothness (FPS)",
+"pt": [
+"Fluidez (FPS)"
+]
+},
+{
+"en": "Takes effect on restart or state load",
+"pt": [
+"Vale ao reiniciar o jogo ou carregar um estado"
+]
+},
+{
+"en": "Extra frames between the game's pictures (it stays at 30). 200 = our default. Takes effect on restart or state load",
+"pt": [
+"Quadros extras entre as imagens do jogo (ele continua a 30). 200 = o nosso padrão. Vale ao reiniciar ou ao carregar um estado"
+]
+},
+{
+"en": "Custom FPS",
+"pt": [
+"FPS personalizado"
+]
+},
+{
+"en": "(interpolation off)",
+"pt": [
+"(interpolação desligada)"
+]
+},
+{
+"en": "Fine adjustment in steps of 5 FPS (60 to 400), to match your monitor (e.g. 75, 100, 180). Takes effect on restart or state load",
+"pt": [
+"Ajuste fino de 5 em 5 FPS (60 a 400), para casar com o seu monitor (ex.: 75, 100, 180). Vale ao reiniciar ou ao carregar um estado"
+]
+},
+{
+"en": "Automatic FPS adjustment",
+"pt": [
+"Ajuste automático do FPS"
+]
+},
+{
+"en": "On: when the PC cannot keep up, the interpolation makes fewer frames so the game does not slow down. Off: always the chosen FPS",
+"pt": [
+"Ligado: quando o PC não dá conta, a interpolação gera menos quadros para o jogo não ficar lento. Desligado: sempre o FPS escolhido"
+]
+},
+{
+"en": "Frame generation",
+"pt": [
+"Gerar quadros"
+]
+},
+{
+"en": "Builds frames between the images (each point moves as the game's triangles did); +33 ms delay",
+"pt": [
+"Cria quadros entre as imagens (cada ponto anda como os triângulos do jogo); +33 ms de atraso"
+]
+},
+{
+"en": "Generator max FPS",
+"pt": [
+"FPS máximo do gerador"
+]
+},
+{
+"en": "How many frames a second to show in total (real + generated)",
+"pt": [
+"Quantos quadros por segundo mostrar no total (reais + gerados)"
+]
+},
+{
+"en": "VSync (no tearing line)",
+"pt": [
+"VSync (sem linha cortando a imagem)"
+]
+},
+{
+"en": "Waits for the monitor before showing a frame: no horizontal line; never above the monitor's Hz",
+"pt": [
+"Espera o monitor antes de trocar a imagem: tira a linha horizontal; acima do Hz do monitor não passa"
+]
+},
+{
+"en": "Skip duplicate frames",
+"pt": [
+"Pular quadros repetidos"
+]
+},
+{
+"en": "Image",
+"pt": [
+"Imagem"
+]
+},
+{
+"en": "Automatic (",
+"pt": [
+"Automática (",
+"Automático ("
+]
+},
+{
+"en": "Graphics card: applies when the game opens again",
+"pt": [
+"Placa de vídeo: vale quando o jogo abrir de novo"
+]
+},
+{
+"en": "Graphics card",
+"pt": [
+"Placa de vídeo"
+]
+},
+{
+"en": "Which card draws the game. Automatic = the dedicated one (the strongest). Integrated graphics share the PC's memory and are slower. Applies when the game opens again",
+"pt": [
+"Qual placa desenha o jogo. Automática = a dedicada (a mais forte). A integrada usa a memória do PC e é mais lenta. Vale quando o jogo abrir de novo"
+]
+},
+{
+"en": "Applies when the game opens again",
+"pt": [
+"Vale ao abrir o jogo de novo"
+]
+},
+{
+"en": "Internal resolution",
+"pt": [
+"Resolução interna"
+]
+},
+{
+"en": "Automatic = the sharpness the window shows. More only costs speed (6x in a 1080p window is slow)",
+"pt": [
+"Automática = a nitidez que a janela mostra. Acima disso só pesa (6x numa janela de 1080p fica lento)"
+]
+},
+{
+"en": "Brightness",
+"pt": [
+"Brilho"
+]
+},
+{
+"en": "Makes the game's picture lighter or darker (the menu stays the same)",
+"pt": [
+"Clareia ou escurece a imagem do jogo (o menu não muda)"
+]
+},
+{
+"en": "Gamma",
+"pt": [
+"Gama"
+]
+},
+{
+"en": "Above 1.00 lifts the dark tones without blowing out the bright ones (good for caves and night); below, more contrast",
+"pt": [
+"Acima de 1,00 clareia os tons escuros sem estourar os claros (bom para cavernas e noite); abaixo, mais contraste"
+]
+},
+{
+"en": "Saturation",
+"pt": [
+"Saturação"
+]
+},
+{
+"en": "More vivid colours (above 100%) or duller; 0% = black and white",
+"pt": [
+"Cores mais vivas (acima de 100%) ou mais apagadas; 0% = preto e branco"
+]
+},
+{
+"en": "Sharpness",
+"pt": [
+"Nitidez"
+]
+},
+{
+"en": "Sharpens the edges of the game picture (good with a low resolution or a smooth filter)",
+"pt": [
+"Realça os contornos da imagem do jogo (bom com resolução baixa ou filtro suave)"
+]
+},
+{
+"en": "FXAA (smooth jaggies)",
+"pt": [
+"FXAA (suavizar serrilhado)"
+]
+},
+{
+"en": "Smooths the steps along the edges of objects. Most useful at a low resolution (1x-2x); almost free",
+"pt": [
+"Suaviza os degraus nas bordas dos objetos. Mais útil em resolução baixa (1x-2x); quase não pesa"
+]
+},
+{
+"en": "Remove blur (Ultra Sun / Ultra Moon)",
+"pt": [
+"Remover borrão (Ultra Sun / Ultra Moon)"
+]
+},
+{
+"en": "Removes the blur some areas get at a high resolution (a scaling bug). Ultra games only; no change in Sun and Moon",
+"pt": [
+"Tira o borrão que algumas áreas ganham em resolução alta (um defeito de escala). Só nos Ultra; no Sun e no Moon não muda nada"
+]
+},
+{
+"en": "Smooth when stretching",
+"pt": [
+"Suavizar imagem ao esticar"
+]
+},
+{
+"en": "Integer scaling",
+"pt": [
+"Escala inteira"
+]
+},
+{
+"en": "High resolution screenshots",
+"pt": [
+"Capturas em alta resolução"
+]
+},
+{
+"en": "Only the top screen, at the internal resolution (e.g. 3x = 1200x720; with 16:9, 1280x720). Off = the window as it is",
+"pt": [
+"Só a tela de cima, na resolução interna (ex.: 3x = 1200x720; com 16:9, 1280x720). Desligado = a janela como está"
+]
+},
+{
+"en": "Textures",
+"pt": [
+"Texturas"
+]
+},
+{
+"en": "Texture filter",
+"pt": [
+"Filtro de texturas"
+]
+},
+{
+"en": "Sharp text",
+"pt": [
+"Textos nítidos"
+]
+},
+{
+"en": "Keeps the text sharp using the xBRZ filter. It is a variation of it: when off, the letters use plain xBRZ",
+"pt": [
+"Deixa os textos nítidos usando o filtro xBRZ. É uma variação dele: desligado, as letras usam o xBRZ puro"
+]
+},
+{
+"en": "Texture sampling",
+"pt": [
+"Amostragem de texturas"
+]
+},
+{
+"en": "Custom textures",
+"pt": [
+"Texturas personalizadas"
+]
+},
+{
+"en": "Texture packs in the load\\textures folder",
+"pt": [
+"Pacotes de texturas na pasta load\\textures"
+]
+},
+{
+"en": "Preload textures",
+"pt": [
+"Pré-carregar texturas"
+]
+},
+{
+"en": "3D and shaders",
+"pt": [
+"3D e shaders"
+]
+},
+{
+"en": "Stereoscopic 3D",
+"pt": [
+"3D estereoscópico"
+]
+},
+{
+"en": "With 3D on the frame generator pauses (only the game's own frames)",
+"pt": [
+"Com o 3D ligado o gerador de quadros pausa (mostra só os quadros do jogo)"
+]
+},
+{
+"en": "3D depth",
+"pt": [
+"Intensidade do 3D"
+]
+},
+{
+"en": "Accurate multiplication",
+"pt": [
+"Multiplicação precisa"
+]
+},
+{
+"en": "Disk shader cache",
+"pt": [
+"Cache de shaders no disco"
+]
+},
+{
+"en": "Async shader compilation",
+"pt": [
+"Compilar shaders em paralelo"
+]
+},
+{
+"en": "On (default): the first time an effect shows up the game does not stutter; the effect may appear a moment later. Off: the game waits for its shader (a short stutter, right picture from the first frame)",
+"pt": [
+"Ligado (padrão): na 1ª vez de um efeito o jogo não trava; o efeito pode aparecer um instante depois. Desligado: o jogo espera o shader (travadinha curta, imagem certa desde o 1º quadro)"
+]
+},
+{
+"en": "VSync",
+"pt": [
+"VSync"
+]
+},
+{
+"en": "Remove blur",
+"pt": [
+"Remover borrão"
+]
+},
+{
+"en": "Two windows (two monitors)",
+"pt": [
+"Duas janelas (dois monitores)"
+]
+},
+{
+"en": "The other screen in a window of its own: drag it to the other monitor. It shows 60 FPS so the main one stays fast. F11 makes the focused window full screen",
+"pt": [
+"A outra tela numa janela própria: arraste para o outro monitor. Ela mostra 60 FPS para não pesar na principal. F11 deixa em tela cheia a janela selecionada"
+]
+},
+{
+"en": "Screen layout",
+"pt": [
+"Disposição das telas"
+]
+},
+{
+"en": "One screen per window",
+"pt": [
+"Uma tela por janela"
+]
+},
+{
+"en": "SCREEN LAYOUT  ·  ",
+"pt": [
+"DISPOSIÇÃO DAS TELAS  ·  "
+]
+},
+{
+"en": "Opens the editor: drag the screens with the mouse and use the wheel to resize; Enter saves, Esc cancels. The bottom screen can sit over the top one (floating)",
+"pt": [
+"Abre o editor: arraste as telas com o mouse e use a roda para mudar o tamanho; Enter salva, Esc cancela. A tela de baixo pode ficar por cima da de cima (flutuante)"
+]
+},
+{
+"en": "Uses this screen layout.",
+"pt": [
+"Usa esta disposição das telas."
+]
+},
+{
+"en": "Bottom screen opacity",
+"pt": [
+"Opacidade da tela de baixo"
+]
+},
+{
+"en": "In the custom layout, when the bottom screen sits over the top one",
+"pt": [
+"Na disposição personalizada, quando a tela de baixo fica por cima da de cima"
+]
+},
+{
+"en": "Single screen (Alola PC)",
+"pt": [
+"Tela única (Alola PC)"
+]
+},
+{
+"en": "SINGLE SCREEN: STILL EXPERIMENTAL",
+"pt": [
+"TELA ÚNICA: AINDA EXPERIMENTAL"
+]
+},
+{
+"en": "This kind of screen is still being tested and may cause bugs, small or big. If something goes wrong, just turn it off here.",
+"pt": [
+"Este tipo de tela ainda está em teste e pode causar erros, pequenos ou grandes. Se algo der errado, é só desligar aqui."
+]
+},
+{
+"en": "The bottom screen shows when the game needs it (battles, menus) and hides when it is just the map. Hold E (or LT on a controller) to peek; on a controller, the right stick moves a cursor over the bottom screen and RT taps",
+"pt": [
+"A tela de baixo aparece quando o jogo precisa dela (batalha, menus) e some quando é só o mapa. Segure E (ou LT no controle) para espiar; no controle, o analógico direito move um cursor sobre a tela de baixo e RT toca"
+]
+},
+{
+"en": "Rotom minimap",
+"pt": [
+"Rotom minimap"
+]
+},
+{
+"en": "With Single screen: while walking, the Rotom's screen (map, talk and questions) stays small in the top corner; it can be clicked",
+"pt": [
+"Com a Tela única: andando, a tela do Rotom (mapa, falas e perguntas) fica pequena no canto de cima; dá para clicar nela"
+]
+},
+{
+"en": "Customize this scene",
+"pt": [
+"Personalizar esta cena"
+]
+},
+{
+"en": "Arrange both screens your way for the scene now; Single screen uses it whenever that scene shows",
+"pt": [
+"Arrume as duas telas do seu jeito para a cena de agora; a Tela única passa a usar isso sempre que ela aparecer"
+]
+},
+{
+"en": "This scene's layer",
+"pt": [
+"Camada desta cena"
+]
+},
+{
+"en": "top screen over",
+"pt": [
+"tela de cima por cima"
+]
+},
+{
+"en": "bottom screen over",
+"pt": [
+"tela de baixo por cima"
+]
+},
+{
+"en": "Which screen is in front when one covers the other",
+"pt": [
+"Qual das duas telas fica na frente quando uma passa por cima da outra"
+]
+},
+{
+"en": "Hide in this scene",
+"pt": [
+"Esconder nesta cena"
+]
+},
+{
+"en": "Hides one of the screens in this scene only",
+"pt": [
+"Some com uma das telas só nesta cena"
+]
+},
+{
+"en": "Restore this scene",
+"pt": [
+"Restaurar esta cena"
+]
+},
+{
+"en": "Scene back to the default",
+"pt": [
+"Cena de volta ao padrão"
+]
+},
+{
+"en": "Back to Single screen's default layout for this scene",
+"pt": [
+"Volta a disposição padrão da Tela única nesta cena"
+]
+},
+{
+"en": "Real 16:9 (more of the scene)",
+"pt": [
+"16:9 de verdade (mais cenário)"
+]
+},
+{
+"en": "The top screen becomes 16:9 showing MORE of the scene on the sides (the game draws a wider view), not stretched. The game's interface (text, menus) may look slightly wider.",
+"pt": [
+"A tela de cima vira 16:9 mostrando MAIS do cenário nos lados (o jogo desenha uma visão mais larga), sem esticar. A interface (textos, menus do jogo) pode ficar um pouco mais larga."
+]
+},
+{
+"en": "Swap screens",
+"pt": [
+"Inverter telas"
+]
+},
+{
+"en": "Upright screens",
+"pt": [
+"Telas em pé (giradas)",
+"Telas em pé"
+]
+},
+{
+"en": "With upright screens the frame generator pauses",
+"pt": [
+"Com as telas em pé o gerador de quadros pausa"
+]
+},
+{
+"en": "Aspect ratio (single)",
+"pt": [
+"Proporção (uma tela)"
+]
+},
+{
+"en": "Large screen size",
+"pt": [
+"Tamanho da tela grande"
+]
+},
+{
+"en": "Small screen position",
+"pt": [
+"Posição da tela pequena"
+]
+},
+{
+"en": "Gap between screens",
+"pt": [
+"Espaço entre as telas"
+]
+},
+{
+"en": "Background color",
+"pt": [
+"Cor do fundo"
+]
+},
+{
+"en": "Show FPS",
+"pt": [
+"Mostrar FPS"
+]
+},
+{
+"en": "Fullscreen",
+"pt": [
+"Tela cheia"
+]
+},
+{
+"en": "Borderless (recommended)",
+"pt": [
+"Sem bordas (recomendado)"
+]
+},
+{
+"en": "Exclusive",
+"pt": [
+"Exclusiva"
+]
+},
+{
+"en": "Fullscreen mode",
+"pt": [
+"Modo da tela cheia"
+]
+},
+{
+"en": "Borderless: instant Alt+Tab. Exclusive: the game has the monitor to itself (may lower the delay on some PCs); the screen blinks when entering and leaving",
+"pt": [
+"Sem bordas: Alt+Tab instantâneo. Exclusiva: o jogo fica com o monitor só para ele (pode diminuir o atraso em alguns PCs); a tela pisca ao entrar e sair"
+]
+},
+{
+"en": "Position and size",
+"pt": [
+"Posição e tamanho"
+]
+},
+{
+"en": "Real 16:9",
+"pt": [
+"16:9 de verdade"
+]
+},
+{
+"en": "BASIC",
+"pt": [
+"BÁSICO"
+]
+},
+{
+"en": "Two windows",
+"pt": [
+"Duas janelas"
+]
+},
+{
+"en": "Aspect ratio",
+"pt": [
+"Proporção"
+]
+},
+{
+"en": "SINGLE SCREEN (EXPERIMENTAL)",
+"pt": [
+"TELA ÚNICA (EXPERIMENTAL)"
+]
+},
+{
+"en": "Volume (+ / -)",
+"pt": [
+"Volume (+ / -)"
+]
+},
+{
+"en": "Mute when in the background",
+"pt": [
+"Silenciar sem foco"
+]
+},
+{
+"en": "No sound while you use another program (the game keeps running)",
+"pt": [
+"Sem som enquanto você usa outro programa (o jogo continua rodando)"
+]
+},
+{
+"en": "Mute while fast-forwarding",
+"pt": [
+"Silenciar ao acelerar"
+]
+},
+{
+"en": "No sped-up sound while Tab is on",
+"pt": [
+"Sem som acelerado enquanto o Tab está valendo"
+]
+},
+{
+"en": "System default",
+"pt": [
+"Padrão do sistema"
+]
+},
+{
+"en": " (disconnected)",
+"pt": [
+" (desconectado)"
+]
+},
+{
+"en": "Audio output",
+"pt": [
+"Saída de som"
+]
+},
+{
+"en": "Where the game sound plays (headphones, speakers, TV...). Changes at once",
+"pt": [
+"Onde o som do jogo toca (fones, caixas, TV...). Troca na hora"
+]
+},
+{
+"en": "Microphone",
+"pt": [
+"Microfone"
+]
+},
+{
+"en": "The Alola games hardly use it. Real = the PC's microphone (choose below)",
+"pt": [
+"Os jogos de Alola quase não usam. Real = o microfone do PC (escolha abaixo)"
+]
+},
+{
+"en": "Microphone device",
+"pt": [
+"Aparelho do microfone"
+]
+},
+{
+"en": "Audio emulation",
+"pt": [
+"Emulação do som"
+]
+},
+{
+"en": "Audio stretching",
+"pt": [
+"Esticar o som (sem estalos)"
+]
+},
+{
+"en": "Realtime audio",
+"pt": [
+"Som em tempo real"
+]
+},
+{
+"en": "Follows the speed when the game slows down",
+"pt": [
+"Acompanha a velocidade quando o jogo fica lento"
+]
+},
+{
+"en": "HLE only",
+"pt": [
+"só no HLE"
+]
+},
+{
+"en": "This option only works with the audio emulation mode set to HLE (below)",
+"pt": [
+"Esta opção só vale com o modo da emulação do som em HLE (abaixo)"
+]
+},
+{
+"en": "Audio emulation mode",
+"pt": [
+"Modo da emulação do som"
+]
+},
+{
+"en": "Update to ",
+"pt": [
+"Atualizar para ",
+"Atualizar para a "
+]
+},
+{
+"en": "Closes the game (like Quit: saves the automatic state if that option is on) and opens the launcher, which updates with one click and backs up the saves first",
+"pt": [
+"Fecha o jogo (como o Sair: salva o estado automático se essa opção estiver ligada) e abre o launcher, que atualiza com um clique e faz backup dos saves antes"
+]
+},
+{
+"en": "Unlimited",
+"pt": [
+"Sem limite"
+]
+},
+{
+"en": "Speed limit",
+"pt": [
+"Limite de velocidade"
+]
+},
+{
+"en": "Fast-forward speed",
+"pt": [
+"Velocidade do acelerar"
+]
+},
+{
+"en": "Resolution while fast-forwarding",
+"pt": [
+"Resolução ao acelerar"
+]
+},
+{
+"en": "High resolution is what limits fast-forward: 2x reaches ~260%, 1x ~350%",
+"pt": [
+"A resolução alta é o que limita o acelerar: 2x chega a ~260%, 1x a ~350%"
+]
+},
+{
+"en": "Fast-forward",
+"pt": [
+"Acelerar"
+]
+},
+{
+"en": "Toggles",
+"pt": [
+"Liga / desliga"
+]
+},
+{
+"en": "While held",
+"pt": [
+"Enquanto segura"
+]
+},
+{
+"en": "Fast-forward battles by themselves",
+"pt": [
+"Acelerar batalhas sozinho"
+]
+},
+{
+"en": "During battles the game runs at the fast-forward speed, without pressing anything",
+"pt": [
+"Durante as batalhas o jogo corre na velocidade do acelerar, sem apertar nada"
+]
+},
+{
+"en": "Fast-forward only in battles",
+"pt": [
+"Acelerar só em batalha"
+]
+},
+{
+"en": "The fast-forward key works only during battles",
+"pt": [
+"A tecla de acelerar só funciona durante as batalhas"
+]
+},
+{
+"en": "Emulated CPU clock",
+"pt": [
+"Clock da CPU emulada",
+"Clock da CPU"
+]
+},
+{
+"en": "Above 100% removes in-game slowdown; may cause glitches",
+"pt": [
+"Acima de 100% tira lentidão do jogo; pode causar erros"
+]
+},
+{
+"en": "Pause while the menu is open",
+"pt": [
+"Pausar com o menu aberto"
+]
+},
+{
+"en": "Off: the game keeps running behind the menu and every change (sound, image) shows at once",
+"pt": [
+"Desligado: o jogo continua atrás do menu e cada mudança (som, imagem) aparece na hora"
+]
+},
+{
+"en": "Rewind",
+"pt": [
+"Voltar no tempo (rewind)",
+"Voltar no tempo"
+]
+},
+{
+"en": "Keeps points in memory while you play; the key goes back to the last one (press again to go further). Each point pauses the game for ~0.2 s and uses ~25 MB",
+"pt": [
+"Guarda pontos na memória enquanto você joga; a tecla volta para o último (aperte de novo para voltar mais). Cada ponto pausa o jogo por ~0,2 s e usa ~25 MB"
+]
+},
+{
+"en": "every 2 s",
+"pt": [
+"a cada 2 s"
+]
+},
+{
+"en": "every 5 s",
+"pt": [
+"a cada 5 s"
+]
+},
+{
+"en": "every 10 s",
+"pt": [
+"a cada 10 s"
+]
+},
+{
+"en": "Rewind points",
+"pt": [
+"Pontos do rewind"
+]
+},
+{
+"en": "Closer = goes back more precisely, but each point stops the game for an instant",
+"pt": [
+"Mais perto = volta com mais precisão, mas cada ponto faz o jogo parar por um instante"
+]
+},
+{
+"en": "30 s back",
+"pt": [
+"30 s para trás"
+]
+},
+{
+"en": "1 min back",
+"pt": [
+"1 min para trás"
+]
+},
+{
+"en": "2 min back",
+"pt": [
+"2 min para trás"
+]
+},
+{
+"en": "How much to keep",
+"pt": [
+"Quanto guardar"
+]
+},
+{
+"en": "Memory: (seconds / interval) x ~25 MB (1 min every 5 s = ~300 MB)",
+"pt": [
+"Memória: (segundos / intervalo) x ~25 MB (1 min a cada 5 s = ~300 MB)"
+]
+},
+{
+"en": "Save state on exit",
+"pt": [
+"Salvar estado ao sair"
+]
+},
+{
+"en": "When the game closes, a state goes to the \"automatic\" slot (Saves tab). It does not replace saving in the game",
+"pt": [
+"Ao fechar o jogo, um estado vai para o slot \"automático\" (aba Saves). Não substitui salvar dentro do jogo"
+]
+},
+{
+"en": "Continue where you left off",
+"pt": [
+"Continuar de onde parou ao abrir",
+"Continuar de onde parou"
+]
+},
+{
+"en": "When opening, loads the automatic state a few seconds after the game starts",
+"pt": [
+"Ao abrir, carrega o estado automático alguns segundos depois do jogo começar"
+]
+},
+{
+"en": "Pause when in the background",
+"pt": [
+"Pausar sem foco"
+]
+},
+{
+"en": "The game stops (and goes silent) while you use another program and resumes when you click its window",
+"pt": [
+"O jogo para (e fica mudo) enquanto você usa outro programa e volta quando você clica na janela dele"
+]
+},
+{
+"en": "Above normal",
+"pt": [
+"Acima do normal"
+]
+},
+{
+"en": "High",
+"pt": [
+"Alta"
+]
+},
+{
+"en": "Process priority",
+"pt": [
+"Prioridade do processo"
+]
+},
+{
+"en": "Higher helps when the PC is busy with other things (browser, Discord); other programs may get a little slower",
+"pt": [
+"Mais alta ajuda quando o PC está ocupado com outras coisas (navegador, Discord); outros programas podem ficar um pouco mais lentos"
+]
+},
+{
+"en": "Connected: your profile shows the game and the scene (exploring / in a battle)",
+"pt": [
+"Conectado: o seu perfil mostra o jogo e a cena (explorando / em batalha)"
+]
+},
+{
+"en": "Missing the Discord application ID (discord_id in config.ini)",
+"pt": [
+"Falta o ID do aplicativo do Discord (discord_id no config.ini)"
+]
+},
+{
+"en": "Discord refused the application ID (discord_id in config.ini)",
+"pt": [
+"O Discord recusou o ID do aplicativo (discord_id no config.ini)"
+]
+},
+{
+"en": "Discord is not open (tries again every 15 s)",
+"pt": [
+"O Discord não está aberto (tenta de novo a cada 15 s)"
+]
+},
+{
+"en": "Connecting...",
+"pt": [
+"Conectando..."
+]
+},
+{
+"en": "Discord (show what you are playing)",
+"pt": [
+"Discord (mostrar o que você está jogando)"
+]
+},
+{
+"en": "Advanced log (to report problems)",
+"pt": [
+"Log avançado (para relatar problemas)"
+]
+},
+{
+"en": "Takes effect the next time the game opens",
+"pt": [
+"Vale ao abrir o jogo de novo"
+]
+},
+{
+"en": "Writes everything to a file in the log folder: FPS and hitches every second, crashes (with a minidump), programs that hook into the game, keys and changed options. F12 marks the moment. Takes effect on reopening",
+"pt": [
+"Grava tudo num arquivo da pasta log: FPS e engasgos segundo a segundo, quedas (com minidump), programas que entram no jogo, teclas e opções trocadas. F12 marca o momento. Vale ao reabrir"
+]
+},
+{
+"en": "Open the logs folder",
+"pt": [
+"Abrir a pasta de logs"
+]
+},
+{
+"en": "New 3DS mode",
+"pt": [
+"Modo New 3DS"
+]
+},
+{
+"en": "SPEED",
+"pt": [
+"VELOCIDADE"
+]
+},
+{
+"en": "OPENING AND CLOSING",
+"pt": [
+"AO ABRIR E FECHAR"
+]
+},
+{
+"en": "Performance",
+"pt": [
+"Desempenho"
+]
+},
+{
+"en": "Advanced log",
+"pt": [
+"Log avançado"
+]
+},
+{
+"en": "Report problems",
+"pt": [
+"Relatar problemas"
+]
+},
+{
+"en": "Read live from the game's memory: they show up the moment they happen in the story.",
+"pt": [
+"Lidas ao vivo da memória do jogo: aparecem na hora em que acontecem na história."
+]
+},
+{
+"en": "Waiting for the game to load the save to read the progress.",
+"pt": [
+"Esperando o jogo carregar o save para ler o progresso."
+]
+},
+{
+"en": "Your journey in Alola",
+"pt": [
+"Sua jornada em Alola"
+]
+},
+{
+"en": " Normal: the start of the journey. Advanced: the middle and the end of the story. Legendary: the big moments. Alola Master: all the others.",
+"pt": [
+" Normal: o começo da jornada. Avançado: o meio e o fim da história. Lendário: os grandes momentos. Mestre de Alola: todas as outras."
+]
+},
+{
+"en": "Shows every achievement of this game.",
+"pt": [
+"Mostra todas as conquistas deste jogo."
+]
+},
+{
+"en": "Only the ones you already unlocked, with the date.",
+"pt": [
+"Só as que você já desbloqueou, com a data."
+]
+},
+{
+"en": "Only the ones still to go, with how far along you are.",
+"pt": [
+"Só as que ainda faltam, com quanto já andou."
+]
+},
+{
+"en": "The challenges: extras, outside the 100% and the Alola Master.",
+"pt": [
+"Os desafios: extras, fora dos 100% e do Mestre de Alola."
+]
+},
+{
+"en": "Challenges (extra)",
+"pt": [
+"Desafios (extra)"
+]
+},
+{
+"en": "None yet: the first one comes right at the start of the journey.",
+"pt": [
+"Nenhuma ainda: a primeira vem logo no começo da jornada."
+]
+},
+{
+"en": "None to go: you unlocked them all!",
+"pt": [
+"Nenhuma faltando: você desbloqueou todas!"
+]
+},
+{
+"en": "OPTIONS",
+"pt": [
+"OPÇÕES"
+]
+},
+{
+"en": "Achievement notices",
+"pt": [
+"Avisos de conquista"
+]
+},
+{
+"en": "Full: the notice and the sound of each difficulty. Quiet: only the notice, no sound. Off: nothing shows (achievements are still unlocked).",
+"pt": [
+"Completo: o aviso e o som de cada nível. Discreto: só o aviso, sem som. Desligado: nada aparece (as conquistas continuam sendo desbloqueadas)."
+]
+},
+{
+"en": "Full",
+"pt": [
+"Completo"
+]
+},
+{
+"en": "Quiet",
+"pt": [
+"Discreto"
+]
+},
+{
+"en": "Hear each difficulty's sound",
+"pt": [
+"Ouvir o som de cada nível"
+]
+},
+{
+"en": "Sound: ",
+"pt": [
+"Som: "
+]
+},
+{
+"en": "Plays one difficulty per click (Normal, Advanced, Legendary, Master). To use your own sounds, put conquista_normal.wav, conquista_avancado.wav, conquista_lendario.wav and conquista_mestre.wav in the sons\\ folder of the game's data and reopen the game.",
+"pt": [
+"Toca um nível a cada clique (Normal, Avançado, Lendário, Mestre). Para usar os seus sons, ponha conquista_normal.wav, conquista_avancado.wav, conquista_lendario.wav e conquista_mestre.wav na pasta sons\\ dos dados do jogo e reabra o jogo."
+]
+},
+{
+"en": " or ",
+"pt": [
+" ou "
+]
+},
+{
+"en": " open the menu  ·  ",
+"pt": [
+" abrem o menu  ·  "
+]
+},
+{
+"en": " = Circle Pad",
+"pt": [
+" = Circle Pad"
+]
+},
+{
+"en": "Connected controller",
+"pt": [
+"Controle conectado"
+]
+},
+{
+"en": "Button icons",
+"pt": [
+"Ícones dos botões"
+]
+},
+{
+"en": "How the buttons are shown: like the connected controller (Automatic), Xbox, PlayStation or Nintendo. Only the drawing changes, not what each button does.",
+"pt": [
+"Como os botões aparecem: do controle conectado (Automático), Xbox, PlayStation ou Nintendo. Só muda o desenho, não o que cada botão faz."
+]
+},
+{
+"en": "Touchpad as touch (PS4 / PS5)",
+"pt": [
+"Touchpad como toque (PS4 / PS5)"
+]
+},
+{
+"en": "The DualShock 4 / DualSense touchpad touches the bottom screen: the finger's place on the pad = the point on the screen",
+"pt": [
+"O touchpad do DualShock 4 / DualSense toca a tela de baixo: a posição do dedo no touchpad = o ponto na tela"
+]
+},
+{
+"en": "  (found)",
+"pt": [
+"  (encontrado)"
+]
+},
+{
+"en": "  (this controller has none)",
+"pt": [
+"  (este controle não tem)"
+]
+},
+{
+"en": "Gyroscope",
+"pt": [
+"Giroscópio"
+]
+},
+{
+"en": "For the game parts that use the 3DS gyroscope (like the Poké Finder). Controller sensor: moving the controller = moving the 3DS (PS4, PS5, Switch). Right stick: the stick tilts the 3DS (for controllers without a sensor, like Xbox ones)",
+"pt": [
+"Para as partes do jogo que usam o giroscópio do 3DS (como o Poké Finder). Sensor do controle: mexer o controle = mexer o 3DS (PS4, PS5, Switch). Analógico direito: o analógico inclina o 3DS (para controles sem sensor, como o de Xbox)"
+]
+},
+{
+"en": "Controller sensor",
+"pt": [
+"Sensor do controle"
+]
+},
+{
+"en": "Stick dead zone",
+"pt": [
+"Zona morta do analógico"
+]
+},
+{
+"en": "How far the stick must tilt before the character walks. Lower = reacts sooner; higher = ignores a worn stick (drift)",
+"pt": [
+"Quanto o analógico precisa inclinar para o personagem andar. Menor = responde mais cedo; maior = ignora controle gasto (drift)"
+]
+},
+{
+"en": "3DS buttons",
+"pt": [
+"Botões do 3DS"
+]
+},
+{
+"en": "press a button…",
+"pt": [
+"aperte um botão…"
+]
+},
+{
+"en": "Enter, then the controller button  ·  ",
+"pt": [
+"Enter e depois o botão do controle  ·  "
+]
+},
+{
+"en": " or Esc cancels",
+"pt": [
+" ou Esc cancela"
+]
+},
+{
+"en": "Restore default controller buttons",
+"pt": [
+"Restaurar botões do controle"
+]
+},
+{
+"en": "Controller buttons restored",
+"pt": [
+"Botões do controle restaurados"
+]
+},
+{
+"en": "Shortcuts",
+"pt": [
+"Atalhos"
+]
+},
+{
+"en": "press a key…",
+"pt": [
+"aperte uma tecla…"
+]
+},
+{
+"en": "Enter, then the key (Esc cancels). Esc and F1 always open the menu",
+"pt": [
+"Enter e depois a tecla (Esc cancela). Esc e F1 sempre abrem o menu"
+]
+},
+{
+"en": "Restore default shortcuts",
+"pt": [
+"Restaurar atalhos padrão"
+]
+},
+{
+"en": "Shortcuts restored",
+"pt": [
+"Atalhos restaurados"
+]
+},
+{
+"en": "Screen editor keys",
+"pt": [
+"Teclas do editor de telas"
+]
+},
+{
+"en": "Photo mode keys",
+"pt": [
+"Teclas do modo foto"
+]
+},
+{
+"en": "Enter, then the key (Esc cancels). A key already used in this mode swaps places with this one. Esc always cancels / leaves",
+"pt": [
+"Enter e depois a tecla (Esc cancela). Uma tecla já usada neste modo troca de lugar com esta. Esc sempre cancela / sai"
+]
+},
+{
+"en": "Restore the editor keys",
+"pt": [
+"Restaurar teclas do editor"
+]
+},
+{
+"en": "Restore the photo mode keys",
+"pt": [
+"Restaurar teclas do modo foto"
+]
+},
+{
+"en": "Keys restored",
+"pt": [
+"Teclas restauradas"
+]
+},
+{
+"en": "Keyboard",
+"pt": [
+"Teclado"
+]
+},
+{
+"en": "Restore default keys",
+"pt": [
+"Restaurar teclas padrão"
+]
+},
+{
+"en": "Theme",
+"pt": [
+"Tema"
+]
+},
+{
+"en": "Dark (moon)",
+"pt": [
+"Escuro (lua)"
+]
+},
+{
+"en": "Light (sun)",
+"pt": [
+"Claro (sol)"
+]
+},
+{
+"en": "Light: cream with the sun. Dark: night blue with the moon.",
+"pt": [
+"Claro: creme com o sol. Escuro: azul-noite com a lua."
+]
+},
+{
+"en": "Accent colour",
+"pt": [
+"Cor de destaque"
+]
+},
+{
+"en": "The colour of the header, the chosen tab and the outline of the selected option.",
+"pt": [
+"A cor do cabeçalho, da aba escolhida e do contorno da opção selecionada."
+]
+},
+{
+"en": "Game behind the menu",
+"pt": [
+"Jogo atrás do menu"
+]
+},
+{
+"en": "How much of the game shows around the menu.",
+"pt": [
+"Quanto do jogo aparece em volta do menu."
+]
+},
+{
+"en": "Menu size",
+"pt": [
+"Tamanho do menu"
+]
+},
+{
+"en": "Bigger or smaller menu text and buttons",
+"pt": [
+"Textos e botões do menu maiores ou menores"
+]
+},
+{
+"en": "Menu animations",
+"pt": [
+"Animações do menu"
+]
+},
+{
+"en": "The menu fades in and slides between tabs.",
+"pt": [
+"O menu aparece e troca de aba deslizando."
+]
+},
+{
+"en": "Idioma / Language",
+"pt": [
+"Idioma / Language"
+]
+},
+{
+"en": "Pokémon Sun, Moon, Ultra Sun and Ultra Moon on PC: the game's code translated to C on your PC, from your own copy.",
+"pt": [
+"Pokémon Sun, Moon, Ultra Sun e Ultra Moon no PC: o código do jogo traduzido para C no seu PC, a partir da sua cópia."
+]
+},
+{
+"en": "PROJECT NEWS",
+"pt": [
+"NOVIDADES DO PROJETO"
+]
+},
+{
+"en": "Choosing it opens the post on GitHub.",
+"pt": [
+"Escolher abre a postagem no GitHub."
+]
+},
+{
+"en": "All posts",
+"pt": [
+"Todas as postagens"
+]
+},
+{
+"en": "Opens the project's discussions on GitHub: ideas, questions and news.",
+"pt": [
+"Abre as discussões do projeto no GitHub: ideias, perguntas e avisos."
+]
+},
+{
+"en": "CREDITS",
+"pt": [
+"CRÉDITOS"
+]
+},
+{
+"en": "Core",
+"pt": [
+"Núcleo"
+]
+},
+{
+"en": "The emulator that handles the 3DS system (sound, graphics, files). Opens its site.",
+"pt": [
+"O emulador que cuida do sistema do 3DS (som, gráficos, arquivos). Abre o site dele."
+]
+},
+{
+"en": "Menu fonts",
+"pt": [
+"Fontes do menu"
+]
+},
+{
+"en": "Nunito for the text and Anton for the titles, from Google Fonts.",
+"pt": [
+"Nunito para o texto e Anton para os títulos, do Google Fonts."
+]
+},
+{
+"en": "Code",
+"pt": [
+"Código"
+]
+},
+{
+"en": "The project is open source (GPLv2+). Opens its page.",
+"pt": [
+"O projeto é aberto (GPLv2+). Abre a página dele."
+]
+},
+{
+"en": "FOLDERS AND FILES",
+"pt": [
+"PASTAS E ARQUIVOS"
+]
+},
+{
+"en": "Open the data folder",
+"pt": [
+"Abrir a pasta de dados"
+]
+},
+{
+"en": "Settings, saves, states, screenshots and logs.",
+"pt": [
+"Configurações, saves, estados, capturas e logs."
+]
+},
+{
+"en": "Cheats (Gateway)",
+"pt": [
+"Trapaças (Gateway)"
+]
+},
+{
+"en": "* CHEATS (codes in the Gateway format)\n*\n* Paste each cheat at the end of this file, like this, without the asterisk at the start:\n*\n*     [Cheat name]\n*     *citra_enabled\n*     12345678 90ABCDEF\n*\n* The line *citra_enabled turns the cheat on. Without it, the cheat stays off.\n* Each code has 8 characters, a space and 8 more characters.\n* Lines that start with an asterisk are notes.\n* After saving, close the game and open it again. Keep a copy of your save first.\n\n",
+"pt": [
+"* TRAPAÇAS (códigos no formato Gateway)\n*\n* Cole cada trapaça no fim deste arquivo, assim, sem o asterisco do começo:\n*\n*     [Nome da trapaça]\n*     *citra_enabled\n*     12345678 90ABCDEF\n*\n* A linha *citra_enabled liga a trapaça. Sem ela, a trapaça fica desligada.\n* Cada código tem 8 caracteres, um espaço e mais 8 caracteres.\n* Linhas que começam com asterisco são anotações.\n* Depois de salvar, feche o jogo e abra de novo. Guarde uma cópia do seu save antes.\n\n"
+]
+},
+{
+"en": "Opens this game's cheats file, with instructions inside. They take effect after you close the game and open it again.",
+"pt": [
+"Abre o arquivo de trapaças deste jogo, com a explicação de como usar. Valem ao fechar o jogo e abrir de novo."
+]
+},
+{
+"en": "Pokémon is a trademark of Nintendo, Game Freak and The Pokémon Company. Unofficial project, not affiliated with them. The game is not included: use your own copy.",
+"pt": [
+"Pokémon é marca da Nintendo, Game Freak e The Pokémon Company. Projeto não oficial, sem ligação com elas. Não inclui o jogo: use a sua própria cópia."
+]
+},
+{
+"en": "Restart required",
+"pt": [
+"Vale ao reiniciar o jogo"
+]
+},
+{
+"en": "ADVANCED",
+"pt": [
+"AVANÇADO"
+]
+},
+{
+"en": "Back",
+"pt": [
+"Voltar"
+]
+},
+{
+"en": "Back to the tab's first view.",
+"pt": [
+"Volta para a primeira tela da aba."
+]
+},
+{
+"en": "UNSTABLE",
+"pt": [
+"INSTÁVEL"
+]
+},
+{
+"en": "EXPERIMENTAL",
+"pt": [
+"EXPERIMENTAL"
+]
+},
+{
+"en": "NEW",
+"pt": [
+"NOVO"
+]
+},
+{
+"en": " of ",
+"pt": [
+" de "
+]
+},
+{
+"en": " achievements",
+"pt": [
+" conquistas"
+]
+},
+{
+"en": "Latest: ",
+"pt": [
+"Última: "
+]
+},
+{
+"en": "The first one comes right at the start of the journey.",
+"pt": [
+"A primeira vem logo no começo da jornada."
+]
+},
+{
+"en": "Waiting for the game to load the save...",
+"pt": [
+"Esperando o jogo carregar o save..."
+]
+},
+{
+"en": "Extra challenges: ",
+"pt": [
+"Desafios extras: "
+]
+},
+{
+"en": "Locked",
+"pt": [
+"Bloqueada"
+]
+},
+{
+"en": "New post on GitHub",
+"pt": [
+"Nova postagem no GitHub"
+]
+},
+{
+"en": "ACHIEVEMENT",
+"pt": [
+"CONQUISTA"
+]
+},
+{
+"en": "UNLOCKED",
+"pt": [
+"DESBLOQUEADA"
+]
+},
+{
+"en": "PROGRESS",
+"pt": [
+"PROGRESSO"
+]
+},
+{
+"en": "STILL LOCKED",
+"pt": [
+"AINDA BLOQUEADA"
+]
+},
+{
+"en": "Extra challenge: not needed for the 100% nor the Alola Master.",
+"pt": [
+"Desafio extra: não é preciso para os 100% nem para o Mestre de Alola."
+]
+},
+{
+"en": "It happens as you play the story: the notice shows up right away.",
+"pt": [
+"Acontece jogando a história: o aviso aparece na hora."
+]
+},
+{
+"en": "ABOUT THIS OPTION",
+"pt": [
+"SOBRE ESTA OPÇÃO"
+]
+},
+{
+"en": "In here: ",
+"pt": [
+"Nesta parte: "
+]
+},
+{
+"en": "Default: ",
+"pt": [
+"Padrão: "
+]
+},
+{
+"en": "  back to default",
+"pt": [
+"  volta ao padrão"
+]
+},
+{
+"en": "Shortcut: ",
+"pt": [
+"Atalho: "
+]
+},
+{
+"en": "game paused behind",
+"pt": [
+"jogo pausado ao fundo"
+]
+},
+{
+"en": "Drag = move a screen  ·  Wheel = size  ·  Ctrl + wheel = fine size",
+"pt": [
+"Arrastar = mover a tela  ·  Roda = tamanho  ·  Ctrl + roda = tamanho fino"
+]
+},
+{
+"en": " = move 1 pixel (",
+"pt": [
+" = mover 1 pixel ("
+]
+},
+{
+"en": ": 10)  ·  ",
+"pt": [
+": 10)  ·  "
+]
+},
+{
+"en": " = which screen they move",
+"pt": [
+" = qual tela elas movem"
+]
+},
+{
+"en": " = centre across  ·  ",
+"pt": [
+" = centralizar na horizontal  ·  "
+]
+},
+{
+"en": " = centre up and down",
+"pt": [
+" = centralizar na vertical"
+]
+},
+{
+"en": " = bottom screen opacity  ·  ",
+"pt": [
+" = opacidade da tela de baixo  ·  "
+]
+},
+{
+"en": " = the screen under the mouse fills the window",
+"pt": [
+" = a tela sob o mouse na janela inteira"
+]
+},
+{
+"en": " + drag on the bottom screen = show only that part  ·  ",
+"pt": [
+" + arrastar na tela de baixo = mostrar só aquele pedaço  ·  "
+]
+},
+{
+"en": " = the whole screen again",
+"pt": [
+" = tela inteira de novo"
+]
+},
+{
+"en": " = which screen is on top  ·  ",
+"pt": [
+" = qual tela fica por cima  ·  "
+]
+},
+{
+"en": " = hide one of the screens",
+"pt": [
+" = esconder uma das telas"
+]
+},
+{
+"en": " = save  ·  Esc = cancel  ·  ",
+"pt": [
+" = salvar  ·  Esc = cancelar  ·  "
+]
+},
+{
+"en": " = close this list",
+"pt": [
+" = fechar esta lista"
+]
+},
+{
+"en": "All these keys can be changed in Controls > Screen editor keys",
+"pt": [
+"Todas estas teclas mudam em Controles > Teclas do editor de telas"
+]
+},
+{
+"en": "EDITOR CONTROLS",
+"pt": [
+"CONTROLES DO EDITOR"
+]
+},
+{
+"en": "Drag the screens with the mouse · wheel = size · F1 = all the controls · Enter saves · Esc cancels",
+"pt": [
+"Arraste as telas com o mouse · roda = tamanho · F1 = todos os controles · Enter salva · Esc cancela"
+]
+},
+{
+"en": "Scene: ",
+"pt": [
+"Cena: "
+]
+},
+{
+"en": "C = layer (",
+"pt": [
+"C = camada ("
+]
+},
+{
+"en": "top over",
+"pt": [
+"cima por cima"
+]
+},
+{
+"en": "bottom over",
+"pt": [
+"baixo por cima"
+]
+},
+{
+"en": "O = hide (",
+"pt": [
+"O = esconder ("
+]
+},
+{
+"en": "bottom screen",
+"pt": [
+"tela de baixo"
+]
+},
+{
+"en": "top screen",
+"pt": [
+"tela de cima"
+]
+},
+{
+"en": "PHOTO MODE",
+"pt": [
+"MODO FOTO"
+]
+},
+{
+"en": " Zoom",
+"pt": [
+" Zoom"
+]
+},
+{
+"en": "Wheel: zoom",
+"pt": [
+"Roda: zoom"
+]
+},
+{
+"en": "  Show interface",
+"pt": [
+"  Mostrar interface"
+]
+},
+{
+"en": "  Hide interface",
+"pt": [
+"  Esconder interface"
+]
+},
+{
+"en": "  Take picture",
+"pt": [
+"  Tirar foto"
+]
+},
+{
+"en": " move · ",
+"pt": [
+" andar · "
+]
+},
+{
+"en": " up/down · ",
+"pt": [
+" subir/descer · "
+]
+},
+{
+"en": " fast · ",
+"pt": [
+" rápido · "
+]
+},
+{
+"en": " or right button turn · ",
+"pt": [
+" ou botão direito girar · "
+]
+},
+{
+"en": " game camera · ",
+"pt": [
+" câmera do jogo · "
+]
+},
+{
+"en": "/Esc leave",
+"pt": [
+"/Esc sair"
+]
+},
+{
+"en": "ALOLA MASTER",
+"pt": [
+"MESTRE DE ALOLA"
+]
+},
+{
+"en": "Every achievement of ",
+"pt": [
+"Todas as conquistas de "
+]
+},
+{
+"en": "Achievements unlocked!",
+"pt": [
+"Conquistas desbloqueadas!"
+]
+},
+{
+"en": "  ·  achievement unlocked",
+"pt": [
+"  ·  conquista desbloqueada"
+]
+},
+{
+"en": " from your progress in the game",
+"pt": [
+" do seu progresso no jogo"
+]
+},
+{
+"en": "NOTICE",
+"pt": [
+"AVISO"
+]
+},
+{
+"en": "Single screen picks the layout: turn it off in Screen > Single screen",
+"pt": [
+"A Tela única escolhe a disposição: desligue em Tela > Tela única"
+]
+},
+{
+"en": "New version ",
+"pt": [
+"Nova versão "
+]
+},
+{
+"en": " available: Esc > System > Update",
+"pt": [
+" disponível: Esc > Sistema > Atualizar"
+]
+},
+{
+"en": "The game is already running (check the taskbar). Use the window that is already open.",
+"pt": [
+"O jogo já está aberto (veja na barra de tarefas). Use a janela que já está aberta."
+]
+},
+{
+"en": "Could not create the window: ",
+"pt": [
+"Não consegui criar a janela: "
+]
+},
+{
+"en": "This ROM is encrypted. Use your decrypted copy (dumped from your console).",
+"pt": [
+"Essa ROM está criptografada. Use a sua cópia descriptografada (extraída do seu console)."
+]
+},
+{
+"en": "ROM format not supported.",
+"pt": [
+"Formato de ROM não suportado."
+]
+},
+{
+"en": "Could not load the ROM (error ",
+"pt": [
+"Não consegui carregar a ROM (erro "
+]
+},
+{
+"en": "Warning: this ROM does not look like Pokémon Sun, Moon, Ultra Sun or Ultra Moon",
+"pt": [
+"Aviso: essa ROM não parece ser Pokémon Sun, Moon, Ultra Sun ou Ultra Moon"
+]
+},
+{
+"en": "Warning: this ROM does not look like Pokémon {PORTE_GAME_LETTER}",
+"pt": [
+"Aviso: essa ROM não parece ser Pokémon {PORTE_GAME_LETTER}"
+]
+},
+{
+"en": "The graphics card could not start the game screen (Vulkan). Update the graphics driver and open the game again.",
+"pt": [
+"A placa de vídeo não conseguiu iniciar a tela do jogo (Vulkan). Atualize o driver da placa de vídeo e abra de novo."
+]
+},
+{
+"en": "Save restored by the launcher: starting from it (the automatic state was kept)",
+"pt": [
+"Save restaurado pelo launcher: começando por ele (o estado automático ficou guardado)"
+]
+},
+{
+"en": "Continuing where you left off",
+"pt": [
+"Continuando de onde você parou"
+]
+},
+{
+"en": "Emulation stopped (error 99): test",
+"pt": [
+"A emulação parou (erro 99): teste"
+]
+},
+{
+"en": "State 3  ·  ",
+"pt": [
+"Estado 3  ·  "
+]
+},
+{
+"en": "The sound output failed: using the Windows default output",
+"pt": [
+"A saída de som falhou: usando a saída padrão do Windows"
+]
+},
+{
+"en": "Could not use the save state",
+"pt": [
+"Não foi possível usar o estado salvo"
+]
+},
+{
+"en": "Emulation stopped (error ",
+"pt": [
+"A emulação parou (erro "
+]
+},
+{
+"en": "In a battle",
+"pt": [
+"Em batalha"
+]
+},
+{
+"en": "Exploring Alola",
+"pt": [
+"Explorando Alola"
+]
+},
+{
+"en": "Fast-forwarding",
+"pt": [
+"Acelerando"
+]
+},
+{
+"en": "invalid memory access",
+"pt": [
+"acesso inválido à memória"
+]
+},
+{
+"en": "stack overflow",
+"pt": [
+"estouro da pilha"
+]
+},
+{
+"en": "forced stop (security check)",
+"pt": [
+"encerramento forçado (verificação de segurança)"
+]
+},
+{
+"en": "corrupted memory",
+"pt": [
+"memória corrompida"
+]
+},
+{
+"en": "instruction not supported by the CPU",
+"pt": [
+"instrução não suportada pelo processador"
+]
+},
+{
+"en": "division by zero",
+"pt": [
+"divisão por zero"
+]
+},
+{
+"en": "unhandled C++ exception",
+"pt": [
+"exceção do C++ não tratada"
+]
+},
+{
+"en": "debug break (abort)",
+"pt": [
+"parada de depuração (abort)"
+]
+},
+{
+"en": "out of memory",
+"pt": [
+"memória insuficiente"
+]
+},
+{
+"en": "unexpected error",
+"pt": [
+"erro inesperado"
+]
+},
+{
+"en": "Alola PC report ",
+"pt": [
+"Relatorio Alola PC "
+]
+},
+{
+"en": "Send to GitHub\nBuilds a report (.zip) with the logs, opens the GitHub page already filled in and shows the file so you can drag it there.",
+"pt": [
+"Mandar para o GitHub\nMonta um relatório (.zip) com os logs, abre a página do GitHub já preenchida e mostra o arquivo para você arrastar até ela."
+]
+},
+{
+"en": "Only save the report\nBuilds the .zip on the Desktop and opens its folder.",
+"pt": [
+"Só salvar o relatório\nMonta o .zip na Área de Trabalho e abre a pasta com ele selecionado."
+]
+},
+{
+"en": "Close",
+"pt": [
+"Fechar"
+]
+},
+{
+"en": "Include the crash memory file (.dmp): it helps a lot to find the error, but it may contain folder names from your PC",
+"pt": [
+"Incluir o arquivo de memória da queda (.dmp): ajuda muito a achar o erro, mas pode conter nomes de pastas do seu PC"
+]
+},
+{
+"en": "The game's logs stay on your PC: <a href=\"log\">open the log folder</a>",
+"pt": [
+"Os logs do jogo ficam guardados no seu PC: <a href=\"log\">abrir a pasta de logs</a>"
+]
+},
+{
+"en": "Technical details",
+"pt": [
+"Detalhes técnicos"
+]
+},
+{
+"en": "Hide the details",
+"pt": [
+"Esconder os detalhes"
+]
+},
+{
+"en": "Yes = send to GitHub   ·   No = only save the report",
+"pt": [
+"Sim = mandar para o GitHub   ·   Não = só salvar o relatório"
+]
+},
+{
+"en": "(not identified)",
+"pt": [
+"(não identificado)"
+]
+},
+{
+"en": "in ",
+"pt": [
+"em "
+]
+},
+{
+"en": "Oh no, Alola PC crashed!",
+"pt": [
+"Ai não, o Alola PC crashou!"
+]
+},
+{
+"en": "The game stopped because of an error: ",
+"pt": [
+"O jogo parou por causa de um erro: "
+]
+},
+{
+"en": "The game closed because of an unexpected error. ",
+"pt": [
+"O jogo fechou por causa de um erro inesperado. "
+]
+},
+{
+"en": "Looks like your GPU ran out of memory. Lowering the internal resolution (Graphics) usually fixes it.\n\n",
+"pt": [
+"Parece que a memória da placa de vídeo acabou. Diminuir a Resolução interna (Gráficos) costuma resolver.\n\n"
+]
+},
+{
+"en": "What you saved in the game is still there; only the progress since your last save may be lost.\n\nWould you like to send this straight to GitHub? That way the dev can fix this error in the next versions.",
+"pt": [
+"O que você salvou no jogo continua guardado; só o progresso desde o último save pode ter se perdido.\n\nGostaria de mandar isso direto ao GitHub? Assim o dev consegue arrumar esse erro nas próximas versões."
+]
+},
+{
+"en": " in ",
+"pt": [
+" em "
+]
+},
+{
+"en": "**What were you doing when the game crashed?**\n(write here: walking, in a battle, in a menu, after how long...)\n\n**Does it always happen in the same place?**\n(yes / no / not sure)\n\n",
+"pt": [
+"**O que você estava fazendo quando o jogo crashou?**\n(escreva aqui: andando, em batalha, num menu, depois de quanto tempo...)\n\n**Acontece sempre no mesmo lugar?**\n(sim / não / não sei)\n\n"
+]
+},
+{
+"en": "---\n**Automatic Alola PC report**\n",
+"pt": [
+"---\n**Relatório automático do Alola PC**\n"
+]
+},
+{
+"en": "Game",
+"pt": [
+"Jogo"
+]
+},
+{
+"en": "Version",
+"pt": [
+"Versão"
+]
+},
+{
+"en": "Error",
+"pt": [
+"Erro"
+]
+},
+{
+"en": "📎 The .zip could not be made: drag the files of the game's log folder here (porte_*.txt and azahar_log.txt).",
+"pt": [
+"📎 Não consegui criar o .zip: arraste para cá os arquivos da pasta de logs do jogo (porte_*.txt e azahar_log.txt)."
+]
+},
+{
+"en": "📎 Drag the file \"",
+"pt": [
+"📎 Arraste para esta caixa o arquivo \""
+]
+},
+{
+"en": "\" that opened in the folder next to this page into this box.",
+"pt": [
+"\" que abriu na pasta ao lado."
+]
+},
+{
+"en": "Close the game before updating.",
+"pt": [
+"Feche o jogo antes de atualizar."
+]
+},
+{
+"en": "Download the new version's zip and open its Instalador.exe: it updates this folder.",
+"pt": [
+"Baixe o zip da versão nova e abra o Instalador.exe dele: ele atualiza esta pasta."
+]
+},
+{
+"en": "?\n\nThe installer will open, download the new version, back up your saves and replace the files. Your saves stay.",
+"pt": [
+"?\n\nO instalador vai abrir, baixar a versão nova, fazer um backup dos seus saves e trocar os arquivos. Os saves continuam."
+]
+},
+{
+"en": "Update",
+"pt": [
+"Atualizar"
+]
+},
+{
+"en": "Could not open the installer.",
+"pt": [
+"Não consegui abrir o instalador."
+]
+},
+{
+"en": "No backups of ",
+"pt": [
+"Ainda não há backups do "
+]
+},
+{
+"en": " yet (the game makes one every time it opens, with Saves > Automatic backup).",
+"pt": [
+" (o jogo faz um sempre que abre, com Saves > Backup automático)."
+]
+},
+{
+"en": "   ·   before an update",
+"pt": [
+"   ·   antes de atualizar"
+]
+},
+{
+"en": "   ·   before a restore",
+"pt": [
+"   ·   antes de restaurar"
+]
+},
+{
+"en": "Close the game before restoring a save.",
+"pt": [
+"Feche o jogo antes de restaurar um save."
+]
+},
+{
+"en": "Restore the save of ",
+"pt": [
+"Restaurar o save do "
+]
+},
+{
+"en": " from ",
+"pt": [
+" de "
+]
+},
+{
+"en": "?\n\nThe current save is backed up first (you can go back).",
+"pt": [
+"?\n\nO save atual será guardado como backup antes (dá para voltar)."
+]
+},
+{
+"en": "Restore save",
+"pt": [
+"Restaurar save"
+]
+},
+{
+"en": "That backup is empty or damaged: the current save was not touched.",
+"pt": [
+"Esse backup está vazio ou danificado: o save atual não foi mexido."
+]
+},
+{
+"en": "Could not keep the current save (disk full or folder without permission?): nothing was restored.",
+"pt": [
+"Não consegui guardar o save atual (disco cheio ou pasta sem permissão?): nada foi restaurado."
+]
+},
+{
+"en": "Save restored: ",
+"pt": [
+"Save restaurado: "
+]
+},
+{
+"en": "Could not restore the save.",
+"pt": [
+"Não consegui restaurar o save."
+]
+},
+{
+"en": "Close the game before making the report (otherwise the new session's logs mix with the crash's). The notice stays.",
+"pt": [
+"Feche o jogo antes de gerar o relatório (senão os logs da sessão nova se misturam com os da queda). O aviso continua."
+]
+},
+{
+"en": "The crash time could not be read: the report takes only the newest log.",
+"pt": [
+"A hora da queda não pôde ser lida: o relatório leva só o log mais recente."
+]
+},
+{
+"en": "Also include the crash memory file (.dmp)?\n\nIt helps a lot to find the error, but it holds pieces of the game's memory at that moment (it may contain folder names and other data from your PC). Without it, the report has only the logs and the settings.",
+"pt": [
+"Incluir também o arquivo de memória da queda (.dmp)?\n\nEle ajuda muito a achar o erro, mas guarda pedaços da memória do jogo naquele momento (pode ter nomes de pastas e outros dados do seu PC). Sem ele, o relatório leva só os logs e as configurações."
+]
+},
+{
+"en": "Report",
+"pt": [
+"Relatório"
+]
+},
+{
+"en": "Report saved on the Desktop (",
+"pt": [
+"Relatório salvo na Área de Trabalho ("
+]
+},
+{
+"en": "). Send it to the developer (GitHub > Issues).",
+"pt": [
+"). Mande para o desenvolvedor (GitHub > Issues)."
+]
+},
+{
+"en": "Could not create the report (can the Desktop be written?). The notice stays: try again later.",
+"pt": [
+"Não consegui criar o relatório (a Área de Trabalho deixa gravar?). O aviso continua: tente de novo depois."
+]
+},
+{
+"en": "Game program",
+"pt": [
+"Programa do jogo"
+]
+},
+{
+"en": "PokemonUltraMoon-Recomp.exe is missing in this folder: reinstall or copy the update again. An antivirus may have removed it.",
+"pt": [
+"Falta o PokemonUltraMoon-Recomp.exe nesta pasta: reinstale ou copie a atualização de novo. O antivírus pode ter apagado."
+]
+},
+{
+"en": ": its native code is missing (the install stopped midway). Install this game again.",
+"pt": [
+": falta o código nativo (a instalação parou no meio). Instale esse jogo de novo."
+]
+},
+{
+"en": ": its native code is from another version and must be rebuilt (a few minutes, no ROM). Click Play or open the installer.",
+"pt": [
+": o código nativo é de outra versão e precisa ser recompilado (alguns minutos, sem a ROM). Clique em Jogar ou abra o instalador."
+]
+},
+{
+"en": ": installed (runs 1.0: this install has no native code for the 1.2; to use it here, choose the .cia in the installer)",
+"pt": [
+": instalado (roda a 1.0: esta instalação não tem o código nativo da 1.2; para usá-la aqui, escolha o .cia no instalador)"
+]
+},
+{
+"en": ": the game file is too small. Install this game again.",
+"pt": [
+": o arquivo do jogo está pequeno demais. Instale esse jogo de novo."
+]
+},
+{
+"en": ": installed",
+"pt": [
+": instalado"
+]
+},
+{
+"en": ": from the ROM",
+"pt": [
+": pela ROM"
+]
+},
+{
+"en": ": the remembered ROM is gone (moved?). Use \"Open ROM…\".",
+"pt": [
+": a ROM lembrada não existe mais (foi movida?). Use \"Abrir ROM…\"."
+]
+},
+{
+"en": "No game installed: use \"Install game…\".",
+"pt": [
+"Nenhum jogo instalado: use \"Instalar jogo…\"."
+]
+},
+{
+"en": "Controller icons",
+"pt": [
+"Ícones do controle"
+]
+},
+{
+"en": "The controller icons are missing (icones_controle folder): the game shows the 3DS buttons. Reinstall to get them.",
+"pt": [
+"Faltam os ícones do controle (pasta icones_controle): o jogo mostra os botões do 3DS. Reinstale para tê-los."
+]
+},
+{
+"en": "Vulkan installed in Windows",
+"pt": [
+"Vulkan instalado no Windows"
+]
+},
+{
+"en": "No Vulkan: update the graphics driver (NVIDIA, AMD or Intel).",
+"pt": [
+"Sem Vulkan: atualize o driver da placa de vídeo (NVIDIA, AMD ou Intel)."
+]
+},
+{
+"en": "The folder can be written",
+"pt": [
+"A pasta deixa gravar"
+]
+},
+{
+"en": "This folder cannot be written (Program Files?): install elsewhere, e.g. C:\\Users\\<you>\\Pokemon Alola PC.",
+"pt": [
+"Esta pasta não deixa gravar (Arquivos de Programas?): instale em outra, por exemplo C:\\Users\\<você>\\Pokemon Alola PC."
+]
+},
+{
+"en": "Free disk space: %.1f GB",
+"pt": [
+"Espaço livre no disco: %.1f GB"
+]
+},
+{
+"en": " (low: free some space)",
+"pt": [
+" (pouco: libere espaço)"
+]
+},
+{
+"en": "No Windows tar.exe: automatic update and report do not work (needs Windows 10 1803 or newer).",
+"pt": [
+"Sem o tar.exe do Windows: atualização automática e relatório não funcionam (precisa do Windows 10 1803 ou mais novo)."
+]
+},
+{
+"en": "All good!\n\n",
+"pt": [
+"Tudo certo!\n\n"
+]
+},
+{
+"en": "Problems found:\n\n",
+"pt": [
+"Problemas encontrados:\n\n"
+]
+},
+{
+"en": "\nThe rest is fine:\n\n",
+"pt": [
+"\nO resto está certo:\n\n"
+]
+},
+{
+"en": "\nLauncher version: ",
+"pt": [
+"\nVersão do launcher: "
+]
+},
+{
+"en": "Check installation",
+"pt": [
+"Verificar instalação"
+]
+},
+{
+"en": "Could not find ",
+"pt": [
+"Não achei o "
+]
+},
+{
+"en": " in this folder.",
+"pt": [
+" nesta pasta."
+]
+},
+{
+"en": "Could not start the game (error ",
+"pt": [
+"Não consegui abrir o jogo (erro "
+]
+},
+{
+"en": "3DS ROM (*.3ds;*.cci;*.cxi)\u0000*.3ds;*.cci;*.cxi\u0000All files\u0000*.*\u0000",
+"pt": [
+"ROM de 3DS (*.3ds;*.cci;*.cxi)\u0000*.3ds;*.cci;*.cxi\u0000Todos os arquivos\u0000*.*\u0000"
+]
+},
+{
+"en": "Choose your Pokémon Sun, Moon, Ultra Sun or Ultra Moon ROM (decrypted)",
+"pt": [
+"Escolha a sua ROM de Pokémon Sun, Moon, Ultra Sun ou Ultra Moon (descriptografada)"
+]
+},
+{
+"en": "That ROM is not Pokémon Sun, Moon, Ultra Sun or Ultra Moon (or it is encrypted).",
+"pt": [
+"Essa ROM não é Pokémon Sun, Moon, Ultra Sun ou Ultra Moon (ou está criptografada)."
+]
+},
+{
+"en": "Wait for the shader precompile to finish (or stop it on the Shaders page).",
+"pt": [
+"Espere a pré-compilação dos shaders terminar (ou pare na página Shaders)."
+]
+},
+{
+"en": "An update of this folder was cut in the middle and is not finished yet (the files are kept). Close the game and the antivirus and open the launcher again; if it stays, open the installer.",
+"pt": [
+"Uma atualização desta pasta ficou pela metade e ainda não foi terminada (os arquivos estão guardados). Feche o jogo e o antivírus e abra o launcher de novo; se continuar, abra o instalador."
+]
+},
+{
+"en": "Update pending",
+"pt": [
+"Atualização pendente"
+]
+},
+{
+"en": "This version needs to rebuild the native code of ",
+"pt": [
+"Esta versão precisa recompilar o código nativo do "
+]
+},
+{
+"en": " (a few minutes, no ROM needed; your saves stay).\n\nOpen the installer to do it now?",
+"pt": [
+" (alguns minutos, sem a ROM; os saves continuam).\n\nAbrir o instalador para fazer isso agora?"
+]
+},
+{
+"en": " is not installed: use \"Install game…\" or \"Open ROM…\".",
+"pt": [
+" não está instalado: use \"Instalar jogo…\" ou \"Abrir ROM…\"."
+]
+},
+{
+"en": "Could not find Instalador.exe (open it straight from the folder of the package you downloaded).",
+"pt": [
+"Não achei o Instalador.exe (abra-o direto da pasta do pacote que você baixou)."
+]
+},
+{
+"en": "Could not open the installer (this test version needs Python).",
+"pt": [
+"Não consegui abrir o instalador (precisa do Python nesta versão de teste)."
+]
+},
+{
+"en": "Installer opened. When it finishes, open the launcher from the folder you installed to.",
+"pt": [
+"Instalador aberto. Quando terminar, abra o launcher da pasta onde instalou."
+]
+},
+{
+"en": "Incomplete: install again",
+"pt": [
+"Incompleto: instale de novo"
+]
+},
+{
+"en": "Needs a rebuild (click Play)",
+"pt": [
+"Precisa recompilar (clique em Jogar)"
+]
+},
+{
+"en": "Installed · %.2f GB",
+"pt": [
+"Instalado · %.2f GB"
+]
+},
+{
+"en": "Installed · 1.2 · ",
+"pt": [
+"Instalado · 1.2 · "
+]
+},
+{
+"en": "Installed · 1.0 · ",
+"pt": [
+"Instalado · 1.0 · "
+]
+},
+{
+"en": "From ROM: ",
+"pt": [
+"Pela ROM: "
+]
+},
+{
+"en": "Not installed",
+"pt": [
+"Não instalado"
+]
+},
+{
+"en": "The game stopped with an error",
+"pt": [
+"O jogo parou com um erro"
+]
+},
+{
+"en": "The game closed by itself",
+"pt": [
+"O jogo fechou sozinho"
+]
+},
+{
+"en": "On ",
+"pt": [
+"Em "
+]
+},
+{
+"en": ". A report helps fix it.",
+"pt": [
+". Um relatório ajuda a corrigir."
+]
+},
+{
+"en": "Save report",
+"pt": [
+"Salvar relatório"
+]
+},
+{
+"en": "Not now",
+"pt": [
+"Agora não"
+]
+},
+{
+"en": "Updating…",
+"pt": [
+"Atualizando…"
+]
+},
+{
+"en": "Version ",
+"pt": [
+"A versão ",
+"Versão "
+]
+},
+{
+"en": " is ready. Your saves stay.",
+"pt": [
+" está pronta. Os saves continuam."
+]
+},
+{
+"en": "Update available",
+"pt": [
+"Atualização disponível"
+]
+},
+{
+"en": "New video driver",
+"pt": [
+"Driver de vídeo novo"
+]
+},
+{
+"en": "Precompile the shaders so the game does not stutter.",
+"pt": [
+"Pré-compile os shaders para o jogo não engasgar ao abrir."
+]
+},
+{
+"en": "Precompile",
+"pt": [
+"Pré-compilar"
+]
+},
+{
+"en": "LESS TESTED",
+"pt": [
+"MENOS TESTADO"
+]
+},
+{
+"en": "  ·  less tested: the focus is Ultra Sun and Ultra Moon",
+"pt": [
+"  ·  menos testado: o foco é o Ultra Sun e o Ultra Moon"
+]
+},
+{
+"en": "Your games",
+"pt": [
+"Seus jogos"
+]
+},
+{
+"en": "The game keeps a backup of the save every time it opens (Saves > Automatic backup) and the launcher before every update. Restoring keeps the current save as a backup first.",
+"pt": [
+"O jogo guarda um backup do save sempre que abre (Saves > Backup automático) e o launcher, antes de cada atualização. Restaurar guarda o save atual como backup antes."
+]
+},
+{
+"en": " yet.",
+"pt": [
+"."
+]
+},
+{
+"en": "Restore",
+"pt": [
+"Restaurar"
+]
+},
+{
+"en": "%d to %d of %d backups · scroll with the mouse wheel or Page Up / Page Down",
+"pt": [
+"%d a %d de %d backups · role com a roda do mouse ou Page Up / Page Down"
+]
+},
+{
+"en": "Problems found",
+"pt": [
+"Problemas encontrados"
+]
+},
+{
+"en": "All good",
+"pt": [
+"Tudo certo"
+]
+},
+{
+"en": "See below how to fix each one.",
+"pt": [
+"Veja abaixo como resolver cada um."
+]
+},
+{
+"en": "The install is complete.",
+"pt": [
+"A instalação está completa."
+]
+},
+{
+"en": "Check again",
+"pt": [
+"Verificar de novo"
+]
+},
+{
+"en": "%d to %d of %d items · scroll with the mouse wheel or Page Up / Page Down",
+"pt": [
+"%d a %d de %d itens · role com a roda do mouse ou Page Up / Page Down"
+]
+},
+{
+"en": "Unofficial, non-profit project. Nothing from the game comes with it: you use your own ROM.",
+"pt": [
+"Projeto não oficial e sem fins lucrativos. Não traz nada do jogo: você usa a sua ROM."
+]
+},
+{
+"en": "Data folder",
+"pt": [
+"Pasta de dados"
+]
+},
+{
+"en": "Saves, settings, save states, screenshots and logs",
+"pt": [
+"Saves, configurações, estados salvos, capturas e logs"
+]
+},
+{
+"en": "Open",
+"pt": [
+"Abrir"
+]
+},
+{
+"en": "Source code and bug reports",
+"pt": [
+"Código-fonte e avisos de problemas"
+]
+},
+{
+"en": "Credits",
+"pt": [
+"Créditos"
+]
+},
+{
+"en": "Core: Azahar (GPLv2+). Bundled compiler: GCC / MinGW-w64. Fonts: Segoe UI (Windows).",
+"pt": [
+"Núcleo: Azahar (GPLv2+). Compilador incluído: GCC / MinGW-w64. Fontes: Segoe UI (Windows)."
+]
+},
+{
+"en": "Updated by RecompLauncher",
+"pt": [
+"Atualizado pelo RecompLauncher"
+]
+},
+{
+"en": "This install gets new versions through RecompLauncher.",
+"pt": [
+"Esta instalação recebe as versões novas pelo RecompLauncher."
+]
+},
+{
+"en": "New version available: ",
+"pt": [
+"Versão nova disponível: "
+]
+},
+{
+"en": "The installer opens, downloads the new version, backs up the saves and replaces the files. At the end, click Open the launcher.",
+"pt": [
+"O instalador abre, baixa a versão nova, faz backup dos saves e troca os arquivos. No fim, clique em Abrir o launcher."
+]
+},
+{
+"en": "Looking for updates…",
+"pt": [
+"Procurando atualizações…"
+]
+},
+{
+"en": "Asking GitHub for the published versions.",
+"pt": [
+"Consultando as versões publicadas no GitHub."
+]
+},
+{
+"en": "You're up to date",
+"pt": [
+"Você tem a versão mais recente"
+]
+},
+{
+"en": "Last checked: today, ",
+"pt": [
+"Última verificação: hoje, "
+]
+},
+{
+"en": "Could not look for updates",
+"pt": [
+"Não consegui procurar atualizações"
+]
+},
+{
+"en": "GitHub did not answer. Check your connection and try again.",
+"pt": [
+"O GitHub não respondeu. Confira a internet e tente de novo."
+]
+},
+{
+"en": "Look for updates",
+"pt": [
+"Procure atualizações"
+]
+},
+{
+"en": "Not checked yet in this session.",
+"pt": [
+"Ainda não procurei nesta sessão."
+]
+},
+{
+"en": "Download and install",
+"pt": [
+"Baixar e instalar"
+]
+},
+{
+"en": "Check for updates",
+"pt": [
+"Procurar atualizações"
+]
+},
+{
+"en": "Installed version",
+"pt": [
+"Versão instalada"
+]
+},
+{
+"en": "The game, the launcher and the installer always share one version",
+"pt": [
+"O jogo, o launcher e o instalador têm sempre a mesma versão"
+]
+},
+{
+"en": "Look for updates when the launcher opens",
+"pt": [
+"Procurar ao abrir o launcher"
+]
+},
+{
+"en": "It only asks whether a newer version exists: nothing about you is sent.",
+"pt": [
+"Só consulta se existe versão nova: nada sobre você é enviado."
+]
+},
+{
+"en": "Release notes",
+"pt": [
+"Notas das versões"
+]
+},
+{
+"en": "What changed in each version, on GitHub",
+"pt": [
+"O que mudou em cada versão, no GitHub"
+]
+},
+{
+"en": "Update by hand",
+"pt": [
+"Atualizar à mão"
+]
+},
+{
+"en": "Download the new version's zip, extract it and open Instalador.exe: it finds this install by itself.",
+"pt": [
+"Baixe o zip da versão nova, extraia e abra o Instalador.exe: ele acha esta instalação sozinho."
+]
+},
+{
+"en": "Appearance",
+"pt": [
+"Aparência"
+]
+},
+{
+"en": "Light, dark or the same as Windows",
+"pt": [
+"Claro, escuro ou o mesmo do Windows"
+]
+},
+{
+"en": "System",
+"pt": [
+"Sistema"
+]
+},
+{
+"en": "Light",
+"pt": [
+"Claro"
+]
+},
+{
+"en": "Dark",
+"pt": [
+"Escuro"
+]
+},
+{
+"en": "Language",
+"pt": [
+"Idioma"
+]
+},
+{
+"en": "Also used by the game and the installer",
+"pt": [
+"Vale também para o jogo e o instalador"
+]
+},
+{
+"en": "When playing",
+"pt": [
+"Ao jogar"
+]
+},
+{
+"en": "Close the launcher when a game starts",
+"pt": [
+"Fechar o launcher ao abrir um jogo"
+]
+},
+{
+"en": "Off: the launcher is only minimized and stays on the taskbar",
+"pt": [
+"Desligado: o launcher só minimiza e fica na barra de tarefas"
+]
+},
+{
+"en": "Privacy",
+"pt": [
+"Privacidade"
+]
+},
+{
+"en": "Anonymous data",
+"pt": [
+"Dados anônimos"
+]
+},
+{
+"en": "Only the version, which game and whether it runs as 1.0 or 1.2, at most once a day. Nothing personal.",
+"pt": [
+"Só a versão, qual jogo e se ele está na 1.0 ou na 1.2, no máximo uma vez por dia. Nada pessoal."
+]
+},
+{
+"en": "Enter plays  ·  arrows choose  ·  double-click a game to play  ·  Esc in game opens the menu",
+"pt": [
+"Enter joga  ·  setas escolhem  ·  duplo clique no jogo joga  ·  Esc no jogo abre o menu"
+]
+},
+{
+"en": "Would you like to send anonymous data? It helps find out whether everything is working as planned. This only happens with your consent.",
+"pt": [
+"Gostaria de mandar dados anônimos? Isso ajuda a descobrir se tudo está funcionando conforme planejado. Isso ocorre apenas com seu consentimento."
+]
+},
+{
+"en": "Sent when a game starts, at most once a day: only the version, which of the four games and whether it runs as 1.0 or 1.2. Nothing personal. You can change it later in Settings.",
+"pt": [
+"Enviado ao abrir um jogo, no máximo uma vez por dia: só a versão, qual dos quatro jogos e se ele está na 1.0 ou na 1.2. Nada pessoal. Dá para mudar depois em Configurações."
+]
+},
+{
+"en": "Yes",
+"pt": [
+"Sim"
+]
+},
+{
+"en": "No",
+"pt": [
+"Não"
+]
+},
+{
+"en": "Could not save your choice (data folder without permission?). Try again in Settings.",
+"pt": [
+"Não consegui salvar a sua escolha (pasta de dados sem permissão?). Tente de novo em Configurações."
+]
+},
+{
+"en": "Thank you! Anonymous data on (you can change it in Settings).",
+"pt": [
+"Obrigado! Dados anônimos ligados (dá para mudar em Configurações)."
+]
+},
+{
+"en": "Anonymous data off: nothing is sent.",
+"pt": [
+"Dados anônimos desligados: nada é enviado."
+]
+},
+{
+"en": "Could not save your choice (data folder without permission?): nothing changed.",
+"pt": [
+"Não consegui salvar a sua escolha (pasta de dados sem permissão?): nada mudou."
+]
+},
+{
+"en": "Anonymous data on.",
+"pt": [
+"Dados anônimos ligados."
+]
+},
+{
+"en": "Mods list read again.",
+"pt": [
+"Lista de mods lida de novo."
+]
+},
+{
+"en": "Install checked.",
+"pt": [
+"Instalação verificada."
+]
+},
+{
+"en": "Could not look for the news now (no internet?): showing the last ones.",
+"pt": [
+"Não consegui buscar as novidades agora (sem internet?): mostrando as da última vez."
+]
+},
+{
+"en": "Could not start Windows' Direct2D.",
+"pt": [
+"Não consegui iniciar o Direct2D do Windows."
+]
+},
+{
+"en": "This mod has no romfs folder inside (ModName\\romfs\\...): the game would not read it.",
+"pt": [
+"Este mod não tem a pasta romfs dentro (NomeDoMod\\romfs\\...): o jogo não leria."
+]
+},
+{
+"en": "Could not save the mods list.",
+"pt": [
+"Não consegui salvar a lista de mods."
+]
+},
+{
+"en": "Mods changed: they take effect the next time the game opens.",
+"pt": [
+"Mods mudaram: valem na próxima vez que o jogo abrir."
+]
+},
+{
+"en": "Turn on as many mods as you like. When two change the same file, the one higher up wins. Nothing is copied: the game joins the mods when it opens, and changes take effect the next time it opens.",
+"pt": [
+"Ligue quantos mods quiser. Quando dois mudam o mesmo arquivo, ganha o que está mais acima. Nada é copiado: o jogo junta os mods ao abrir, e as mudanças valem na próxima vez que ele abrir."
+]
+},
+{
+"en": "Mods folder",
+"pt": [
+"Pasta de mods"
+]
+},
+{
+"en": "Read again",
+"pt": [
+"Ler de novo"
+]
+},
+{
+"en": "No mods for ",
+"pt": [
+"Nenhum mod do "
+]
+},
+{
+"en": " yet. Put each mod in a folder inside the mods folder, with the mod's romfs folder in it (ModName\\romfs\\...).",
+"pt": [
+" ainda. Ponha cada mod numa pasta dentro da pasta de mods, com a pasta romfs do mod dentro (NomeDoMod\\romfs\\...)."
+]
+},
+{
+"en": "Code mod: does not work here (the game's code is recompiled)",
+"pt": [
+"Mod de código: não funciona aqui (o código do jogo é recompilado)"
+]
+},
+{
+"en": "The romfs folder is missing inside the mod",
+"pt": [
+"Falta a pasta romfs dentro do mod"
+]
+},
+{
+"en": "#%d on the list  ·  %d files%ls",
+"pt": [
+"%dº na lista  ·  %d arquivos%ls"
+]
+},
+{
+"en": " covered by a mod above",
+"pt": [
+" coberto por um mod acima",
+" cobertos por um mod acima"
+]
+},
+{
+"en": "Off  ·  %d files",
+"pt": [
+"Desligado  ·  %d arquivos"
+]
+},
+{
+"en": "%d to %d of %d mods · scroll with the mouse wheel",
+"pt": [
+"%d a %d de %d mods · role com a roda do mouse"
+]
+},
+{
+"en": "The game's screenshots (F12) and photo mode pictures (F9). Click one to open it.",
+"pt": [
+"As capturas de tela do jogo (F12) e do modo foto (F9). Clique numa para abrir."
+]
+},
+{
+"en": "Screenshots folder",
+"pt": [
+"Pasta das capturas"
+]
+},
+{
+"en": "No screenshots yet. In the game, press F12 (or Esc > Game > Screenshot).",
+"pt": [
+"Ainda não há capturas. No jogo, aperte F12 (ou Esc > Jogo > Captura de tela)."
+]
+},
+{
+"en": "%d screenshots  ·  page %d of %d",
+"pt": [
+"%d capturas  ·  página %d de %d"
+]
+},
+{
+"en": "What changed in version ",
+"pt": [
+"O que mudou na versão "
+]
+},
+{
+"en": "See on GitHub",
+"pt": [
+"Ver no GitHub"
+]
+},
+{
+"en": "Looking…",
+"pt": [
+"Buscando…"
+]
+},
+{
+"en": "Look again",
+"pt": [
+"Buscar de novo"
+]
+},
+{
+"en": "Looking for this version's notes on GitHub…",
+"pt": [
+"Buscando as notas desta versão no GitHub…"
+]
+},
+{
+"en": "This version's notes have not arrived yet (no internet, or the version is not published yet).",
+"pt": [
+"As notas desta versão ainda não chegaram (sem internet, ou a versão ainda não foi publicada)."
+]
+},
+{
+"en": "Announcements",
+"pt": [
+"Anúncios"
+]
+},
+{
+"en": "All discussions",
+"pt": [
+"Todas as discussões"
+]
+},
+{
+"en": "Looking for the announcements…",
+"pt": [
+"Buscando os anúncios…"
+]
+},
+{
+"en": "No announcements for now.",
+"pt": [
+"Nenhum anúncio por enquanto."
+]
+},
+{
+"en": "Dedicated",
+"pt": [
+"Dedicada"
+]
+},
+{
+"en": "Integrated (shares the PC's memory, slower)",
+"pt": [
+"Integrada (usa a memória do PC, mais lenta)"
+]
+},
+{
+"en": "Other",
+"pt": [
+"Outra"
+]
+},
+{
+"en": " · recommended",
+"pt": [
+" · recomendada"
+]
+},
+{
+"en": "Which graphics card should the game use?",
+"pt": [
+"Qual placa de vídeo o jogo deve usar?"
+]
+},
+{
+"en": "This PC has more than one. The dedicated one is the strongest; integrated graphics save battery but make the game slower.",
+"pt": [
+"Este PC tem mais de uma. A dedicada é a mais forte; a integrada gasta menos bateria, mas deixa o jogo mais lento."
+]
+},
+{
+"en": "You can change it later in the game: Graphics > Graphics card.",
+"pt": [
+"Dá para trocar depois no jogo: Gráficos > Placa de vídeo."
+]
+},
+{
+"en": "Close the game before precompiling (it uses the same files).",
+"pt": [
+"Feche o jogo antes de pré-compilar (ele usa os mesmos arquivos)."
+]
+},
+{
+"en": "Could not start the game to precompile (error ",
+"pt": [
+"Não consegui abrir o jogo para pré-compilar (erro "
+]
+},
+{
+"en": "Precompiling the shaders of ",
+"pt": [
+"Pré-compilando os shaders do "
+]
+},
+{
+"en": "No game has saved shaders yet: play a little first.",
+"pt": [
+"Nenhum jogo tem shaders guardados ainda: jogue um pouco primeiro."
+]
+},
+{
+"en": "Stopping…",
+"pt": [
+"Parando…"
+]
+},
+{
+"en": "Done in ",
+"pt": [
+"Pronto em "
+]
+},
+{
+"en": ": everything prepared for this graphics card.",
+"pt": [
+": tudo preparado para esta placa de vídeo."
+]
+},
+{
+"en": "Stopped before the end (what was done is kept).",
+"pt": [
+"Parado antes do fim (o que já ficou pronto vale)."
+]
+},
+{
+"en": "Took too long and was stopped. Try again with the PC less busy.",
+"pt": [
+"Demorou demais e foi parado. Tente de novo com o PC mais livre."
+]
+},
+{
+"en": "The shader cache is off in the game's menu (Graphics > Advanced).",
+"pt": [
+"O cache de shaders está desligado no menu do jogo (Gráficos > Avançado)."
+]
+},
+{
+"en": "The game did not get to load the shaders. Try again.",
+"pt": [
+"O jogo não chegou a carregar os shaders. Tente de novo."
+]
+},
+{
+"en": "The game was already open: close it and try again.",
+"pt": [
+"O jogo já estava aberto: feche-o e tente de novo."
+]
+},
+{
+"en": "Could not load the game (see Check installation).",
+"pt": [
+"Não consegui carregar o jogo (veja Verificar instalação)."
+]
+},
+{
+"en": "The game closed with an error (code ",
+"pt": [
+"O jogo fechou com erro (código "
+]
+},
+{
+"en": "Wait for the precompile to finish.",
+"pt": [
+"Espere a pré-compilação terminar."
+]
+},
+{
+"en": "Close the game first (it uses these files).",
+"pt": [
+"Feche o jogo antes (ele usa estes arquivos)."
+]
+},
+{
+"en": "This game has no saved shaders yet.",
+"pt": [
+"Esse jogo ainda não tem shaders guardados."
+]
+},
+{
+"en": "Save the shader cache",
+"pt": [
+"Salvar o cache de shaders"
+]
+},
+{
+"en": "Could not create the zip (folder without permission?).",
+"pt": [
+"Não consegui criar o zip (pasta sem permissão?)."
+]
+},
+{
+"en": "Cache exported: ",
+"pt": [
+"Cache exportado: "
+]
+},
+{
+"en": "Delete the shader cache of ",
+"pt": [
+"Apagar o cache de shaders do "
+]
+},
+{
+"en": "?\n\nOnly use it if the game shows strange graphics or closes when it opens. It will stutter again the first time of each effect. A copy is kept in shaders\\backup.",
+"pt": [
+"?\n\nUse só se o jogo estiver com gráficos estranhos ou fechando ao abrir. Ele vai engasgar de novo na primeira vez de cada efeito. Uma cópia fica guardada em shaders\\backup."
+]
+},
+{
+"en": "Clear shader cache",
+"pt": [
+"Limpar cache de shaders"
+]
+},
+{
+"en": "Could not keep the copy: nothing was deleted.",
+"pt": [
+"Não consegui guardar a cópia: nada foi apagado."
+]
+},
+{
+"en": "Cache deleted (copy in shaders\\backup).",
+"pt": [
+"Cache apagado (cópia em shaders\\backup)."
+]
+},
+{
+"en": "Choose the shader zip exported by Alola PC",
+"pt": [
+"Escolha o zip de shaders exportado pelo Alola PC"
+]
+},
+{
+"en": "Could not read that zip.",
+"pt": [
+"Não consegui ler esse zip."
+]
+},
+{
+"en": "That zip is too big to be a shader cache.",
+"pt": [
+"Esse zip é grande demais para ser um cache de shaders."
+]
+},
+{
+"en": "Could not open that zip.",
+"pt": [
+"Não consegui abrir esse zip."
+]
+},
+{
+"en": "A file in that zip is damaged: nothing was replaced.",
+"pt": [
+"Um arquivo desse zip está danificado: nada foi trocado."
+]
+},
+{
+"en": "That cache is for ",
+"pt": [
+"Esse cache é do "
+]
+},
+{
+"en": ": import it on its line.",
+"pt": [
+": importe na linha dele."
+]
+},
+{
+"en": "That zip has no Alola PC shader cache.",
+"pt": [
+"Esse zip não tem um cache de shaders do Alola PC."
+]
+},
+{
+"en": "Could not keep a copy of the current cache: nothing was replaced.",
+"pt": [
+"Não consegui guardar uma cópia do cache atual: nada foi trocado."
+]
+},
+{
+"en": "Could not copy the files (use the backup in shaders\\backup).",
+"pt": [
+"Não consegui copiar os arquivos (use o backup em shaders\\backup)."
+]
+},
+{
+"en": "Imported: ",
+"pt": [
+"Importado: "
+]
+},
+{
+"en": " shaders.",
+"pt": [
+" shaders."
+]
+},
+{
+"en": "\n\nPrecompile now? Then the game opens with everything ready for this graphics card.",
+"pt": [
+"\n\nPré-compilar agora? Assim o jogo já abre com tudo pronto para esta placa de vídeo."
+]
+},
+{
+"en": "Import shaders",
+"pt": [
+"Importar shaders"
+]
+},
+{
+"en": " · driver ",
+"pt": [
+" · driver "
+]
+},
+{
+"en": "could not ask Vulkan",
+"pt": [
+"não consegui consultar o Vulkan"
+]
+},
+{
+"en": "asking…",
+"pt": [
+"consultando…"
+]
+},
+{
+"en": "Precompile so the start of the game does not stutter.",
+"pt": [
+"Pré-compile para o começo do jogo não engasgar."
+]
+},
+{
+"en": "Precompile all",
+"pt": [
+"Pré-compilar todos"
+]
+},
+{
+"en": "The game keeps every shader it has used and builds them again when it opens. After a video driver update that work starts over: precompiling does it now, before you play. An effect you have never seen still stutters once; importing the cache of a friend who played further fixes that.",
+"pt": [
+"O jogo guarda cada shader que já usou e o monta de novo ao abrir. Depois de atualizar o driver de vídeo, essa montagem recomeça do zero: pré-compilar faz isso agora, antes de jogar. Um efeito que você nunca viu ainda engasga uma vez; importar o cache de um amigo que já jogou resolve."
+]
+},
+{
+"en": "Opening the game hidden…",
+"pt": [
+"Abrindo o jogo escondido…"
+]
+},
+{
+"en": "Preparing ",
+"pt": [
+"Preparando "
+]
+},
+{
+"en": "Closing and saving…",
+"pt": [
+"Fechando e gravando…"
+]
+},
+{
+"en": "No saved shaders yet: they show up as you play.",
+"pt": [
+"Ainda sem shaders guardados: eles aparecem conforme você joga."
+]
+},
+{
+"en": " shaders · ",
+"pt": [
+" shaders · "
+]
+},
+{
+"en": " · updated ",
+"pt": [
+" · atualizado em "
+]
+},
+{
+"en": " · ready for this card",
+"pt": [
+" · pronto para esta placa"
+]
+},
+{
+"en": " · needs a precompile",
+"pt": [
+" · precisa pré-compilar"
+]
+},
+{
+"en": "Stop",
+"pt": [
+"Parar"
+]
+},
+{
+"en": "Clear this game's cache (a copy is kept)",
+"pt": [
+"Limpar o cache deste jogo (fica uma cópia)"
+]
+},
+{
+"en": "Import a shader zip",
+"pt": [
+"Importar um zip de shaders"
+]
+},
+{
+"en": "Export this game's shaders (a zip for you or a friend)",
+"pt": [
+"Exportar os shaders deste jogo (zip para você ou um amigo)"
+]
+},
+{
+"en": "Open the shaders folder",
+"pt": [
+"Abrir a pasta dos shaders"
+]
+},
+{
+"en": "An exported zip holds game data: only give it to someone who also owns the game and never publish it (not in GitHub issues either).",
+"pt": [
+"O zip exportado tem dados do jogo: passe só para quem também tem o jogo e nunca publique (nem em issues do GitHub)."
+]
+},
+{
+"en": "older than 0.5",
+"pt": [
+"anterior à 0.5"
+]
+},
+{
+"en": "Could not open that file.",
+"pt": [
+"Não consegui abrir esse arquivo."
+]
+},
+{
+"en": "That file is not a 3DS ROM (.3ds) or an update (.cia).",
+"pt": [
+"Esse arquivo não é uma ROM de 3DS (.3ds) nem uma atualização (.cia)."
+]
+},
+{
+"en": "That .cia is not a supported update. For now: the Pokémon Ultra Moon, Ultra Sun, Sun and Moon 1.2.",
+"pt": [
+"Esse .cia não é uma atualização suportada. Por enquanto: a 1.2 do Pokémon Ultra Moon, Ultra Sun, Sun e Moon."
+]
+},
+{
+"en": "That update is encrypted. Use your decrypted copy.",
+"pt": [
+"Essa atualização está criptografada. Use a sua cópia descriptografada."
+]
+},
+{
+"en": "Pokémon Ultra Sun 1.2 update",
+"pt": [
+"Atualização 1.2 do Pokémon Ultra Sun"
+]
+},
+{
+"en": "Pokémon Moon 1.2 update",
+"pt": [
+"Atualização 1.2 do Pokémon Moon"
+]
+},
+{
+"en": "Pokémon Sun 1.2 update",
+"pt": [
+"Atualização 1.2 do Pokémon Sun"
+]
+},
+{
+"en": "Pokémon Ultra Moon 1.2 update",
+"pt": [
+"Atualização 1.2 do Pokémon Ultra Moon"
+]
+},
+{
+"en": "That file is not a 3DS ROM (.3ds).",
+"pt": [
+"Esse arquivo não é uma ROM de 3DS (.3ds)."
+]
+},
+{
+"en": "The ROM looks damaged (its main part was not found).",
+"pt": [
+"A ROM parece danificada (a parte principal não foi encontrada)."
+]
+},
+{
+"en": "That ROM is not Pokémon Sun, Moon, Ultra Sun or Ultra Moon.",
+"pt": [
+"Essa ROM não é Pokémon Sun, Moon, Ultra Sun ou Ultra Moon."
+]
+},
+{
+"en": "That ROM is encrypted. Use your decrypted copy (dumped from your console).",
+"pt": [
+"Essa ROM está criptografada. Use a sua cópia descriptografada (extraída do seu console)."
+]
+},
+{
+"en": "instalador_motor.exe was not found next to Instalador.exe. Download the package again and extract everything.",
+"pt": [
+"Não achei o instalador_motor.exe ao lado do Instalador.exe. Baixe o pacote de novo e extraia tudo."
+]
+},
+{
+"en": "Could not set up the link with instalador_motor.exe.",
+"pt": [
+"Não consegui preparar a comunicação com o instalador_motor.exe."
+]
+},
+{
+"en": "Could not start reading instalador_motor.exe. Close other programs and try again.",
+"pt": [
+"Não consegui iniciar a leitura do instalador_motor.exe. Feche outros programas e tente de novo."
+]
+},
+{
+"en": "Could not start instalador_motor.exe (blocked by an antivirus?).",
+"pt": [
+"Não consegui iniciar o instalador_motor.exe (o antivírus bloqueou?)."
+]
+},
+{
+"en": "Update cancelled.",
+"pt": [
+"Atualização cancelada."
+]
+},
+{
+"en": "GitHub answered ",
+"pt": [
+"O GitHub respondeu "
+]
+},
+{
+"en": "The downloaded package is incomplete. Try again.",
+"pt": [
+"O pacote baixado veio incompleto. Tente de novo."
+]
+},
+{
+"en": "The downloaded package is not version ",
+"pt": [
+"O pacote baixado não é a versão "
+]
+},
+{
+"en": " (it is ",
+"pt": [
+" (veio "
+]
+},
+{
+"en": "). Nothing was installed.",
+"pt": [
+"). Nada foi instalado."
+]
+},
+{
+"en": "The download failed. Check your connection and try again.",
+"pt": [
+"O download falhou. Confira a internet e tente de novo."
+]
+},
+{
+"en": "Unknown update link: nothing was downloaded.",
+"pt": [
+"Link de atualização desconhecido: nada foi baixado."
+]
+},
+{
+"en": "Downloading version ",
+"pt": [
+"Baixando a versão "
+]
+},
+{
+"en": "Could not start the download.",
+"pt": [
+"Não consegui começar o download."
+]
+},
+{
+"en": "This folder already has a newer version (",
+"pt": [
+"Esta pasta já tem uma versão mais nova ("
+]
+},
+{
+"en": ") than this package. Nothing was changed.",
+"pt": [
+") que este pacote. Nada foi mudado."
+]
+},
+{
+"en": "Choose the game's ROM first.",
+"pt": [
+"Escolha a ROM do jogo primeiro."
+]
+},
+{
+"en": "The update chosen is for Pokémon ",
+"pt": [
+"A atualização escolhida é do Pokémon "
+]
+},
+{
+"en": ", but the ROM is ",
+"pt": [
+", mas a ROM é do "
+]
+},
+{
+"en": ". Choose the update of the same game.",
+"pt": [
+". Escolha a atualização do mesmo jogo."
+]
+},
+{
+"en": "Install Pokémon ",
+"pt": [
+"Instale primeiro o Pokémon "
+]
+},
+{
+"en": " in this folder first, or choose its ROM too: the game and the update are installed together.",
+"pt": [
+" nesta pasta, ou escolha também a ROM dele: o jogo e a atualização são instalados juntos."
+]
+},
+{
+"en": "Starting…",
+"pt": [
+"Começando…"
+]
+},
+{
+"en": "Cancelling…",
+"pt": [
+"Cancelando…"
+]
+},
+{
+"en": "Could not ask the installer to stop: it carries on until it ends (nothing is left half-done).",
+"pt": [
+"Não consegui pedir ao instalador para parar: ele continua até terminar (nada fica pela metade)."
+]
+},
+{
+"en": "Cancelling… (what this installation copied is deleted)",
+"pt": [
+"Cancelando… (o que esta instalação copiou é apagado)"
+]
+},
+{
+"en": "Choose the game's 1.2 update (.cia, decrypted)",
+"pt": [
+"Escolha a atualização 1.2 do jogo (.cia, descriptografada)"
+]
+},
+{
+"en": "That file is a ROM: choose it in the field above.",
+"pt": [
+"Esse arquivo é uma ROM: escolha-o no campo de cima."
+]
+},
+{
+"en": "Where to install",
+"pt": [
+"Onde instalar"
+]
+},
+{
+"en": "Install the 1.2 update",
+"pt": [
+"Instalar a atualização 1.2"
+]
+},
+{
+"en": "Update Pokémon Alola PC",
+"pt": [
+"Atualizar o Pokémon Alola PC"
+]
+},
+{
+"en": "Install Pokémon Alola PC",
+"pt": [
+"Instalar o Pokémon Alola PC"
+]
+},
+{
+"en": "version ",
+"pt": [
+"versão "
+]
+},
+{
+"en": "Not possible",
+"pt": [
+"Não deu"
+]
+},
+{
+"en": "This folder already has a newer version",
+"pt": [
+"Esta pasta já tem uma versão mais nova"
+]
+},
+{
+"en": "This folder is already on version ",
+"pt": [
+"Esta pasta já está na versão "
+]
+},
+{
+"en": "Found Alola PC ",
+"pt": [
+"Encontrei o Alola PC "
+]
+},
+{
+"en": " on this PC",
+"pt": [
+" neste PC"
+]
+},
+{
+"en": "With ",
+"pt": [
+"Com "
+]
+},
+{
+"en": "The update goes into its game, in this folder. Your saves stay.",
+"pt": [
+"A atualização é instalada no jogo dela, nesta pasta. Os saves continuam."
+]
+},
+{
+"en": "\"Update\" checks and repairs the install.",
+"pt": [
+"\"Atualizar\" confere e repara a instalação."
+]
+},
+{
+"en": "No ROM needed and your saves stay (they are backed up first).",
+"pt": [
+"A ROM não é necessária e os seus saves continuam (é feito um backup antes)."
+]
+},
+{
+"en": "With the ROM chosen, its game is added.",
+"pt": [
+"Com a ROM escolhida, o jogo dela é adicionado."
+]
+},
+{
+"en": "Installs the game from your ROM (only once) and compiles the native code on this PC. Nothing from the game comes with the port.",
+"pt": [
+"Instala o jogo a partir da sua ROM (uma vez só) e compila o código nativo neste PC. Nada do jogo vem com o porte."
+]
+},
+{
+"en": "Browse…",
+"pt": [
+"Procurar…"
+]
+},
+{
+"en": "Game ROM",
+"pt": [
+"ROM do jogo"
+]
+},
+{
+"en": "Optional: adds another game",
+"pt": [
+"Opcional: adiciona outro jogo"
+]
+},
+{
+"en": "Your copy, decrypted (.3ds)",
+"pt": [
+"Sua cópia, descriptografada (.3ds)"
+]
+},
+{
+"en": "None chosen",
+"pt": [
+"Nenhuma escolhida"
+]
+},
+{
+"en": "1.2 update (optional)",
+"pt": [
+"Atualização 1.2 (opcional)"
+]
+},
+{
+"en": "The same game's .cia, decrypted. Without it the game stays 1.0.",
+"pt": [
+"O .cia do mesmo jogo, descriptografado. Sem ele, o jogo fica na 1.0."
+]
+},
+{
+"en": "Install to",
+"pt": [
+"Instalar em"
+]
+},
+{
+"en": "The folder that has the game",
+"pt": [
+"A pasta que já tem o jogo"
+]
+},
+{
+"en": "A new folder or one with the game",
+"pt": [
+"Uma pasta nova ou que já tem o jogo"
+]
+},
+{
+"en": "Takes a few seconds and needs about 300 MB free. If the native code has to be rebuilt: a few minutes and about 2 GB free.",
+"pt": [
+"Leva alguns segundos e precisa de uns 300 MB livres. Se o código nativo precisar ser recompilado: alguns minutos e uns 2 GB livres."
+]
+},
+{
+"en": "Needs about 6 GB free during the installation (3.6 GB afterwards). Takes about 8 minutes per game.",
+"pt": [
+"Precisa de cerca de 6 GB livres durante a instalação (3,6 GB depois). Leva uns 8 minutos por jogo."
+]
+},
+{
+"en": "Updated",
+"pt": [
+"Atualizado"
+]
+},
+{
+"en": "Installed",
+"pt": [
+"Instalado"
+]
+},
+{
+"en": "Installing…",
+"pt": [
+"Instalando…"
+]
+},
+{
+"en": "Details",
+"pt": [
+"Detalhes"
+]
+},
+{
+"en": "Install",
+"pt": [
+"Instalar"
+]
+},
+{
+"en": "Cancel",
+"pt": [
+"Cancelar"
+]
+},
+{
+"en": "Open the launcher",
+"pt": [
+"Abrir o launcher"
+]
+},
+{
+"en": "The installation has not finished yet. Cancel and close?\n\n(what this installation copied so far is deleted; what was already in the folder stays as it was)",
+"pt": [
+"A instalação ainda não terminou. Cancelar e fechar?\n\n(o que esta instalação já copiou é apagado; o que já estava na pasta fica como estava)"
+]
+},
+{
+"en": "Installer",
+"pt": [
+"Instalador"
+]
+},
+{
+"en": "Could not open ",
+"pt": [
+"Não consegui abrir "
+]
+},
+{
+"en": " (missing, or blocked by an antivirus). Open the folder and try again.",
+"pt": [
+" (sumiu, ou o antivírus bloqueou). Abra a pasta e tente de novo."
+]
+},
+{
+"en": "Game installed. Now the 1.2 update.",
+"pt": [
+"Jogo instalado. Agora, a atualização 1.2."
+]
+},
+{
+"en": "Done. Your saves stay.",
+"pt": [
+"Pronto. Os saves continuam."
+]
+},
+{
+"en": "Done. The original ROM can now be stored away.",
+"pt": [
+"Pronto. A ROM original já pode ser guardada."
+]
+},
+{
+"en": "2/2 · Installing the 1.2 update…",
+"pt": [
+"2/2 · Instalando a atualização 1.2…"
+]
+},
+{
+"en": "instalador_motor.exe stopped before finishing (code ",
+"pt": [
+"O instalador_motor.exe parou sem terminar (código "
+]
+},
+{
+"en": "Could not open the new version's installer.",
+"pt": [
+"Não consegui abrir o instalador da versão nova."
+]
+},
+{
+"en": "Installer — Pokémon Alola PC",
+"pt": [
+"Instalador — Pokémon Alola PC"
+]
+},
+{
+"en": "Compiling: 97 of 164 parts",
+"pt": [
+"Compilando: 97 de 164 partes"
+]
+},
+{
+"en": "Move up",
+"pt": [
+"Mover para cima"
+]
+},
+{
+"en": "Move down",
+"pt": [
+"Mover para baixo"
+]
+},
+{
+"en": "Move left",
+"pt": [
+"Mover para a esquerda",
+"Andar para a esquerda"
+]
+},
+{
+"en": "Move right",
+"pt": [
+"Mover para a direita",
+"Andar para a direita"
+]
+},
+{
+"en": "Bigger step (hold)",
+"pt": [
+"Passo maior (segurar)"
+]
+},
+{
+"en": "Which screen the arrows move",
+"pt": [
+"Qual tela as setas movem"
+]
+},
+{
+"en": "Centre across",
+"pt": [
+"Centralizar na horizontal"
+]
+},
+{
+"en": "Centre up and down",
+"pt": [
+"Centralizar na vertical"
+]
+},
+{
+"en": "Bottom screen more transparent",
+"pt": [
+"Tela de baixo mais transparente"
+]
+},
+{
+"en": "Bottom screen more opaque",
+"pt": [
+"Tela de baixo mais opaca"
+]
+},
+{
+"en": "Screen under the mouse fills the window",
+"pt": [
+"Tela sob o mouse na janela inteira"
+]
+},
+{
+"en": "Which screen is on top",
+"pt": [
+"Qual tela fica por cima"
+]
+},
+{
+"en": "Hide one of the screens",
+"pt": [
+"Esconder uma das telas"
+]
+},
+{
+"en": "Crop (hold and drag)",
+"pt": [
+"Recorte (segurar e arrastar)"
+]
+},
+{
+"en": "Remove the crop",
+"pt": [
+"Tirar o recorte"
+]
+},
+{
+"en": "Controls list",
+"pt": [
+"Lista de controles"
+]
+},
+{
+"en": "Save",
+"pt": [
+"Salvar"
+]
+},
+{
+"en": "Move forward",
+"pt": [
+"Andar para a frente"
+]
+},
+{
+"en": "Move back",
+"pt": [
+"Andar para trás"
+]
+},
+{
+"en": "Up",
+"pt": [
+"Subir"
+]
+},
+{
+"en": "Down",
+"pt": [
+"Descer"
+]
+},
+{
+"en": "Faster (hold)",
+"pt": [
+"Mais rápido (segurar)"
+]
+},
+{
+"en": "Turn left",
+"pt": [
+"Girar para a esquerda"
+]
+},
+{
+"en": "Turn right",
+"pt": [
+"Girar para a direita"
+]
+},
+{
+"en": "Turn up",
+"pt": [
+"Girar para cima"
+]
+},
+{
+"en": "Turn down",
+"pt": [
+"Girar para baixo"
+]
+},
+{
+"en": "Show / hide the interface",
+"pt": [
+"Mostrar / esconder a interface"
+]
+},
+{
+"en": "Back to the game's camera",
+"pt": [
+"Voltar à câmera do jogo"
+]
+},
+{
+"en": "Teal",
+"pt": [
+"Verde-água"
+]
+},
+{
+"en": "Coral",
+"pt": [
+"Coral"
+]
+},
+{
+"en": "Blue",
+"pt": [
+"Azul"
+]
+},
+{
+"en": "Purple",
+"pt": [
+"Roxo"
+]
+},
+{
+"en": "Green",
+"pt": [
+"Verde"
+]
+},
+{
+"en": "Pink",
+"pt": [
+"Rosa"
+]
+},
+{
+"en": "Gold",
+"pt": [
+"Dourado"
+]
+},
+{
+"en": "Home",
+"pt": [
+"Início"
+]
+},
+{
+"en": "Graphics",
+"pt": [
+"Gráficos"
+]
+},
+{
+"en": "Screen",
+"pt": [
+"Tela"
+]
+},
+{
+"en": "Sound",
+"pt": [
+"Som"
+]
+},
+{
+"en": "Controls",
+"pt": [
+"Controles"
+]
+},
+{
+"en": "Saves",
+"pt": [
+"Saves"
+]
+},
+{
+"en": "Look",
+"pt": [
+"Aparência"
+]
+},
+{
+"en": "Achievements",
+"pt": [
+"Conquistas"
+]
+},
+{
+"en": "About",
+"pt": [
+"Sobre"
+]
+},
+{
+"en": "None",
+"pt": [
+"Nenhum",
+"Nada"
+]
+},
+{
+"en": "Anime4K",
+"pt": [
+"Anime4K"
+]
+},
+{
+"en": "Bicubic",
+"pt": [
+"Bicúbico"
+]
+},
+{
+"en": "ScaleForce",
+"pt": [
+"ScaleForce"
+]
+},
+{
+"en": "xBRZ",
+"pt": [
+"xBRZ"
+]
+},
+{
+"en": "MMPX",
+"pt": [
+"MMPX"
+]
+},
+{
+"en": "Game controlled",
+"pt": [
+"Do jogo"
+]
+},
+{
+"en": "Nearest",
+"pt": [
+"Pixelado"
+]
+},
+{
+"en": "Linear",
+"pt": [
+"Suave"
+]
+},
+{
+"en": "Side by side",
+"pt": [
+"Lado a lado"
+]
+},
+{
+"en": "Side by side (full)",
+"pt": [
+"Lado a lado inteiro"
+]
+},
+{
+"en": "Anaglyph",
+"pt": [
+"Anaglifo"
+]
+},
+{
+"en": "Interlaced",
+"pt": [
+"Entrelaçado"
+]
+},
+{
+"en": "Reverse interlaced",
+"pt": [
+"Entrelaçado invertido"
+]
+},
+{
+"en": "Stacked",
+"pt": [
+"Uma em cima da outra"
+]
+},
+{
+"en": "Single screen",
+"pt": [
+"Só uma tela"
+]
+},
+{
+"en": "Large + small",
+"pt": [
+"Tela grande + pequena"
+]
+},
+{
+"en": "Hybrid",
+"pt": [
+"Híbrido"
+]
+},
+{
+"en": "Original",
+"pt": [
+"Original"
+]
+},
+{
+"en": "16:9",
+"pt": [
+"16:9"
+]
+},
+{
+"en": "4:3",
+"pt": [
+"4:3"
+]
+},
+{
+"en": "21:9",
+"pt": [
+"21:9"
+]
+},
+{
+"en": "16:10",
+"pt": [
+"16:10"
+]
+},
+{
+"en": "Stretch",
+"pt": [
+"Esticar"
+]
+},
+{
+"en": "Top right",
+"pt": [
+"Direita, em cima"
+]
+},
+{
+"en": "Middle right",
+"pt": [
+"Direita, no meio"
+]
+},
+{
+"en": "Bottom right",
+"pt": [
+"Direita, embaixo"
+]
+},
+{
+"en": "Top left",
+"pt": [
+"Esquerda, em cima"
+]
+},
+{
+"en": "Middle left",
+"pt": [
+"Esquerda, no meio"
+]
+},
+{
+"en": "Bottom left",
+"pt": [
+"Esquerda, embaixo"
+]
+},
+{
+"en": "Above large",
+"pt": [
+"Acima da grande"
+]
+},
+{
+"en": "Below large",
+"pt": [
+"Abaixo da grande"
+]
+},
+{
+"en": "Black",
+"pt": [
+"Preto"
+]
+},
+{
+"en": "Dark gray",
+"pt": [
+"Cinza escuro"
+]
+},
+{
+"en": "Night blue",
+"pt": [
+"Azul noite"
+]
+},
+{
+"en": "Wine",
+"pt": [
+"Vinho"
+]
+},
+{
+"en": "Noise (simulated)",
+"pt": [
+"Ruído (simulado)"
+]
+},
+{
+"en": "Real microphone",
+"pt": [
+"Microfone real"
+]
+},
+{
+"en": "HLE (fast)",
+"pt": [
+"HLE (rápido)"
+]
+},
+{
+"en": "LLE (accurate)",
+"pt": [
+"LLE (preciso)"
+]
+},
+{
+"en": "LLE multithreaded",
+"pt": [
+"LLE em várias threads"
+]
+},
+{
+"en": "Same",
+"pt": [
+"Mesma"
+]
+},
+{
+"en": "1x",
+"pt": [
+"1x"
+]
+},
+{
+"en": "2x",
+"pt": [
+"2x"
+]
+},
+{
+"en": "3x",
+"pt": [
+"3x"
+]
+},
+{
+"en": "4x",
+"pt": [
+"4x"
+]
+},
+{
+"en": "Right stick",
+"pt": [
+"Analógico direito"
+]
+},
+{
+"en": "Peek at the bottom screen (hold)",
+"pt": [
+"Espiar a tela de baixo (segurar)"
+]
+},
+{
+"en": "A little",
+"pt": [
+"Pouco"
+]
+},
+{
+"en": "Medium",
+"pt": [
+"Médio"
+]
+},
+{
+"en": "A lot",
+"pt": [
+"Bastante"
+]
+},
+{
+"en": "Beta: works, but is still being finished; it may have bugs.",
+"pt": [
+"Beta: funciona, mas ainda está sendo terminado; pode ter defeitos."
+]
+},
+{
+"en": "Unstable: may crash or misbehave; save the game before using it.",
+"pt": [
+"Instável: pode travar ou dar defeito; salve o jogo antes de usar."
+]
+},
+{
+"en": "Experimental: a test; it may change or go away in a later version.",
+"pt": [
+"Experimental: teste; pode mudar ou sair numa próxima versão."
+]
+},
+{
+"en": "New in this version.",
+"pt": [
+"Novo nesta versão."
+]
+},
+{
+"en": "The journey begins",
+"pt": [
+"Começo da jornada"
+]
+},
+{
+"en": "Become an official Pokémon Trainer in Alola",
+"pt": [
+"Torne-se um treinador Pokémon oficial em Alola"
+]
+},
+{
+"en": "First catch",
+"pt": [
+"Primeira captura"
+]
+},
+{
+"en": "Catch your first Pokémon",
+"pt": [
+"Capture o seu primeiro Pokémon"
+]
+},
+{
+"en": "Ilima's trial",
+"pt": [
+"Provação de Ilima"
+]
+},
+{
+"en": "Clear Captain Ilima's trial (Normalium Z)",
+"pt": [
+"Vença a provação do capitão Ilima (Cristal Normalium Z)"
+]
+},
+{
+"en": "Melemele grand trial",
+"pt": [
+"Grande provação de Melemele"
+]
+},
+{
+"en": "Beat Kahuna Hala and complete the Melemele trials",
+"pt": [
+"Vença o kahuna Hala e complete as provações de Melemele"
+]
+},
+{
+"en": "Ride Pager",
+"pt": [
+"Ride Pager"
+]
+},
+{
+"en": "Get the Ride Pager and call Tauros for the first time",
+"pt": [
+"Ganhe o Ride Pager e chame o Tauros pela primeira vez"
+]
+},
+{
+"en": "Lana's trial",
+"pt": [
+"Provação de Lana"
+]
+},
+{
+"en": "Clear Captain Lana's trial (Waterium Z)",
+"pt": [
+"Vença a provação da capitã Lana (Cristal Waterium Z)"
+]
+},
+{
+"en": "Kiawe's trial",
+"pt": [
+"Provação de Kiawe"
+]
+},
+{
+"en": "Clear Captain Kiawe's trial (Firium Z)",
+"pt": [
+"Vença a provação do capitão Kiawe (Cristal Firium Z)"
+]
+},
+{
+"en": "Mallow's trial",
+"pt": [
+"Provação de Mallow"
+]
+},
+{
+"en": "Clear Captain Mallow's trial (Grassium Z)",
+"pt": [
+"Vença a provação da capitã Mallow (Cristal Grassium Z)"
+]
+},
+{
+"en": "Full team",
+"pt": [
+"Time completo"
+]
+},
+{
+"en": "Have 6 Pokémon in your party",
+"pt": [
+"Tenha 6 Pokémon no seu time"
+]
+},
+{
+"en": "Setting sail",
+"pt": [
+"Navegando"
+]
+},
+{
+"en": "Unlock Lapras to ride across the sea",
+"pt": [
+"Libere o Lapras para navegar pelo mar"
+]
+},
+{
+"en": "Akala grand trial",
+"pt": [
+"Grande provação de Akala"
+]
+},
+{
+"en": "Beat Kahuna Olivia and complete the Akala trials",
+"pt": [
+"Vença a kahuna Olivia e complete as provações de Akala"
+]
+},
+{
+"en": "Sophocles's trial",
+"pt": [
+"Provação de Sophocles"
+]
+},
+{
+"en": "Clear Captain Sophocles's trial (Electrium Z)",
+"pt": [
+"Vença a provação do capitão Sophocles (Cristal Electrium Z)"
+]
+},
+{
+"en": "Acerola's trial",
+"pt": [
+"Provação de Acerola"
+]
+},
+{
+"en": "Clear Captain Acerola's trial (Ghostium Z)",
+"pt": [
+"Vença a provação da capitã Acerola (Cristal Ghostium Z)"
+]
+},
+{
+"en": "Ula'ula grand trial",
+"pt": [
+"Grande provação de Ula'ula"
+]
+},
+{
+"en": "Beat Kahuna Nanu and complete the Ula'ula trials",
+"pt": [
+"Vença o kahuna Nanu e complete as provações de Ula'ula"
+]
+},
+{
+"en": "Partner evolved",
+"pt": [
+"Parceiro evoluído"
+]
+},
+{
+"en": "Bring your starter Pokémon to its final form",
+"pt": [
+"Leve o seu Pokémon inicial até a forma final"
+]
+},
+{
+"en": "Taking flight",
+"pt": [
+"Voando"
+]
+},
+{
+"en": "Unlock Charizard to fly between the islands",
+"pt": [
+"Libere o Charizard para voar entre as ilhas"
+]
+},
+{
+"en": "Every ride",
+"pt": [
+"Todas as montarias"
+]
+},
+{
+"en": "Unlock all seven Ride Pager rides",
+"pt": [
+"Libere as sete montarias do Ride Pager"
+]
+},
+{
+"en": "Mina's trial",
+"pt": [
+"Provação de Mina"
+]
+},
+{
+"en": "Clear Captain Mina's trial (Fairium Z)",
+"pt": [
+"Vença a provação da capitã Mina (Cristal Fairium Z)"
+]
+},
+{
+"en": "Vast Poni Canyon trial",
+"pt": [
+"Provação do Cânion de Vast Poni"
+]
+},
+{
+"en": "Clear the Vast Poni Canyon trial (Dragonium Z)",
+"pt": [
+"Vença a provação do Cânion de Vast Poni (Cristal Dragonium Z)"
+]
+},
+{
+"en": "Beyond the Ultra Wormhole",
+"pt": [
+"Além da ultrafenda"
+]
+},
+{
+"en": "Go through an Ultra Wormhole for the first time",
+"pt": [
+"Entre numa ultrafenda pela primeira vez"
+]
+},
+{
+"en": "Poni grand trial",
+"pt": [
+"Grande provação de Poni"
+]
+},
+{
+"en": "Beat Kahuna Hapu and complete the Poni trials",
+"pt": [
+"Vença a kahuna Hapu e complete as provações de Poni"
+]
+},
+{
+"en": "The cover legend",
+"pt": [
+"O lendário da capa"
+]
+},
+{
+"en": "Catch your game's legendary Pokémon (Solgaleo or Lunala)",
+"pt": [
+"Capture o Pokémon lendário do seu jogo (Solgaleo ou Lunala)"
+]
+},
+{
+"en": "Light of Ultra Megalopolis",
+"pt": [
+"Luz de Ultra Megalópolis"
+]
+},
+{
+"en": "Defeat Ultra Necrozma (Ultranecrozium Z)",
+"pt": [
+"Vença o Ultra Necrozma (Cristal Ultranecrozium Z)"
+]
+},
+{
+"en": "Alola Champion",
+"pt": [
+"Campeão de Alola"
+]
+},
+{
+"en": "Complete the island challenge and win the Pokémon League",
+"pt": [
+"Complete o desafio das ilhas e vença a Liga Pokémon"
+]
+},
+{
+"en": "Unlock every other achievement of this game",
+"pt": [
+"Desbloqueie todas as outras conquistas deste jogo"
+]
+},
+{
+"en": "Lightning fast",
+"pt": [
+"Relâmpago"
+]
+},
+{
+"en": "Beat a trainer in less than 30 seconds",
+"pt": [
+"Vença uma batalha contra um treinador em menos de 30 segundos"
+]
+},
+{
+"en": "Not a scratch",
+"pt": [
+"Sem um arranhão"
+]
+},
+{
+"en": "Beat a trainer without any of your Pokémon fainting",
+"pt": [
+"Vença um treinador sem nenhum Pokémon seu desmaiar"
+]
+},
+{
+"en": "Against all odds",
+"pt": [
+"Na raça"
+]
+},
+{
+"en": "Win a battle using Struggle",
+"pt": [
+"Vença uma batalha usando Struggle"
+]
+},
+{
+"en": "Winning while hurting",
+"pt": [
+"Vencendo no sufoco"
+]
+},
+{
+"en": "Win a battle with one of your Pokémon poisoned, burned, paralyzed, asleep or frozen",
+"pt": [
+"Vença uma batalha com um Pokémon seu envenenado, queimado, paralisado, dormindo ou congelado"
+]
+},
+{
+"en": "Dedicated trainer",
+"pt": [
+"Treinador dedicado"
+]
+},
+{
+"en": "Raise your Pokémon 50 levels (counted since the challenge appeared)",
+"pt": [
+"Suba 50 níveis nos seus Pokémon (contados desde que o desafio apareceu)"
+]
+},
+{
+"en": "Shiny!",
+"pt": [
+"Brilhou!"
+]
+},
+{
+"en": "Encounter a shiny Pokémon",
+"pt": [
+"Encontre um Pokémon brilhante (shiny)"
+]
+},
+{
+"en": "Bed tour",
+"pt": [
+"Turnê das camas"
+]
+},
+{
+"en": "Lie down in the beds of Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu and Lusamine",
+"pt": [
+"Deite na cama de Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu e Lusamine"
+]
+},
+{
+"en": "Pirouette king",
+"pt": [
+"Rei da pirueta"
+]
+},
+{
+"en": "Twirl 100 times in Festival Plaza",
+"pt": [
+"Dê 100 piruetas no Festival Plaza"
+]
+},
+{
+"en": "Malasada fan",
+"pt": [
+"Fã de malasada"
+]
+},
+{
+"en": "Eat 10 times at the Malasada Shop",
+"pt": [
+"Coma 10 vezes na loja de malasadas"
+]
+},
+{
+"en": "Battle Tree",
+"pt": [
+"Torre de Batalha"
+]
+},
+{
+"en": "Win 20 battles in a row at the Battle Tree",
+"pt": [
+"Faça uma sequência de 20 vitórias na Torre de Batalha"
+]
+},
+{
+"en": "Mantine Surf king",
+"pt": [
+"Rei do Mantine Surf"
+]
+},
+{
+"en": "Score 3,000 BP in one Mantine Surf run",
+"pt": [
+"Faça 3.000 BP numa rodada de Mantine Surf"
+]
+},
+{
+"en": "Wormhole voyager",
+"pt": [
+"Viajante das fendas"
+]
+},
+{
+"en": "Travel 3,000 light-years or more in an Ultra Wormhole",
+"pt": [
+"Viaje 3.000 anos-luz ou mais num Ultra Wormhole"
+]
+},
+{
+"en": "Ultra Quality",
+"pt": [
+"Ultra Qualidade"
+]
+},
+{
+"en": "Quality",
+"pt": [
+"Qualidade"
+]
+},
+{
+"en": "Balanced",
+"pt": [
+"Equilibrado"
+]
+},
+{
+"en": "Ultra Light",
+"pt": [
+"Extremamente Leve"
+]
+},
+{
+"en": "All",
+"pt": [
+"Todas"
+]
+},
+{
+"en": "Unlocked",
+"pt": [
+"Desbloqueadas"
+]
+},
+{
+"en": "To go",
+"pt": [
+"Faltam"
+]
+},
+{
+"en": "Challenges",
+"pt": [
+"Desafios"
+]
+},
+{
+"en": "Play",
+"pt": [
+"Jogar"
+]
+},
+{
+"en": "Open ROM…",
+"pt": [
+"Abrir ROM…"
+]
+},
+{
+"en": "Install game…",
+"pt": [
+"Instalar jogo…"
+]
+},
+{
+"en": "Game folder",
+"pt": [
+"Pasta do jogo"
+]
+},
+{
+"en": "Games",
+"pt": [
+"Jogos"
+]
+},
+{
+"en": "Saves and backups",
+"pt": [
+"Saves e backups"
+]
+},
+{
+"en": "Updates",
+"pt": [
+"Atualizações"
+]
+},
+{
+"en": "Settings",
+"pt": [
+"Configurações"
+]
+},
+{
+"en": "What's new",
+"pt": [
+"Novidades"
+]
+},
+{
+"en": "Mods",
+"pt": [
+"Mods"
+]
+},
+{
+"en": "Screenshots",
+"pt": [
+"Capturas"
+]
+},
+{
+"en": "Shaders",
+"pt": [
+"Shaders"
+]
+}
+]
