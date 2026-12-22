@@ -718,7 +718,7 @@ def translate_function(code, base, start, starts, max_insns=20000, mod=None, rel
             if t != 'ret':
                 work.append(t)
     name = f'f_{start:08X}' if mod is None else f'm{mod:03d}_{start:06X}'
-    c = [f'void {name}(Cpu* s) {{', '  uint32_t* r = s->r; const uint32_t entry_lr = r[14]; (void)entry_lr;']
+    c = [f'void {name}(Cpu* restrict s) {{', '  uint32_t* r = s->r; const uint32_t entry_lr = r[14]; (void)entry_lr;']
     if mod is not None:
         c.append(f'  const uint32_t MB = recomp_modbase[{mod}];   /* where the module is loaded now */')
     c.append(f'  goto L_{start:08X};')
@@ -853,7 +853,9 @@ void fpscr_apply(Cpu* s)
 }
 __declspec(dllexport) void call_native(void (*fn)(Cpu*), Cpu* s)
 {
+    static uint8_t* vazia[1u << 20];   // (every page empty: each access goes through the exe)
     unsigned int old = _mm_getcsr();
+    recomp_pg = recomp_pages ? recomp_pages : vazia;
     fpscr_apply(s);
     fn(s);
     _mm_setcsr(old);
@@ -996,23 +998,40 @@ void wr8_s(Cpu* s, uint32_t a, uint32_t v);
 void wr16_s(Cpu* s, uint32_t a, uint32_t v);
 void wr32_s(Cpu* s, uint32_t a, uint32_t v);
 // the emulator's page table (one pointer per 4 KB page, 0 = not plain memory): set by the exe
-extern uint8_t** recomp_pages;
-static inline uint8_t* PG(uint32_t a, uint32_t n) {
-    uint8_t** t = recomp_pages;
-    if (!t) return 0;
-    uint8_t* p = t[a >> 12];
-    if (!p || (a & 0xFFFu) > 0x1000u - n) return 0;
+// (22/12) recomp_pg = that table while native code runs, or one with every page empty (never 0: one test less on each
+// access); call_native sets it. MEM: really put in place (at -O1 gcc made each of these a function call)
+#define MEM static inline __attribute__((always_inline))
+extern uint8_t** recomp_pg;
+MEM uint8_t* PG(uint32_t a, uint32_t n) {
+    uint8_t* p = recomp_pg[a >> 12];
+    if (__builtin_expect(!p || (a & 0xFFFu) > 0x1000u - n, 0)) return 0;
     return p + (a & 0xFFFu);
 }
-static inline uint8_t rd8(Cpu* s, uint32_t a) { uint8_t* p = PG(a, 1); return p ? *p : rd8_s(s, a); }
-static inline uint16_t rd16(Cpu* s, uint32_t a) { uint8_t* p = PG(a, 2); if (p) { uint16_t v; memcpy(&v, p, 2); return v; } return rd16_s(s, a); }
-static inline uint32_t rd32(Cpu* s, uint32_t a) { uint8_t* p = PG(a, 4); if (p) { uint32_t v; memcpy(&v, p, 4); return v; } return rd32_s(s, a); }
-static inline void wr8(Cpu* s, uint32_t a, uint32_t v) { uint8_t* p = PG(a, 1); if (p) *p = (uint8_t)v; else wr8_s(s, a, v); }
-static inline void wr16(Cpu* s, uint32_t a, uint32_t v) { uint8_t* p = PG(a, 2); if (p) { uint16_t w = (uint16_t)v; memcpy(p, &w, 2); } else wr16_s(s, a, v); }
-static inline void wr32(Cpu* s, uint32_t a, uint32_t v) { uint8_t* p = PG(a, 4); if (p) memcpy(p, &v, 4); else wr32_s(s, a, v); }"""
+// several words in a row (push / pop / vldm...): the page is looked up once. LE_N gives where to read them from (the game's
+// memory, or t[] filled through the exe); ES_N where to write them (t[] is then sent through the exe by ES_FIM)
+uint8_t* le_n(Cpu* s, uint32_t a, uint32_t n, uint32_t* t);
+void es_n(Cpu* s, uint32_t a, uint32_t n, const uint32_t* t);
+#define LE_N(n) uint32_t t[n]; uint8_t* q = PG(ad, 4u * n); if (__builtin_expect(!q, 0)) q = le_n(s, ad, n, t)
+#define ES_N(n) uint32_t t[n]; uint8_t* q = PG(ad, 4u * n); if (__builtin_expect(!q, 0)) q = (uint8_t*)t
+#define ES_FIM(n) if (__builtin_expect(q == (uint8_t*)t, 0)) es_n(s, ad, n, t)
+MEM uint32_t W(const uint8_t* q) { uint32_t v; memcpy(&v, q, 4); return v; }
+MEM void PW(uint8_t* q, uint32_t v) { memcpy(q, &v, 4); }
+MEM uint8_t rd8(Cpu* s, uint32_t a) { uint8_t* p = PG(a, 1); return p ? *p : rd8_s(s, a); }
+MEM uint16_t rd16(Cpu* s, uint32_t a) { uint8_t* p = PG(a, 2); if (p) { uint16_t v; memcpy(&v, p, 2); return v; } return rd16_s(s, a); }
+MEM uint32_t rd32(Cpu* s, uint32_t a) { uint8_t* p = PG(a, 4); if (p) { uint32_t v; memcpy(&v, p, 4); return v; } return rd32_s(s, a); }
+MEM void wr8(Cpu* s, uint32_t a, uint32_t v) { uint8_t* p = PG(a, 1); if (p) *p = (uint8_t)v; else wr8_s(s, a, v); }
+MEM void wr16(Cpu* s, uint32_t a, uint32_t v) { uint8_t* p = PG(a, 2); if (p) { uint16_t w = (uint16_t)v; memcpy(p, &w, 2); } else wr16_s(s, a, v); }
+MEM void wr32(Cpu* s, uint32_t a, uint32_t v) { uint8_t* p = PG(a, 4); if (p) memcpy(p, &v, 4); else wr32_s(s, a, v); }"""
 assert RUNTIME_H.count(_PROTOS) == 1
 RUNTIME_H = RUNTIME_H.replace(_PROTOS, _FAST)
 _DEF = _re.compile(r'^(uint8_t|uint16_t|uint32_t|void) (rd|wr)(8|16|32)\(Cpu\* s,', _re.M)
 assert len(_DEF.findall(RUNTIME_C)) == 6 and len(_DEF.findall(RUNTIME_HOST_C)) == 6
 RUNTIME_C = _DEF.sub(r'\1 \2\3_s(Cpu* s,', RUNTIME_C) + '\nuint8_t** recomp_pages = 0;\n'
 RUNTIME_HOST_C = _DEF.sub(r'\1 \2\3_s(Cpu* s,', RUNTIME_HOST_C) + '\n__declspec(dllexport) uint8_t** recomp_pages = 0;\n'
+_N = """
+uint8_t* le_n(Cpu* s, uint32_t a, uint32_t n, uint32_t* t) { for (uint32_t i = 0; i < n; i++) t[i] = rd32(s, a + 4 * i); return (uint8_t*)t; }
+void es_n(Cpu* s, uint32_t a, uint32_t n, const uint32_t* t) { for (uint32_t i = 0; i < n; i++) wr32(s, a + 4 * i, t[i]); }
+"""
+RUNTIME_C += _N
+RUNTIME_HOST_C += _N
+RUNTIME_HOST_C = RUNTIME_HOST_C.replace('#include <immintrin.h>', '#include <immintrin.h>\nextern __declspec(dllexport) uint8_t** recomp_pages;\nuint8_t** recomp_pg = 0;', 1)

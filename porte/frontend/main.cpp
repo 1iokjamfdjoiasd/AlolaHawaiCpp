@@ -1863,12 +1863,18 @@ static void EscolhePlacaVideo()
 // called from the main loop: the notice once per card (8 s after the game opens) and the memory in use every 3 s
 static void AvisosPlacaVideo()
 {
-    if (gPlacaUsada < 0 || getenv("PORTE_HIDDEN") && !getenv("PORTE_TESTE_PLACA")) return;
+    // (22/12) called at every pass of the main loop: nothing here may cost anything until its time comes (reading the
+    // environment and copying the card's record each pass took ~10% of the game's thread)
+    static const char* const teste = getenv("PORTE_TESTE_PLACA");
+    static const bool nunca = getenv("PORTE_HIDDEN") && !teste;
+    if (gPlacaUsada < 0 || nunca) return;
+    static double proxima = 0;
+    if (CfgNow() < proxima) return;
+    proxima = CfgNow() + 0.25;
     static const double inicio = CfgNow();
     static double proxUso = 0, ultimoAvisoCheia = -1e9, ultimoLogCheia = -1e9, ultimoLogUso = 0;
     const double agora = CfgNow();
     PlacasVideo::Placa p = gPlacas[gPlacaUsada];
-    const char* teste = getenv("PORTE_TESTE_PLACA");
     if (teste && !strcmp(teste, "integrada")) p.tipo = 1;
     if (teste && !strcmp(teste, "pouca")) { p.tipo = 2; p.vramDxgi = 2ull << 30; }
     static bool avisou = false;
@@ -7710,7 +7716,7 @@ static bool HotKey(SDL_Scancode sc, bool repeat)
 // them at the chosen rate. This side tells it what it needs (OnSwap: new picture?
 // triangles?), builds the menu for it (BuildUi) and keeps the speed counters.
 // ---------------------------------------------------------------------------
-static double NowSec() { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
+static double NowSec() { static const double inv = 1.0 / (double)SDL_GetPerformanceFrequency(); return (double)SDL_GetPerformanceCounter() * inv; }   // (22/12: the frequency never changes)
 static int MonitorHz()
 {
     SDL_DisplayMode m;
@@ -7790,6 +7796,18 @@ static int gAccGameFrames = 0;
 #endif
 static double gAccSpeed = 0, gAccTime = 0, gLastTickSec = 0;
 static u64 gLastPubId = ~0ull;
+// (22/12) the CPU cycles this (the game's) thread used per game frame since the last call: unlike the speed, it does not
+// change with what else the PC is doing (to compare builds)
+static double MegaciclosPorQuadro(double quadros)
+{
+    static ULONG64 antes = 0;
+    ULONG64 c = 0;
+    QueryThreadCycleTime(GetCurrentThread(), &c);
+    const double d = (double)(c - antes);
+    antes = c;
+    return quadros > 0 ? d / quadros / 1e6 : 0.0;
+}
+static int gProfVoltas = 0, gProfFatias = 0;   // (22/12) passes of the main loop / slices of the core per stats period
 static double gProfRun = 0, gProfWait = 0;   // seconds per stats period (main thread)
 // testing aids
 static Uint64 gStart = 0;
@@ -8683,6 +8701,7 @@ int main(int argc, char** argv)
     system.frame_limiter.SetWaitCallback(LimiterWait);
     while (gRunning)
     {
+        gProfVoltas++;
         std::unique_lock<std::recursive_mutex> uiLock(gUiMutex);
         // (22/11) a controller that never sent its "added" event to this loop (already plugged in / taken by something
         // else) stayed unopened: no controller as far as the button icons knew. Looked for every half second
@@ -9852,8 +9871,18 @@ int main(int argc, char** argv)
         {
             const double r0 = NowSec();
             TentaReiniciar();
-            const auto status = system.RunLoop();
+            // (22/12) the core returns after every tiny slice (thousands a second); the window's work around it (events,
+            // controller, detectors) is needed about once a millisecond, not at each slice. PORTE_FATIAS=0: as before
+            static const bool lote = !(getenv("PORTE_FATIAS") && atoi(getenv("PORTE_FATIAS")) == 0);
+            auto status = system.RunLoop();
             ConfereSalvar();
+            gProfFatias++;
+            for (int k = 0; lote && status == Core::System::ResultStatus::Success && NowSec() - r0 < 0.001 && k < 4096; k++)
+            {
+                status = system.RunLoop();
+                ConfereSalvar();
+                gProfFatias++;
+            }
             gProfRun += NowSec() - r0;
             PorteLog::CoreSlow((NowSec() - r0) * 1000.0);
             if (status == Core::System::ResultStatus::ShutdownRequested) break;
@@ -9985,13 +10014,13 @@ int main(int argc, char** argv)
             std::string title = std::string(kGameName) + (gCfg.showFps ? std::string("  -  ") + b : "");
             SDL_SetWindowTitle(gWindow.win, title.c_str());
             if (hidden || PorteLog::on)
-                fprintf(stderr, "t=%llus %s  [tela: %d/s; gerados: %d/s; imagens novas: %d/s; acumuladas: %d] [ms/s: loop %.0f espera %.0f]\n",
+                fprintf(stderr, "t=%llus %s  [tela: %d/s; gerados: %d/s; imagens novas: %d/s; acumuladas: %d] [ms/s: loop %.0f espera %.0f] [voltas %d fatias %d] [Mciclos/quadro %.2f]\n",
 #ifdef PORTE_GAME_UM
                         (unsigned long long)((now - start) / 1000), b, shown, gen, ingested,
 #else
                         (unsigned long long)((now - start) / 1000), b, shown, gen, (int)std::lround(Porte::gIngested.exchange(0) / secs),
 #endif
-                        Porte::gFrameSkip.exchange(0), gProfRun * 1000 / secs, gProfWait * 1000 / secs);
+                        Porte::gFrameSkip.exchange(0), gProfRun * 1000 / secs, gProfWait * 1000 / secs, gProfVoltas, gProfFatias, MegaciclosPorQuadro(fps * secs));
             // (06/12, Astra 10ª) PORTE_CONTADORES=1: the repeat counters of this second
             static const bool contadores = getenv("PORTE_CONTADORES") != nullptr;
             if (contadores)
@@ -10041,6 +10070,7 @@ int main(int argc, char** argv)
                 DiscordRpc::SetActivity(gInBattle ? T("Em batalha", "In a battle") : T("Explorando Alola", "Exploring Alola"),
                                         gPhoto.on ? T("Modo foto", "Photo mode") : gTurbo ? T("Acelerando", "Fast-forwarding") : "");
             gProfRun = gProfWait = 0;
+            gProfVoltas = gProfFatias = 0;
             lastStats = now;
         }
 

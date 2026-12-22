@@ -238,6 +238,10 @@ def static_exports(path):
             out.add(t[0])
     return out
 
+# what makes the instruction counter visible to somebody else
+VISIVEL = re.compile(r'\breturn\b|\bgoto\b|s->fault|s->miss|icount|\bdispatch\(|\bhost_svc\(|\b(?:f_|ft_|m\d{3}_)[0-9A-F]+\(')
+
+
 def main():
     src, out = sys.argv[1], sys.argv[2]
     with_mods = '--sem-modulos' not in sys.argv
@@ -378,8 +382,76 @@ def main():
     def fix(csrc):
         csrc = fix_calls(csrc)
         targets = set(re.findall(r'goto L_([0-9A-F]{8})', csrc))
-        return re.sub(r'( L_([0-9A-F]{8}): )if \(\+\+s->icount > s->ilimit\) \{ s->fault = 2; s->miss = [^;]+; return; \}',
+        csrc = re.sub(r'( L_([0-9A-F]{8}): )if \(\+\+s->icount > s->ilimit\) \{ s->fault = 2; s->miss = [^;]+; return; \}',
                       lambda m: m.group(0) if m.group(2) in targets else m.group(1) + '++s->icount;', csrc)
+        return junta_palavras(conta_por_bloco(csrc))
+
+    # (22/12) runs of "X = rd32(s, ad); ad += 4;" / "wr32(s, ad, X); ad += 4;" (push, pop, vldm...): one page lookup for all
+    def junta_palavras(csrc):
+        out, grupo, tipo = [], [], None
+
+        def fecha():
+            nonlocal grupo, tipo
+            n = len(grupo)
+            if n == 1:
+                out.append(f'    {grupo[0]} = rd32(s, ad); ad += 4;' if tipo == 'le' else f'    wr32(s, ad, {grupo[0]}); ad += 4;')
+            elif n and tipo == 'le':
+                out.append(f'    {{ LE_N({n}); ' + ' '.join(f'{x} = W(q + {4 * i});' for i, x in enumerate(grupo)) + f' }} ad += {4 * n};')
+            elif n:
+                out.append(f'    {{ ES_N({n}); ' + ' '.join(f'PW(q + {4 * i}, {x});' for i, x in enumerate(grupo)) + f' ES_FIM({n}); }} ad += {4 * n};')
+            grupo, tipo = [], None
+
+        for ln in csrc.split('\n'):
+            le = re.match(r'\s*(\S+) = rd32\(s, ad\); ad \+= 4;$', ln)
+            es = None if le else re.match(r'\s*wr32\(s, ad, ([^;]+)\); ad \+= 4;$', ln)
+            if le or es:
+                k = 'le' if le else 'es'
+                if tipo != k or len(grupo) == 32:
+                    fecha()
+                tipo = k
+                grupo.append((le or es).group(1))
+                continue
+            fecha()
+            out.append(ln)
+        fecha()
+        return '\n'.join(out)
+
+    # (22/12) one addition for a run of plain instructions instead of one per instruction (each was a read-change-write
+    # of the same memory word: every instruction waited for the one before). The count is still exact wherever anybody
+    # can see it: before an instruction that jumps, calls, returns, faults or does a system call, and before a label
+    # the code can come back to
+    def conta_por_bloco(csrc):
+        out, espera, bloco = [], 0, None   # bloco: the lines of the instruction being read (its own count not added yet)
+
+        def fecha():
+            nonlocal espera, bloco
+            if bloco is None:
+                return
+            if any(VISIVEL.search(x) for x in bloco):
+                out.append(f'  s->icount += {espera + 1}u;')
+                espera = 0
+            else:
+                espera += 1
+            out.extend(bloco)
+            bloco = None
+
+        for ln in csrc.split('\n'):
+            m = re.match(r' L_[0-9A-F]{8}: (.*)$', ln)
+            if m and m.group(1) == '++s->icount;':
+                fecha()
+                bloco = []
+            elif m or ln == '}':          # a label with the time check / the end
+                fecha()
+                if espera:
+                    out.append(f'  s->icount += {espera}u;')
+                    espera = 0
+                out.append(ln)
+            elif bloco is not None:
+                bloco.append(ln)
+            else:
+                # the lines of an instruction whose label has the check (already counted there)
+                out.append(ln)
+        return '\n'.join(out)
 
     # incremental build: a file is written only when its text changed (the compile script then
     # rebuilds only the .o older than their .c), and each file declares only the functions it uses
@@ -445,18 +517,27 @@ def main():
         f.write('__declspec(dllexport) const uint32_t* const recomp_mod_orig[] = {' + ', '.join(f'mod{k}_orig' for k in range(len(mods))) + '};\n')
         f.write('__declspec(dllexport) void (*const* const recomp_mod_fn[])(Cpu*) = {' + ', '.join(f'mod{k}_fn' for k in range(len(mods))) + '};\n')
         f.write(r'''
+static void esquece(void);
 static int loaded[64], nloaded;
 __declspec(dllexport) void recomp_mod_load(int k, uint32_t base, uint32_t size)
 {
     recomp_modbase[k] = base; mod_size[k] = size;
+    esquece();
     for (int i = 0; i < nloaded; i++) if (loaded[i] == k) return;
     if (nloaded < 64) loaded[nloaded++] = k;
 }
 __declspec(dllexport) void recomp_mod_unload(int k)
 {
     mod_size[k] = 0;
+    esquece();
     for (int i = 0; i < nloaded; i++) if (loaded[i] == k) { loaded[i] = loaded[--nloaded]; return; }
 }
+/* (22/12) the last places called through a pointer: the search below (16 steps on ~40 thousand addresses) only the first
+   time. It keeps WHERE the function's pointer is, not the pointer: the exe swaps some of them (blur, outlines) */
+typedef void (*const* Lugar)(Cpu*);
+static struct { uint32_t t; Lugar f; } ultimos[4096];
+#define NAO_TEM ((Lugar)&ultimos)   /* no translated function there (a place that is never a function's) */
+static void esquece(void) { memset(ultimos, 0, sizeof(ultimos)); }
 static int find(const uint32_t* a, int n, uint32_t t)
 {
     int lo = 0, hi = n - 1;
@@ -466,24 +547,32 @@ static int find(const uint32_t* a, int n, uint32_t t)
 void dispatch(Cpu* s, uint32_t t)
 {
     int i;
+    const uint32_t u = (t >> 2 ^ t >> 14) & 4095u;
+    if (ultimos[u].t == t && ultimos[u].f) {
+        if (ultimos[u].f == NAO_TEM) { s->fault = 4; s->miss = t; return; }
+        (*ultimos[u].f)(s); return;
+    }
+    #define ACHOU(lista) { ultimos[u].t = t; ultimos[u].f = (Lugar)&(lista)[i]; (lista)[i](s); return; }
     if (t & 1) {   /* Thumb */
         i = find(recomp_t_addr, recomp_t_count, t & ~1u);
-        if (i >= 0) { recomp_t_fn[i](s); return; }
+        if (i >= 0) ACHOU(recomp_t_fn)
         s->fault = 5; s->miss = t; return;
     }
     if (t >= recomp_code_lo && t < recomp_code_hi) {
         i = find(recomp_addr, recomp_count, t);
-        if (i >= 0) { recomp_fn[i](s); return; }
+        if (i >= 0) ACHOU(recomp_fn)
+        ultimos[u].t = t; ultimos[u].f = NAO_TEM;
         s->fault = 4; s->miss = t; return;
     }
     for (int j = 0; j < nloaded; j++) {
         int k = loaded[j];
         if (t - recomp_modbase[k] < mod_size[k]) {
             i = find(recomp_mod_off[k], recomp_mod_nfn[k], t - recomp_modbase[k]);
-            if (i >= 0) { recomp_mod_fn[k][i](s); return; }
+            if (i >= 0) ACHOU(recomp_mod_fn[k])
             break;
         }
     }
+    if (!(t & 1)) { ultimos[u].t = t; ultimos[u].f = NAO_TEM; }   /* (the same answer until a module comes or goes) */
     s->fault = 4; s->miss = t;   /* not translated: in the hybrid port this goes to the JIT */
 }
 ''')

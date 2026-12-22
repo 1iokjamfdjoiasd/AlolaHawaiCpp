@@ -1081,10 +1081,43 @@ index b5eb9b8..612d220 100644
      const std::string value_str = read ? std::string("") : fmt::format(" 0x{:08X}", value);
      const std::string message = fmt::format("unmapped {}{}{} @ 0x{:08X} at PC 0x{:08X}", mode,
 diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
-index 9cfca48..71e5bbf 100644
+index 9cfca48..3eb53c5 100644
 --- a/src/core/perf_stats.cpp
 +++ b/src/core/perf_stats.cpp
-@@ -248,7 +248,10 @@ void FrameLimiter::DoFrameLimiting(microseconds current_system_time_us) {
+@@ -50,20 +50,28 @@ PerfStats::~PerfStats() {
+     file.WriteString(stream.str());
+ }
+ 
++// (porte 22/12) the time spent in system calls / services is only shown by the Qt debug overlay: two clock reads on every
++// system call of the game (tens of thousands per second) for nothing here
++static constexpr bool PorteMedeHle = false;
++
+ void PerfStats::BeginSVCProcessing() {
+-    start_svc_time = Clock::now();
++    if constexpr (PorteMedeHle)
++        start_svc_time = Clock::now();
+ }
+ 
+ void PerfStats::EndSVCProcessing() {
+-    accumulated_svc_time += (Clock::now() - start_svc_time);
++    if constexpr (PorteMedeHle)
++        accumulated_svc_time += (Clock::now() - start_svc_time);
+ }
+ 
+ void PerfStats::BeginIPCProcessing() {
+-    start_ipc_time = Clock::now();
++    if constexpr (PorteMedeHle)
++        start_ipc_time = Clock::now();
+ }
+ 
+ void PerfStats::EndIPCProcessing() {
+-    accumulated_ipc_time += (Clock::now() - start_ipc_time);
++    if constexpr (PorteMedeHle)
++        accumulated_ipc_time += (Clock::now() - start_ipc_time);
+ }
+ 
+ void PerfStats::BeginGPUProcessing() {
+@@ -248,7 +256,10 @@ void FrameLimiter::DoFrameLimiting(microseconds current_system_time_us) {
      // speed percent or it will clamp too much and prevent this from properly limiting to that
      // percent. High values means it'll take longer after a slow frame to recover and start limiting
      const microseconds max_lag_time_us = duration_cast<microseconds>(
