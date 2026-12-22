@@ -1018,7 +1018,7 @@
 1036|Island challenge'ı tamamla ve Pokémon League'i kazan
 1037|Bu oyunun diğer tüm başarımlarını aç
 1038|Yıldırım gibi
-1039|Bir Trainer'ı 30 saniyeden kısa sürede yen
+1039|Bir Trainer'ı 50 saniyeden kısa sürede yen
 1040|Tek çizik bile yok
 1041|Hiçbir Pokémon'un bayılmadan bir Trainer'ı yen
 1042|Her şeye rağmen

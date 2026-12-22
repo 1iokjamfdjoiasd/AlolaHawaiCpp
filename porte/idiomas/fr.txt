@@ -1025,7 +1025,7 @@
 1036|Terminez le Tour des Îles et remportez la Ligue Pokémon
 1037|Débloquez tous les autres succès de ce jeu
 1038|Rapide comme l'éclair
-1039|Battez un Dresseur en moins de 30 secondes
+1039|Battez un Dresseur en moins de 50 secondes
 1040|Pas une égratignure
 1041|Battez un Dresseur sans qu'aucun de vos Pokémon ne soit K.O.
 1042|Contre toute attente

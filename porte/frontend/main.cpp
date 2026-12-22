@@ -2095,7 +2095,7 @@ enum AchKind
     AK_Fenda,      // "Ultra Wormhole travels" record >= <arg> (Ultra Sun / Ultra Moon)
     AK_Mestre,     // every other achievement of this game
     // (20/12) DESAFIOS (tier 4): extra, outside the 100% and the Mestre de Alola
-    AK_DRelampago, // beat a trainer in less than <arg> seconds (battle scene start -> end)
+    AK_DRelampago, // beat a trainer in less than <arg> seconds of the game's own time (battle scene start -> end)
     AK_DIntacto,   // beat a trainer with no fainted Pokémon of yours ("Own Fainted" record unchanged)
     AK_DStruggle,  // win a battle where Struggle was used ("Times Struggle used" went up)
     AK_DStatus,    // win a battle with a Pokémon of yours standing with a status (the live party, read after it)
@@ -2165,8 +2165,8 @@ static const Achievement kAch[] = {
     { "mestre", "Mestre de Alola", "Alola Master", "Desbloqueie todas as outras conquistas deste jogo",
       "Unlock every other achievement of this game", AK_Mestre, 0, 3, false },
     // (20/12) Desafios: optional, outside the 100% (the ids start with "d_")
-    { "d_relampago", "Relâmpago", "Lightning fast", "Vença uma batalha contra um treinador em menos de 30 segundos",
-      "Beat a trainer in less than 30 seconds", AK_DRelampago, 30, 4, false },
+    { "d_relampago", "Relâmpago", "Lightning fast", "Vença uma batalha contra um treinador em menos de 50 segundos",
+      "Beat a trainer in less than 50 seconds", AK_DRelampago, 50, 4, false },
     { "d_intacto", "Sem um arranhão", "Not a scratch", "Vença um treinador sem nenhum Pokémon seu desmaiar",
       "Beat a trainer without any of your Pokémon fainting", AK_DIntacto, 0, 4, false },
     { "d_struggle", "Na raça", "Against all odds", "Vença uma batalha usando Struggle", "Win a battle using Struggle", AK_DStruggle, 0, 4, false },
@@ -2385,7 +2385,7 @@ static void AchIconDraw(int i, bool locked, float x, float y, float s, float alp
     case AK_Captura: letra("1"); break;
     case AK_Fenda: letra("U"); break;
     case AK_Lendario: case AK_Mestre: coroa(); break;
-    case AK_DRelampago: letra("30"); break;                 // (20/12) the challenges
+    case AK_DRelampago: letra("50"); break;                 // (20/12) the challenges
     case AK_DIntacto: letra("0"); break;
     case AK_DStruggle: letra("!"); break;
     case AK_DStatus: letra("+"); break;
@@ -2559,7 +2559,7 @@ static void AchVarre(Core::System& system)
         for (int i = 0; i < kAchCount; i++)
             if (kAch[i].kind == kind && AchAplica(i) && !gAch.got.count(kAch[i].id)) ganhou.push_back(i);
     };
-    if (venceu && gDesafio.treinador && gDesafio.duracao < 30000) marca(AK_DRelampago);
+    if (venceu && gDesafio.treinador && gDesafio.duracao < 50000) marca(AK_DRelampago);
     if (venceu && gDesafio.treinador && gDesafio.desmaiados == 0) marca(AK_DIntacto);
     if (venceu && gDesafio.struggle > 0) marca(AK_DStruggle);
     if (venceu && comStatus) marca(AK_DStatus);
@@ -2697,14 +2697,17 @@ static void AchTick(Core::System& system)
         static std::vector<Foto> hist;
         static bool em = false;
         static Foto base {};
+        // (22/12, the owner: 50 s) the time is the GAME's: with 30 s of real time the shortest battle there is (one Pokémon, one
+        // move, A pressed all the time: 36.6 s, its entrance and end alone over 25 s) only passed with the battles sped up
         static Uint64 tIni = 0;
+        const Uint64 tJogo = (Uint64)(system.CoreTiming().GetGlobalTimeUs().count() / 1000);
         static long long recsAntes[200];
         const Foto agora { now, { recs[4], recs[5], recs[21], recs[103], recs[105], recs[6] } };
         if (!recOk) hist.clear();
         else if (gInBattle && !em)
         {
             em = true;
-            tIni = now;
+            tIni = tJogo;
             std::copy(std::begin(recs), std::end(recs), std::begin(recsAntes));
             base = hist.empty() ? agora : hist.front();
             for (const Foto& f : hist) if (f.t + 2500 <= now) base = f;   // (the last one at least 2.5 s old)
@@ -2721,7 +2724,7 @@ static void AchTick(Core::System& system)
             gDesafio.derrotados = agora.r[2] - base.r[2];
             gDesafio.struggle = agora.r[3] - base.r[3];
             gDesafio.desmaiados = agora.r[4] - base.r[4];
-            gDesafio.duracao = now - tIni;
+            gDesafio.duracao = tJogo >= tIni ? tJogo - tIni : 3600000;   // (an older state was loaded meanwhile: does not count)
             gDesafio.n = 0;
             for (int k = 0; k < party && k < 6; k++)
             {

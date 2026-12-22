@@ -1019,7 +1019,7 @@
 1036|Ukończ island challenge i wygraj Ligę Pokémon
 1037|Odblokuj wszystkie pozostałe osiągnięcia tej gry
 1038|Szybki jak błyskawica
-1039|Pokonaj Trenera w mniej niż 30 sekund
+1039|Pokonaj Trenera w mniej niż 50 sekund
 1040|Bez zadrapania
 1041|Pokonaj Trenera, nie tracąc żadnego Pokémona
 1042|Wbrew wszystkiemu

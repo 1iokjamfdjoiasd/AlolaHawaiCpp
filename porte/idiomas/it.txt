@@ -1025,7 +1025,7 @@
 1036|Completa il giro delle isole e vinci la Lega Pokémon
 1037|Sblocca tutti gli altri obiettivi di questo gioco
 1038|Veloce come un fulmine
-1039|Batti un Allenatore in meno di 30 secondi
+1039|Batti un Allenatore in meno di 50 secondi
 1040|Neanche un graffio
 1041|Batti un Allenatore senza che nessuno dei tuoi Pokémon vada KO
 1042|Contro ogni pronostico

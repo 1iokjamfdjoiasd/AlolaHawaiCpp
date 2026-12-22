@@ -1007,7 +1007,7 @@
 1036|Voltooi de island challenge en win de Pokémon League
 1037|Ontgrendel alle andere prestaties van dit spel
 1038|Bliksemsnel
-1039|Versla een Trainer in minder dan 30 seconden
+1039|Versla een Trainer in minder dan 50 seconden
 1040|Geen schrammetje
 1041|Versla een Trainer zonder dat een van je Pokémon flauwvalt
 1042|Tegen alle verwachtingen in

@@ -1014,7 +1014,7 @@
 1036|Hoàn thành island challenge và chiến thắng Pokémon League
 1037|Mở khóa mọi thành tựu khác của game này
 1038|Nhanh như chớp
-1039|Đánh bại một Trainer trong chưa đầy 30 giây
+1039|Đánh bại một Trainer trong chưa đầy 50 giây
 1040|Không một vết xước
 1041|Đánh bại một Trainer mà không Pokémon nào của bạn bị hạ
 1042|Vượt lên nghịch cảnh

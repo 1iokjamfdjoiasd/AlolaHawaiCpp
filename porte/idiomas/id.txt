@@ -1013,7 +1013,7 @@
 1036|Selesaikan island challenge dan menangi Pokémon League
 1037|Buka semua pencapaian lain di game ini
 1038|Secepat kilat
-1039|Kalahkan seorang Trainer dalam waktu kurang dari 30 detik
+1039|Kalahkan seorang Trainer dalam waktu kurang dari 50 detik
 1040|Tanpa goresan
 1041|Kalahkan seorang Trainer tanpa satu pun Pokémon-mu pingsan
 1042|Melawan segala rintangan

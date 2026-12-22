@@ -1025,7 +1025,7 @@
 1036|Schließe die Inselwanderschaft ab und gewinne die Pokémon-Liga
 1037|Schalte alle anderen Erfolge dieses Spiels frei
 1038|Blitzschnell
-1039|Besiege einen Trainer in weniger als 30 Sekunden
+1039|Besiege einen Trainer in weniger als 50 Sekunden
 1040|Kein Kratzer
 1041|Besiege einen Trainer, ohne dass eines deiner Pokémon besiegt wird
 1042|Allen Widrigkeiten zum Trotz

@@ -1025,7 +1025,7 @@
 1036|Completa el recorrido insular y gana la Liga Pokémon
 1037|Desbloquea todos los demás logros de este juego
 1038|Rápido como un rayo
-1039|Vence a un Entrenador en menos de 30 segundos
+1039|Vence a un Entrenador en menos de 50 segundos
 1040|Sin un rasguño
 1041|Vence a un Entrenador sin que se debilite ninguno de tus Pokémon
 1042|Contra todo pronóstico
