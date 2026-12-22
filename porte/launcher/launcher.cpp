@@ -992,13 +992,16 @@ void Jogar(HWND w)
                  T(L"Atualização pendente", L"Update pending"), MB_OK | MB_ICONWARNING);
         return;
     }
-    if (c.instalado && NativoDesatualizado(c.jogo))
+    // (22/12) asked once each time the launcher is open; "No" plays with the native code already there (it still works, it
+    // is only slower: before, "No" left the game closed)
+    static bool perguntou[16] = {};
+    if (c.instalado && gSel < 16 && !perguntou[gSel] && NativoDesatualizado(c.jogo))
     {
+        perguntou[gSel] = true;
         const std::wstring q = std::wstring(T(L"Esta versão precisa recompilar o código nativo do ", L"This version needs to rebuild the native code of ")) + c.nome +
             T(L" (alguns minutos, sem a ROM; os saves continuam).\n\nAbrir o instalador para fazer isso agora?",
               L" (a few minutes, no ROM needed; your saves stay).\n\nOpen the installer to do it now?");
-        if (Mensagem(w, q, T(L"Atualizar", L"Update"), MB_YESNO | MB_ICONQUESTION) == IDYES) Instalar(w);
-        return;
+        if (Mensagem(w, q, T(L"Atualizar", L"Update"), MB_YESNO | MB_ICONQUESTION) == IDYES) { Instalar(w); return; }
     }
     if (c.instalado) { Abrir(w, gDir + L"jogo\\" + c.jogo->cxi); return; }
     if (!c.rom.empty() && Existe(c.rom)) { Abrir(w, c.rom); return; }

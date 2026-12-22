@@ -1507,7 +1507,7 @@ def janela():
 # Builds the game (jogo\<cxi>) and its native code in <data>\build, where the exe looks for them under RecompLauncher
 # (jogos.h PastaMontada). It runs again after every release: a game already built by the same translator from the same
 # ROM prints "progress 1 Already built" and builds nothing.
-GERADOR_VERSAO = '1'   # bump when what the translation makes changes (then a new release builds the games again)
+GERADOR_VERSAO = '2'   # (2 = 22/12/2026, the faster code) bump when what the translation makes changes (then a new release builds the games again)
 ENTRADAS = {'rom-um': 0x00040000001B5100, 'rom-us': 0x00040000001B5000, 'rom-sun': 0x0004000000164800,
             'rom-moon': 0x0004000000175E00}
 
@@ -1611,6 +1611,12 @@ def preparar(argv):
             feito = False
         dll = os.path.join(dest, upd['dll'])
         if feito and _dll_valida(dll) and not os.environ.get('INSTALADOR_FORCAR_NATIVO'):   # (v0.7, Astra R01)
+            print('progress 1 Already built', flush=True)
+            continue
+        if not os.path.isfile(cia) and _dll_valida(dll):
+            # (22/12) only the translator changed and the .cia is gone: what is there still works (slower), so it stays
+            print(T('O arquivo da atualização não está mais lá: fica o código nativo já montado.',
+                    'The update file is no longer there: the native code already built stays.'), flush=True)
             print('progress 1 Already built', flush=True)
             continue
         if not os.path.isfile(cia):
