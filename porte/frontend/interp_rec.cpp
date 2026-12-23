@@ -563,6 +563,7 @@ static u64 DrawKey(const OpDraw& d)
 }
 
 static constexpr float kRotJump = 0.6f;    // (rows that are not a rotation matrix) ~35 degrees in one game frame = a cut
+static u64 sPecaMix = 0, sPecaNova = 0;   // (22/12) lone effect pieces mixed / shown as they are
 static u64 sCutWild = 0;   // draws shown as they are: a bone turned more than 45 degrees with the camera still
 static bool sCamStill = false;   // the camera (c90-c92) turned less than ~2.5 degrees between W and L
 static constexpr float kMoveJump = 40.0f;  // translation in one game frame (view space): a teleport or a camera cut
@@ -1045,8 +1046,53 @@ static bool RowJumped(const OpDraw& p, const OpDraw& d, int r)
 // how far apart two versions are (positions of everything the draw is placed by): picks, among identical
 // objects (same kind of NPC, tree, grass...), the one that really is the same object - the game may draw
 // them in a different order from one picture to the next (sorted by distance)
+// (22/12, the stars of the Mantine Surf tricks) an effect piece drawn ALONE (one quad per draw): c1 colour, c2 size, c4 turn (the
+// same for its whole life), c5 place; the registers of the bones are leftovers of other draws. Each star is three of them
+// on the same spot (one plain, two of light), and they were paired by those leftovers: with another star, or another
+// layer of it. In the first half of every interval the stars had colours that are in neither real picture (a flicker,
+// 30 times a second). PORTE_INTERP_ESTRELA=0: the old way
+static bool PecaSo(const OpDraw& d)
+{
+    static const bool on = !(getenv("PORTE_INTERP_ESTRELA") && atoi(getenv("PORTE_INTERP_ESTRELA")) == 0);
+    return on && !d.hud && d.regs.pipeline.num_vertices == 6 && (d.progId == 0x86714D5BE8A89FF0ull || d.progId == 0x280027B88EE374E9ull);
+}
+// which layer of its star a piece is: how many of the same star, with the same blending, are smaller than it (the layers
+// shrink fast at the end: the size alone took one for the other)
+static std::unordered_map<const OpDraw*, int> sPecaCamada;
+static void PecaCamadas(const FrameList& A, const FrameList& B)
+{
+    sPecaCamada.clear();
+    for (const FrameList* L : { &A, &B })
+    {
+        static std::vector<const OpDraw*> v;
+        v.clear();
+        for (size_t i = 0; i < L->drawsUsed; i++) if (PecaSo(*L->draws[i])) v.push_back(L->draws[i].get());
+        for (const OpDraw* a : v)
+        {
+            int n = 0;
+            for (const OpDraw* b : v)
+                n += b != a && b->regs.reg_array[0x101] == a->regs.reg_array[0x101] && std::fabs(b->uf[4][0] - a->uf[4][0]) + std::fabs(b->uf[4][1] - a->uf[4][1]) <= 0.002f &&
+                     std::fabs(b->uf[5][0] - a->uf[5][0]) + std::fabs(b->uf[5][1] - a->uf[5][1]) + std::fabs(b->uf[5][2] - a->uf[5][2]) < 1.0f && b->uf[2][0] < a->uf[2][0];
+            sPecaCamada[a] = n;
+        }
+    }
+}
+// the same piece in another picture? (same kind of blending, same layer, same turn, about the same size and place)
+static float PecaDist(const OpDraw& p, const OpDraw& d)
+{
+    float s = 0;
+    const auto cp = sPecaCamada.find(&p), cd = sPecaCamada.find(&d);
+    if (cp != sPecaCamada.end() && cd != sPecaCamada.end() && cp->second != cd->second) s += 5e5f;
+    if (p.progId != d.progId || p.regs.reg_array[0x101] != d.regs.reg_array[0x101]) s += 1e6f;   // (another layer)
+    if (std::fabs(p.uf[4][0] - d.uf[4][0]) + std::fabs(p.uf[4][1] - d.uf[4][1]) > 0.002f) s += 1e5f;   // (another piece)
+    const float a = std::fabs(p.uf[2][0]), b = std::fabs(d.uf[2][0]);
+    s += a > 1e-3f && b > 1e-3f ? 300.0f * std::fabs(std::log(a / b)) : (a > 1e-3f) != (b > 1e-3f) ? 3000.0f : 0.0f;
+    for (int k = 0; k < 3; k++) s += std::fabs(p.uf[5][k] - d.uf[5][k]);
+    return std::isfinite(s) ? s : 1e7f;
+}
 static float Distance(const OpDraw& p, const OpDraw& d)
 {
+    if (PecaSo(p) && PecaSo(d)) return PecaDist(p, d);
     // (20/11 noite) gfl2: all the placing / bone matrices (c10-c85), not only the first translation - a model drawn
     // twice with the same mesh (Lillie and her mirrored reflection on the corridor floor, opening) often has the same
     // c10-c12 in both; the pair was then decided by the draw order, and when the game sorted them the other way the
@@ -1091,6 +1137,7 @@ static bool ScrollWraps(float a, float b)
 static void EnsurePairs(FrameList& L, const FrameList& W)
 {
     if (L.pairedWith == &W && L.pairedWithGen == W.gen && L.pairedGen == L.gen) return;
+    PecaCamadas(L, W);
     L.pairedWith = &W;
     L.pairedWithGen = W.gen;
     L.pairedGen = L.gen;
@@ -1875,6 +1922,50 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
                 {
                     L.pairState[i] = 2; L.pairRot[i].clear(); L.pairDiff[i].clear();
                 }
+    }
+    for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
+    {
+        const OpDraw& d = *L.draws[i];
+        if (!L.pairP[i] || !PecaSo(d)) continue;
+        const OpDraw& p = *L.pairP[i];
+        L.pairRot[i].erase(std::remove_if(L.pairRot[i].begin(), L.pairRot[i].end(), [](const RotGroup& g) { return g.r < 86; }), L.pairRot[i].end());
+        if (!PecaSo(p) || PecaDist(p, d) >= 1000.0f)   // (it has just appeared: shown as it is, never with another one's values)
+        {
+            L.pairP[i] = nullptr; L.pairState[i] = 0; L.pairRot[i].clear(); L.pairDiff[i].clear();
+            sPecaNova++;
+            continue;
+        }
+        auto& df = L.pairDiff[i];
+        df.erase(std::remove_if(df.begin(), df.end(), [](u16 x) { return (x >> 2) < 86; }), df.end());
+        for (const int r : { 1, 2, 5 })
+            for (int k = 0; k < 4; k++)
+                if (p.uf[r][k] != d.uf[r][k] && std::isfinite(p.uf[r][k]) && std::isfinite(d.uf[r][k])) df.push_back((u16)(r * 4 + k));
+        L.pairState[i] = 1;
+        sPecaMix++;
+    }
+    // (diagnosis, 22/12) PORTE_INTERP_DIAGPAR=<from s>,<to s>: every effect draw (the quads mesh) with its partner's number in the
+    // picture before, the texture, and the values that differ (row.component old>new)
+    {
+        static double lA = -1, lB = -1;
+        if (lA < 0) { lA = 0; if (const char* e = getenv("PORTE_INTERP_DIAGPAR")) sscanf(e, "%lf,%lf", &lA, &lB); }
+        const double el = lB > 0 ? std::chrono::duration<double>(std::chrono::steady_clock::now() - sT0).count() : 0;
+        if (lB > 0 && el >= lA && el <= lB)
+            for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
+            {
+                const OpDraw& d = *L.draws[i];
+                const u32 nv = d.regs.pipeline.num_vertices;
+                if (nv > 600 || i < 90) continue;
+                int j = -1;
+                for (size_t k = 0; k < W.drawsUsed; k++) if (W.draws[k].get() == L.pairP[i]) j = (int)k;
+                std::string s;
+                if (L.pairP[i])
+                    for (int r = 0; r < 86 && s.size() < 420; r++)
+                        for (int k = 0; k < 4; k++)
+                            if (d.uf[r][k] != L.pairP[i]->uf[r][k]) { char b[64]; snprintf(b, sizeof(b), " %d.%c %.3f>%.3f", r, "xyzw"[k], L.pairP[i]->uf[r][k], d.uf[r][k]); s += b; }
+                fprintf(stderr, "PAR t=%.3f g%llu d%zu<-%d st%d part%d hud%d gfl%d prog %llX mesh %08X nv%u tex %08X blend %08X |%s\n", el, (unsigned long long)L.gen, i, j, (int)L.pairState[i],
+                        i < sPartMark.size() ? (int)sPartMark[i] : 0, (int)d.hud, (int)Gfl2Layout(d), (unsigned long long)d.progId, d.mesh, nv, d.regs.texturing.texture0.GetPhysicalAddress(),
+                        (unsigned)d.regs.reg_array[0x101], s.c_str());
+            }
     }
     CheckCut(L);
     // (diagnosis) PORTE_INTERP_DIAGNAOMIX=a,b: in the pictures a..b, every draw of the top picture that is NOT mixed (st 0 =
