@@ -59,4 +59,6 @@ std::string StatusText();
 bool Active();
 // (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon): on = the blur pass is skipped (see recomp_host.cpp)
 void SemBorrao(bool on);
+// (22/12) Gráficos > Remover contornos (the 4 games): on = the outline pass is not drawn (see recomp_host.cpp)
+void SemContorno(bool on);
 } // namespace Recomp

@@ -1,0 +1,1070 @@
+0|Espacio
+1|ninguno
+2|Cruceta arriba
+3|Cruceta abajo
+4|Cruceta izquierda
+5|Cruceta derecha
+6|Cruz
+7|Círculo
+8|Cuadrado
+9|Triángulo
+10|Stick izquierdo (
+11|Stick derecho (
+12|Esa copia no parece una partida válida: no se ha reemplazado nada
+13|No se pudo hacer copia de la partida actual (¿disco lleno o sin permiso?): no se ha reemplazado nada
+14|No se pudo reemplazar la partida (¿disco lleno o sin permiso?): se conserva la anterior
+15|RESTAURADO
+16|Partida de la copia: el juego se ha reiniciado
+17|El mod no tiene la carpeta romfs (mods\<juego>\NombreDelMod\romfs\...)
+18|Esta carpeta es la propia romfs: crea una carpeta con el nombre del mod y mete la romfs dentro
+19|La romfs está un nivel más abajo: mueve la carpeta "
+20|" a la carpeta mods
+21|GPU INTEGRADA
+22|POCA MEMORIA DE VÍDEO
+23|MEMORIA DE VÍDEO
+24|Sí
+25|No
+26|Normal
+27|Avanzado
+28|Legendario
+29|Desafío
+30|Maestro de Alola
+31|/7 monturas
+32|/8 camas
+33| niveles
+34| en el equipo
+35|/4 islas
+36|GUARDADO
+37|Estado
+38| para cargar
+39|Sal del modo foto para guardar o cargar un estado
+40|Ahora no se puede guardar el estado
+41|La ranura
+42| está vacía
+43|Ese estado se creó con otro programa (otro emulador u otra compilación) y no se puede cargar aquí
+44|Ese estado se guardó en otra versión del juego (antes o después de la actualización) y no se puede cargar
+45|Ahora no se puede cargar el estado
+46|CARGADO
+47|Estado automático
+48|vacío
+49|No se guardó la captura (¿disco lleno o sin permiso?)
+50|Captura guardada en
+51|Modo foto: activa la interpolación (Gráficos > Fluidez) y reinicia el juego
+52|Con dos ventanas, cada pantalla tiene la suya
+53|Disposición guardada para la escena:
+54|Disposición de la escena cancelada
+55|Posición de las pantallas guardada (Pantalla > Disposición: Personalizada)
+56|Posición de las pantallas cancelada
+57|Aún no se reconoce la escena: vuelve un momento al juego
+58|Arrastra y cambia el tamaño de las pantallas.
+59| guarda para esta escena, Esc cancela.
+60| muestra todos los controles
+61|La pantalla superior ocupa toda la ventana
+62|La pantalla inferior ocupa toda la ventana
+63|Capa: la pantalla superior queda encima
+64|Capa: la pantalla inferior queda encima
+65|En esta escena: pantalla inferior oculta
+66|En esta escena: pantalla superior oculta
+67|En esta escena: las dos pantallas
+68|Ahora mueves la pantalla inferior
+69|Ahora mueves la pantalla superior
+70|Opacidad de la pantalla inferior:
+71|Recorte quitado: toda la pantalla inferior
+72|Recorte demasiado pequeño
+73|Recorte aplicado (
+74| vuelve a mostrar la pantalla entera)
+75|El rebobinado está desactivado (Sistema > Rebobinar)
+76|Todavía no hay ningún punto al que volver
+77|Has vuelto
+78| s atrás
+79|Intercambiar pantallas funciona con la pantalla única desactivada (aquí: Personalizar esta escena)
+80|Pantalla única desactivada
+81|La nueva fluidez se aplica al reiniciar o al cargar un estado
+82|Continuar
+83|Vuelve al juego.
+84|Guardar estado
+85|Guarda el juego ahora en el estado elegido en las tarjetas (
+86|Cargar estado
+87|Vuelve al estado elegido en las tarjetas (
+88|Modo foto
+89|Pausa el juego y libera la cámara: WASD mueve, las flechas o el botón derecho del ratón giran, la rueda acerca, H muestra la interfaz y F12 hace la foto. Necesita la interpolación activada
+90|Captura de pantalla
+91|La imagen de la pantalla va a la carpeta capturas (Acerca de > Abrir la carpeta de datos).
+92|Reiniciar el juego
+93|Reiniciando…
+94|Vuelve a la pantalla de título. Se pierde lo que no se haya guardado.
+95|Salir
+96|Cierra el juego. Con "Guardar estado al salir" activado (Sistema), antes se guarda el estado automático.
+97|ESTADOS GUARDADOS
+98|Automático
+99|Se guarda solo al cerrar el juego (Sistema > Guardar estado al salir). Elige esta tarjeta para volver a él.
+100|El estado que usan Guardar y Cargar.
+101|MODS
+102|Mods activados
+103|ninguno (juego original)
+104| · al reiniciar
+105|Activa todos los que quieras. Si dos cambian el mismo archivo, gana el que está más arriba (el 1.º). Los cambios se aplican al reiniciar el juego (Inicio > Reiniciar el juego).
+106|Desactivar todos
+107|Sin mods: reinicia el juego (Inicio > Reiniciar el juego)
+108|Vuelve al juego original en el próximo reinicio.
+109|Activado ·
+110|tiene código: no funciona
+111|falta la carpeta romfs
+112|Mods cambiados: reinicia el juego (Inicio > Reiniciar el juego)
+113|El juego solo lee el mod a través de su carpeta romfs: NombreDelMod\romfs\...
+114|Enter lo desactiva. Flechas: sube o baja en la lista (el de arriba gana los conflictos).
+115|Enter lo activa (va al final de la lista).
+116|Abrir la carpeta mods
+117|Una carpeta por mod, con la carpeta romfs del mod dentro. Los mods de código (exefs) no funcionan aquí
+118|TU PARTIDA
+119|Aún no hay partida guardada. Aparecerá aquí cuando guardes en el juego (menú X > Guardar).
+120|Del archivo de la partida: cambia cuando guardas en el juego
+121|Entrenador
+122|Partida procedente de
+123|Tiempo de juego
+124|Pokédex
+125|Pokémon capturados.
+126|Recorrido insular
+127|¡Campeón!
+128| de 4
+129|Según los sellos del Pasaporte de Entrenador
+130|Dinero
+131|Sellos
+132|Sellos del Pasaporte de Entrenador.
+133|Combates
+134|Todos los combates (salvajes o contra Entrenadores) desde que empezó el contador en este PC
+135|Abrir la carpeta de la partida
+136|COPIA DE SEGURIDAD
+137|Copia automática al abrir
+138|Cada vez que se abre el juego, una copia de la partida va a la carpeta backups (las 10 más recientes; solo si la partida cambió)
+139|Hacer copia de la partida ahora
+140|Copia hecha
+141|Nada nuevo: la última copia es igual a la partida
+142|Aún no hay partida que copiar
+143|La copia ha fallado (¿disco lleno o sin permiso?)
+144|Abrir la carpeta de copias
+145|COPIAS GUARDADAS
+146| en la Pokédex
+147|no parece una partida
+148|Elígela otra vez para restaurar esta copia (el juego se reinicia)
+149|Devuelve la partida a esta copia. Antes se hace una copia de la partida actual y el juego se reinicia. Elígela dos veces para confirmar.
+150|Los estados guardados están en la pestaña Inicio.
+151|Personalizado
+152|tu ajuste
+153|Cambia cualquier opción de abajo y el preajuste pasa a ser Personalizado
+154|Tu propia configuración: aparece sola cuando cambias una opción de un preajuste.
+155|Resolución
+156|fluidez
+157|sin interpolación (30, el original)
+158|, FXAA activado
+159| y quitar desenfoque.
+160|Fluidez
+161|Desactivada (30, original)
+162|Monitor (
+163|Personalizada (
+164| - ahora
+165|Fluidez (FPS)
+166|Se aplica al reiniciar o al cargar un estado
+167|Fotogramas extra entre las imágenes del juego (que sigue a 30). 200 = nuestro valor por defecto. Se aplica al reiniciar o al cargar un estado
+168|FPS personalizados
+169|(interpolación desactivada)
+170|Ajuste fino en pasos de 5 FPS (de 60 a 400) para igualar tu monitor (p. ej. 75, 100, 180). Se aplica al reiniciar o al cargar un estado
+171|Ajuste automático de FPS
+172|Sí: si el PC no da abasto, la interpolación crea menos fotogramas para que el juego no se ralentice. No: siempre los FPS elegidos
+173|Generación de fotogramas
+174|Crea fotogramas entre las imágenes (cada punto se mueve como los triángulos del juego); +33 ms de retraso
+175|FPS máximos del generador
+176|Cuántos fotogramas por segundo mostrar en total (reales + generados)
+177|VSync (sin línea de corte)
+178|Espera al monitor antes de mostrar un fotograma: sin línea horizontal y nunca por encima de los Hz del monitor
+179|Omitir fotogramas repetidos
+180|Imagen
+181|Automática (
+182|Tarjeta gráfica: se aplica al volver a abrir el juego
+183|Tarjeta gráfica
+184|Qué tarjeta dibuja el juego. Automática = la dedicada (la más potente). La integrada comparte la memoria del PC y es más lenta. Se aplica al volver a abrir el juego
+185|Se aplica al volver a abrir el juego
+186|Resolución interna
+187|Automática = la nitidez que muestra la ventana. Más solo resta velocidad (6x en una ventana de 1080p es lento)
+188|Brillo
+189|Aclara u oscurece la imagen del juego (el menú no cambia)
+190|Gamma
+191|Por encima de 1.00 aclara los tonos oscuros sin quemar los claros (útil en cuevas y de noche); por debajo, más contraste
+192|Saturación
+193|Colores más vivos (por encima del 100 %) o más apagados; 0 % = blanco y negro
+194|Nitidez
+195|Realza los bordes de la imagen (útil con baja resolución o un filtro suave)
+196|FXAA (suaviza los bordes)
+197|Suaviza los dientes de sierra de los objetos. Más útil a baja resolución (1x-2x); casi no consume
+198|Quitar desenfoque (Ultra Sun / Ultra Moon)
+199|Quita el desenfoque que algunas zonas tienen a alta resolución (un fallo de escalado). Solo en los Ultra; sin cambios en Sun y Moon
+200|Suavizar al estirar
+201|Escalado por números enteros
+202|Capturas en alta resolución
+203|Solo la pantalla superior, a la resolución interna (p. ej. 3x = 1200x720; con 16:9, 1280x720). No = la ventana tal cual
+204|Texturas
+205|Filtro de texturas
+206|Texto nítido
+207|Mantiene nítido el texto usando el filtro xBRZ. Es una variante suya: desactivado, las letras usan el xBRZ normal
+208|Muestreo de texturas
+209|Texturas personalizadas
+210|Paquetes de texturas en la carpeta load\textures
+211|Precargar texturas
+212|3D y shaders
+213|3D estereoscópico
+214|Con el 3D activado, el generador de fotogramas se detiene (solo los fotogramas del juego)
+215|Profundidad del 3D
+216|Multiplicación precisa
+217|Caché de shaders en disco
+218|Compilación asíncrona de shaders
+219|Sí (por defecto): la primera vez que aparece un efecto el juego no da tirones; el efecto puede aparecer un instante después. No: el juego espera a su shader (un tirón breve, imagen correcta desde el primer fotograma)
+220|VSync
+221|Quitar desenfoque
+222|Dos ventanas (dos monitores)
+223|La otra pantalla en su propia ventana: arrástrala al otro monitor. Va a 60 FPS para que la principal siga rápida. F11 pone a pantalla completa la ventana activa
+224|Disposición de las pantallas
+225|Una pantalla por ventana
+226|DISPOSICIÓN DE LAS PANTALLAS  ·
+227|Abre el editor: arrastra las pantallas con el ratón y usa la rueda para cambiar el tamaño; Enter guarda, Esc cancela. La pantalla inferior puede ir sobre la superior (flotante)
+228|Usa esta disposición de pantallas.
+229|Opacidad de la pantalla inferior
+230|En la disposición personalizada, cuando la pantalla inferior está sobre la superior
+231|Pantalla única (Alola PC)
+232|PANTALLA ÚNICA: AÚN EXPERIMENTAL
+233|Esta forma de pantalla aún se está probando y puede causar fallos, pequeños o grandes. Si algo va mal, desactívala aquí.
+234|La pantalla inferior aparece cuando el juego la necesita (combates, menús) y se oculta cuando solo es el mapa. Mantén E (o LT en el mando) para echar un vistazo; con mando, el stick derecho mueve un cursor sobre la pantalla inferior y RT toca
+235|Minimapa de Rotom
+236|Con la pantalla única: al caminar, la pantalla de Rotom (mapa, charla y preguntas) queda pequeña en la esquina superior; se puede hacer clic en ella
+237|Personalizar esta escena
+238|Coloca las dos pantallas a tu gusto para la escena actual; la pantalla única lo usa cada vez que aparece esa escena
+239|Capa de esta escena
+240|pantalla superior encima
+241|pantalla inferior encima
+242|Qué pantalla queda delante cuando una tapa a la otra
+243|Ocultar en esta escena
+244|Oculta una de las pantallas solo en esta escena
+245|Restaurar esta escena
+246|Escena restablecida
+247|Vuelve a la disposición por defecto de la pantalla única para esta escena
+248|16:9 real (más escena)
+249|La pantalla superior pasa a 16:9 mostrando MÁS escena a los lados (el juego dibuja una vista más ancha), sin estirar. La interfaz del juego (texto, menús) puede verse un poco más ancha.
+250|Intercambiar pantallas
+251|Pantallas en vertical
+252|Con las pantallas en vertical, el generador de fotogramas se detiene
+253|Proporción (una pantalla)
+254|Tamaño de la pantalla grande
+255|Posición de la pantalla pequeña
+256|Espacio entre pantallas
+257|Color de fondo
+258|Mostrar FPS
+259|Pantalla completa
+260|Sin bordes (recomendado)
+261|Exclusiva
+262|Modo de pantalla completa
+263|Sin bordes: Alt+Tab instantáneo. Exclusiva: el juego tiene el monitor para él solo (puede reducir el retraso en algunos PC); la pantalla parpadea al entrar y salir
+264|Posición y tamaño
+265|16:9 real
+266|BÁSICO
+267|Dos ventanas
+268|Proporción
+269|PANTALLA ÚNICA (EXPERIMENTAL)
+270|Volumen (+ / -)
+271|Silenciar en segundo plano
+272|Sin sonido mientras usas otro programa (el juego sigue)
+273|Silenciar al acelerar
+274|Sin sonido acelerado mientras Tab está activo
+275|Predeterminado del sistema
+276| (desconectado)
+277|Salida de audio
+278|Dónde suena el juego (auriculares, altavoces, TV...). Cambia al instante
+279|Micrófono
+280|Los juegos de Alola casi no lo usan. Real = el micrófono del PC (elígelo abajo)
+281|Dispositivo de micrófono
+282|Emulación de audio
+283|Estirar el audio
+284|Audio en tiempo real
+285|Sigue la velocidad cuando el juego se ralentiza
+286|Solo HLE
+287|Esta opción solo funciona con el modo de emulación de audio en HLE (abajo)
+288|Modo de emulación de audio
+289|Actualizar a
+290|Cierra el juego (como Salir: guarda el estado automático si esa opción está activada) y abre el launcher, que actualiza con un clic y antes hace copia de las partidas
+291|Sin límite
+292|Límite de velocidad
+293|Velocidad al acelerar
+294|Resolución al acelerar
+295|Lo que limita la aceleración es la alta resolución: 2x llega a ~260 %, 1x a ~350 %
+296|Acelerar
+297|Alterna
+298|Mientras se mantiene
+299|Acelerar los combates automáticamente
+300|Durante los combates el juego va a la velocidad acelerada sin pulsar nada
+301|Acelerar solo en combates
+302|La tecla de acelerar solo funciona durante los combates
+303|Reloj de la CPU emulada
+304|Por encima del 100 % elimina ralentizaciones del juego; puede causar fallos
+305|Pausar con el menú abierto
+306|No: el juego sigue detrás del menú y cada cambio (sonido, imagen) se nota al momento
+307|Rebobinar
+308|Guarda puntos en memoria mientras juegas; la tecla vuelve al último (púlsala otra vez para ir más atrás). Cada punto pausa el juego ~0,2 s y usa ~25 MB
+309|cada 2 s
+310|cada 5 s
+311|cada 10 s
+312|Puntos de rebobinado
+313|Más seguidos = vuelve con más precisión, pero cada punto detiene el juego un instante
+314|30 s atrás
+315|1 min atrás
+316|2 min atrás
+317|Cuánto conservar
+318|Memoria: (segundos / intervalo) x ~25 MB (1 min cada 5 s = ~300 MB)
+319|Guardar estado al salir
+320|Al cerrar el juego, se guarda un estado en la ranura "automático" (pestaña Inicio). No sustituye a guardar en el juego
+321|Continuar donde lo dejaste
+322|Al abrir, carga el estado automático unos segundos después de empezar el juego
+323|Pausar en segundo plano
+324|El juego se detiene (y se silencia) mientras usas otro programa y sigue cuando haces clic en su ventana
+325|Por encima de lo normal
+326|Alta
+327|Prioridad del proceso
+328|Más alta ayuda cuando el PC está ocupado (navegador, Discord); otros programas pueden ir algo más lentos
+329|Conectado: tu perfil muestra el juego y la escena (explorando / en combate)
+330|Falta el ID de aplicación de Discord (discord_id en config.ini)
+331|Discord rechazó el ID de aplicación (discord_id en config.ini)
+332|Discord no está abierto (reintenta cada 15 s)
+333|Conectando...
+334|Discord (mostrar a qué juegas)
+335|Registro avanzado (para informar de problemas)
+336|Se aplica la próxima vez que abras el juego
+337|Escribe todo en un archivo de la carpeta log: FPS y tirones cada segundo, cierres (con minivolcado), programas que se enganchan al juego, teclas y opciones cambiadas. F12 marca el momento. Se aplica al volver a abrir
+338|Abrir la carpeta de registros
+339|Modo New 3DS
+340|VELOCIDAD
+341|ABRIR Y CERRAR
+342|Rendimiento
+343|Registro avanzado
+344|Informar de problemas
+345|Se leen en directo de la memoria del juego: aparecen en el momento en que ocurren en la historia.
+346|Esperando a que el juego cargue la partida para leer el progreso.
+347|Tu viaje por Alola
+348| Normal: el principio del viaje. Avanzado: la mitad y el final de la historia. Legendario: los grandes momentos. Maestro de Alola: todos los demás.
+349|Muestra todos los logros de este juego.
+350|Solo los que ya has desbloqueado, con la fecha.
+351|Solo los que faltan, con tu progreso.
+352|Los desafíos: extras, fuera del 100 % y del Maestro de Alola.
+353|Desafíos (extra)
+354|Todavía ninguno: el primero llega nada más empezar el viaje.
+355|No falta ninguno: ¡los has desbloqueado todos!
+356|OPCIONES
+357|Avisos de logros
+358|Completo: el aviso y el sonido de cada dificultad. Discreto: solo el aviso, sin sonido. No: no se muestra nada (los logros se desbloquean igual).
+359|Completo
+360|Discreto
+361|Oír el sonido de cada dificultad
+362|Sonido:
+363|Reproduce una dificultad por clic (Normal, Avanzado, Legendario, Maestro). Para usar tus sonidos, pon conquista_normal.wav, conquista_avancado.wav, conquista_lendario.wav y conquista_mestre.wav en la carpeta sons\ de los datos del juego y vuelve a abrirlo.
+364| o
+365| abren el menú  ·
+366| = botón deslizante
+367|Mando conectado
+368|Iconos de los botones
+369|Cómo se muestran los botones: como el mando conectado (Automático), Xbox, PlayStation o Nintendo. Solo cambia el dibujo, no lo que hace cada botón.
+370|Panel táctil como pantalla táctil (PS4 / PS5)
+371|El panel táctil del DualShock 4 / DualSense toca la pantalla inferior: la posición del dedo en el panel = el punto de la pantalla
+372|  (encontrado)
+373|  (este mando no tiene)
+374|Giroscopio
+375|Para las partes del juego que usan el giroscopio de la 3DS (como el Pokévisor). Sensor del mando: mover el mando = mover la 3DS (PS4, PS5, Switch). Stick derecho: el stick inclina la 3DS (para mandos sin sensor, como los de Xbox)
+376|Sensor del mando
+377|Zona muerta del stick
+378|Cuánto hay que inclinar el stick para que el personaje camine. Más bajo = responde antes; más alto = ignora un stick desgastado (drift)
+379|Botones de la 3DS
+380|pulsa un botón…
+381|Enter y luego el botón del mando  ·
+382| o Esc cancela
+383|Restaurar los botones del mando
+384|Botones del mando restaurados
+385|Atajos
+386|pulsa una tecla…
+387|Enter y luego la tecla (Esc cancela). Esc y F1 siempre abren el menú
+388|Restaurar los atajos
+389|Atajos restaurados
+390|Teclas del editor de pantallas
+391|Teclas del modo foto
+392|Enter y luego la tecla (Esc cancela). Si la tecla ya se usa en este modo, se intercambian. Esc siempre cancela / sale
+393|Restaurar las teclas del editor
+394|Restaurar las teclas del modo foto
+395|Teclas restauradas
+396|Teclado
+397|Restaurar las teclas
+398|Tema
+399|Oscuro (luna)
+400|Claro (sol)
+401|Claro: crema con el sol. Oscuro: azul noche con la luna.
+402|Color de acento
+403|El color de la cabecera, de la pestaña elegida y del contorno de la opción seleccionada.
+404|Juego detrás del menú
+405|Cuánto del juego se ve alrededor del menú.
+406|Tamaño del menú
+407|Texto y botones del menú más grandes o más pequeños
+408|Animaciones del menú
+409|El menú aparece gradualmente y se desliza entre pestañas.
+410|Idioma / Language
+411|Pokémon Sun, Moon, Ultra Sun y Ultra Moon en PC: el código del juego traducido a C en tu PC, a partir de tu propia copia.
+412|NOVEDADES DEL PROYECTO
+413|Al elegirla se abre la publicación en GitHub.
+414|Todas las publicaciones
+415|Abre los debates del proyecto en GitHub: ideas, dudas y novedades.
+416|CRÉDITOS
+417|Núcleo
+418|El emulador que se encarga del sistema de la 3DS (sonido, gráficos, archivos). Abre su web.
+419|Fuentes del menú
+420|Nunito para el texto y Anton para los títulos, de Google Fonts.
+421|Código
+422|El proyecto es de código abierto (GPLv2+). Abre su página.
+423|CARPETAS Y ARCHIVOS
+424|Abrir la carpeta de datos
+425|Ajustes, partidas, estados, capturas y registros.
+426|Trucos (Gateway)
+427|* TRUCOS (códigos en formato Gateway)/n*/n* Pega cada truco al final de este archivo, así, sin el asterisco del principio:/n*/n*     [Nombre del truco]/n*     *citra_enabled/n*     12345678 90ABCDEF/n*/n* La línea *citra_enabled activa el truco. Sin ella, el truco queda desactivado./n* Cada código tiene 8 caracteres, un espacio y otros 8 caracteres./n* Las líneas que empiezan con asterisco son notas./n* Después de guardar, cierra el juego y vuelve a abrirlo. Antes, guarda una copia de tu partida./n/n
+428|Abre el archivo de trucos de este juego, con las instrucciones dentro. Se aplican al cerrar el juego y volver a abrirlo.
+429|Pokémon es una marca de Nintendo, Game Freak y The Pokémon Company. Proyecto no oficial, sin relación con ellas. El juego no está incluido: usa tu propia copia.
+430|Requiere reiniciar
+431|AVANZADO
+432|Volver
+433|Vuelve a la primera vista de la pestaña.
+434|INESTABLE
+435|EXPERIMENTAL
+436|NUEVO
+437| de
+438| logros
+439|Último:
+440|El primero llega nada más empezar el viaje.
+441|Esperando a que el juego cargue la partida...
+442|Desafíos extra:
+443|Bloqueado
+444|Nueva publicación en GitHub
+445|LOGRO
+446|DESBLOQUEADO
+447|PROGRESO
+448|AÚN BLOQUEADO
+449|Desafío extra: no hace falta para el 100 % ni para el Maestro de Alola.
+450|Se consigue al avanzar en la historia: el aviso aparece al momento.
+451|SOBRE ESTA OPCIÓN
+452|Aquí dentro:
+453|Por defecto:
+454|  restablecer
+455|Atajo:
+456|juego en pausa detrás
+457|Arrastrar = mover una pantalla  ·  Rueda = tamaño  ·  Ctrl + rueda = tamaño fino
+458| = mover 1 píxel (
+459|: 10)  ·
+460| = qué pantalla mueven
+461| = centrar en horizontal  ·
+462| = centrar en vertical
+463| = opacidad de la pantalla inferior  ·
+464| = la pantalla bajo el ratón ocupa toda la ventana
+465| + arrastrar en la pantalla inferior = mostrar solo esa parte  ·
+466| = la pantalla entera otra vez
+467| = qué pantalla queda encima  ·
+468| = ocultar una de las pantallas
+469| = guardar  ·  Esc = cancelar  ·
+470| = cerrar esta lista
+471|Todas estas teclas se pueden cambiar en Controles > Teclas del editor de pantallas
+472|CONTROLES DEL EDITOR
+473|Arrastra las pantallas con el ratón · rueda = tamaño · F1 = todos los controles · Enter guarda · Esc cancela
+474|Escena:
+475|C = capa (
+476|superior encima
+477|inferior encima
+478|O = ocultar (
+479|pantalla inferior
+480|pantalla superior
+481|MODO FOTO
+482| Zoom
+483|Rueda: zoom
+484|  Mostrar interfaz
+485|  Ocultar interfaz
+486|  Hacer foto
+487| mover ·
+488| subir/bajar ·
+489| rápido ·
+490| o botón derecho girar ·
+491| cámara del juego ·
+492|/Esc salir
+493|MAESTRO DE ALOLA
+494|Todos los logros de
+495|¡Logros desbloqueados!
+496|  ·  logro desbloqueado
+497| por tu progreso en el juego
+498|AVISO
+499|La pantalla única elige la disposición: desactívala en Pantalla > Pantalla única
+500|Nueva versión
+501| disponible: Esc > Sistema > Actualizar
+502|El juego ya está abierto (mira la barra de tareas). Usa la ventana que ya está abierta.
+503|No se pudo crear la ventana:
+504|Esta ROM está cifrada. Usa tu copia descifrada (extraída de tu consola).
+505|Formato de ROM no compatible.
+506|No se pudo cargar la ROM (error
+507|Aviso: esta ROM no parece ser Pokémon Sun, Moon, Ultra Sun o Ultra Moon
+508|Aviso: esta ROM no parece ser Pokémon {PORTE_GAME_LETTER}
+509|La tarjeta gráfica no pudo iniciar la pantalla del juego (Vulkan). Actualiza el controlador de vídeo y abre el juego de nuevo.
+510|Partida restaurada por el launcher: se empieza desde ella (se conservó el estado automático)
+511|Continuando donde lo dejaste
+512|La emulación se detuvo (error 99): prueba
+513|Estado 3  ·
+514|Falló la salida de sonido: se usa la salida predeterminada de Windows
+515|No se pudo usar el estado guardado
+516|La emulación se detuvo (error
+517|En un combate
+518|Explorando Alola
+519|Acelerando
+520|acceso a memoria no válido
+521|desbordamiento de pila
+522|cierre forzado (comprobación de seguridad)
+523|memoria dañada
+524|instrucción no compatible con la CPU
+525|división por cero
+526|excepción de C++ no controlada
+527|parada de depuración (abort)
+528|memoria insuficiente
+529|error inesperado
+530|Informe de Alola PC
+531|Enviar a GitHub/nCrea un informe (.zip) con los registros, abre la página de GitHub ya rellenada y muestra el archivo para que lo arrastres.
+532|Solo guardar el informe/nCrea el .zip en el Escritorio y abre su carpeta.
+533|Cerrar
+534|Incluir el archivo de memoria del cierre (.dmp): ayuda mucho a encontrar el error, pero puede contener nombres de carpetas de tu PC
+535|Los registros del juego se quedan en tu PC: <a href="log">abrir la carpeta de registros</a>
+536|Detalles técnicos
+537|Ocultar los detalles
+538|Sí = enviar a GitHub   ·   No = solo guardar el informe
+539|(no identificado)
+540|en
+541|¡Vaya, Alola PC se ha cerrado!
+542|El juego se detuvo por un error:
+543|El juego se cerró por un error inesperado.
+544|Parece que la tarjeta gráfica se quedó sin memoria. Bajar la resolución interna (Gráficos) suele solucionarlo./n/n
+545|Lo que guardaste en el juego sigue ahí; solo puede perderse el progreso desde la última vez que guardaste./n/n¿Quieres enviar esto directamente a GitHub? Así el desarrollador puede corregir el error en las próximas versiones.
+546| en
+547|**¿Qué estabas haciendo cuando se cerró el juego?**/n(escríbelo aquí: caminando, en un combate, en un menú, después de cuánto tiempo...)/n/n**¿Ocurre siempre en el mismo sitio?**/n(sí / no / no lo sé)/n/n
+548|---/n**Informe automático de Alola PC**/n
+549|Juego
+550|Versión
+551|Error
+552|📎 No se pudo crear el .zip: arrastra aquí los archivos de la carpeta log del juego (porte_*.txt y azahar_log.txt).
+553|📎 Arrastra a este cuadro el archivo "
+554|" que está en la carpeta que se abrió junto a esta página.
+555|Cierra el juego antes de actualizar.
+556|Descarga el zip de la nueva versión y abre su Instalador.exe: actualiza esta carpeta.
+557|?/n/nSe abrirá el instalador, descargará la nueva versión, hará copia de tus partidas y reemplazará los archivos. Tus partidas se conservan.
+558|Actualizar
+559|No se pudo abrir el instalador.
+560|Aún no hay copias de
+561| (el juego hace una cada vez que se abre, con Partidas > Copia automática).
+562|   ·   antes de actualizar
+563|   ·   antes de restaurar
+564|Cierra el juego antes de restaurar una partida.
+565|¿Restaurar la partida de
+566| del
+567|?/n/nAntes se hace una copia de la partida actual (puedes volver atrás).
+568|Restaurar partida
+569|Esa copia está vacía o dañada: no se ha tocado la partida actual.
+570|No se pudo conservar la partida actual (¿disco lleno o carpeta sin permiso?): no se ha restaurado nada.
+571|Partida restaurada:
+572|No se pudo restaurar la partida.
+573|Cierra el juego antes de crear el informe (si no, los registros de la nueva sesión se mezclan con los del cierre). El aviso se queda.
+574|No se pudo leer la hora del cierre: el informe solo lleva el registro más reciente.
+575|¿Incluir también el archivo de memoria del cierre (.dmp)?/n/nAyuda mucho a encontrar el error, pero contiene partes de la memoria del juego en ese momento (puede incluir nombres de carpetas y otros datos de tu PC). Sin él, el informe solo lleva los registros y los ajustes.
+576|Informe
+577|Informe guardado en el Escritorio (
+578|). Envíaselo al desarrollador (GitHub > Issues).
+579|No se pudo crear el informe (¿se puede escribir en el Escritorio?). El aviso se queda: inténtalo más tarde.
+580|Programa del juego
+581|Falta PokemonUltraMoon-Recomp.exe en esta carpeta: reinstala o copia la actualización otra vez. Puede que un antivirus lo haya eliminado.
+582|: falta su código nativo (la instalación se detuvo a medias). Instala este juego otra vez.
+583|: su código nativo es de otra versión y hay que recompilarlo (unos minutos, sin ROM). Pulsa Jugar o abre el instalador.
+584|: instalado (funciona en 1.0: esta instalación no tiene código nativo para la 1.2; para usarla aquí, elige el .cia en el instalador)
+585|: el archivo del juego es demasiado pequeño. Instala este juego otra vez.
+586|: instalado
+587|: desde la ROM
+588|: ya no está la ROM recordada (¿la moviste?). Usa "Abrir ROM…".
+589|No hay ningún juego instalado: usa "Instalar juego…".
+590|Iconos del mando
+591|Faltan los iconos del mando (carpeta icones_controle): el juego muestra los botones de la 3DS. Reinstala para tenerlos.
+592|Vulkan instalado en Windows
+593|No hay Vulkan: actualiza el controlador de vídeo (NVIDIA, AMD o Intel).
+594|Se puede escribir en la carpeta
+595|No se puede escribir en esta carpeta (¿Archivos de programa?): instala en otro sitio, p. ej. C:\Users\<tú>\Pokemon Alola PC.
+596|Espacio libre en disco: %.1f GB
+597| (poco: libera espacio)
+598|Falta el tar.exe de Windows: la actualización automática y el informe no funcionan (requiere Windows 10 1803 o posterior).
+599|¡Todo bien!/n/n
+600|Problemas encontrados:/n/n
+601|/nLo demás está bien:/n/n
+602|/nVersión del launcher:
+603|Comprobar instalación
+604|No se encontró
+605| en esta carpeta.
+606|No se pudo iniciar el juego (error
+607|ROM de 3DS (*.3ds;*.cci;*.cxi)/0*.3ds;*.cci;*.cxi/0Todos los archivos/0*.*/0
+608|Elige tu ROM de Pokémon Sun, Moon, Ultra Sun o Ultra Moon (descifrada)
+609|Esa ROM no es Pokémon Sun, Moon, Ultra Sun ni Ultra Moon (o está cifrada).
+610|Espera a que termine la precompilación de shaders (o detenla en la página Shaders).
+611|Una actualización de esta carpeta se interrumpió y aún no ha terminado (los archivos se conservan). Cierra el juego y el antivirus y vuelve a abrir el launcher; si sigue igual, abre el instalador.
+612|Actualización pendiente
+613|Esta versión necesita recompilar el código nativo de
+614| (unos minutos, sin ROM; tus partidas se conservan)./n/n¿Abrir el instalador para hacerlo ahora?
+615| no está instalado: usa "Instalar juego…" o "Abrir ROM…".
+616|No se encontró Instalador.exe (ábrelo directamente desde la carpeta del paquete que descargaste).
+617|No se pudo abrir el instalador (esta versión de prueba necesita Python).
+618|Instalador abierto. Cuando termine, abre el launcher desde la carpeta donde instalaste.
+619|Incompleto: instala otra vez
+620|Hay que recompilar (pulsa Jugar)
+621|Instalado · %.2f GB
+622|Instalado · 1.2 ·
+623|Instalado · 1.0 ·
+624|Desde la ROM:
+625|No instalado
+626|El juego se detuvo por un error
+627|El juego se cerró solo
+628|El
+629|. Un informe ayuda a corregirlo.
+630|Guardar informe
+631|Ahora no
+632|Actualizando…
+633|La versión
+634| está lista. Tus partidas se conservan.
+635|Actualización disponible
+636|Controlador de vídeo nuevo
+637|Precompila los shaders para que el juego no dé tirones.
+638|Precompilar
+639|MENOS PROBADO
+640|  ·  menos probado: la prioridad son Ultra Sun y Ultra Moon
+641|Tus juegos
+642|El juego hace una copia de la partida cada vez que se abre (Partidas > Copia automática) y el launcher antes de cada actualización. Al restaurar, primero se copia la partida actual.
+643|.
+644|Restaurar
+645|%d a %d de %d copias · desplázate con la rueda del ratón o RePág / AvPág
+646|Problemas encontrados
+647|Todo bien
+648|Mira abajo cómo solucionar cada uno.
+649|La instalación está completa.
+650|Comprobar otra vez
+651|%d a %d de %d elementos · desplázate con la rueda del ratón o RePág / AvPág
+652|Proyecto no oficial y sin ánimo de lucro. No incluye nada del juego: usas tu propia ROM.
+653|Carpeta de datos
+654|Partidas, ajustes, estados, capturas y registros
+655|Abrir
+656|Código fuente y avisos de errores
+657|Créditos
+658|Núcleo: Azahar (GPLv2+). Compilador incluido: GCC / MinGW-w64. Fuentes: Segoe UI (Windows).
+659|Actualizado por RecompLauncher
+660|Esta instalación recibe las nuevas versiones a través de RecompLauncher.
+661|Nueva versión disponible:
+662|Se abre el instalador, descarga la nueva versión, hace copia de las partidas y reemplaza los archivos. Al final, pulsa Abrir el launcher.
+663|Buscando actualizaciones…
+664|Consultando en GitHub las versiones publicadas.
+665|Estás al día
+666|Última comprobación: hoy,
+667|No se pudieron buscar actualizaciones
+668|GitHub no respondió. Revisa tu conexión e inténtalo de nuevo.
+669|Buscar actualizaciones
+670|Aún no se ha comprobado en esta sesión.
+671|Descargar e instalar
+672|Buscar actualizaciones
+673|Versión instalada
+674|El juego, el launcher y el instalador siempre comparten la misma versión
+675|Buscar actualizaciones al abrir el launcher
+676|Solo pregunta si existe una versión más nueva: no se envía nada sobre ti.
+677|Notas de la versión
+678|Qué cambió en cada versión, en GitHub
+679|Actualizar a mano
+680|Descarga el zip de la nueva versión, extráelo y abre Instalador.exe: encuentra esta instalación solo.
+681|Apariencia
+682|Claro, oscuro o igual que Windows
+683|Sistema
+684|Claro
+685|Oscuro
+686|Idioma
+687|También lo usan el juego y el instalador
+688|Al jugar
+689|Cerrar el launcher al iniciar un juego
+690|No: el launcher solo se minimiza y se queda en la barra de tareas
+691|Privacidad
+692|Datos anónimos
+693|Solo la versión, qué juego y si funciona en 1.0 o 1.2, como mucho una vez al día. Nada personal.
+694|Enter juega  ·  las flechas eligen  ·  doble clic en un juego para jugar  ·  Esc en el juego abre el menú
+695|¿Quieres enviar datos anónimos? Ayuda a saber si todo funciona como estaba previsto. Solo ocurre con tu consentimiento.
+696|Se envían al iniciar un juego, como mucho una vez al día: solo la versión, cuál de los cuatro juegos y si funciona en 1.0 o 1.2. Nada personal. Puedes cambiarlo después en Ajustes.
+697|Sí
+698|No
+699|No se pudo guardar tu elección (¿carpeta de datos sin permiso?). Inténtalo de nuevo en Ajustes.
+700|¡Gracias! Datos anónimos activados (puedes cambiarlo en Ajustes).
+701|Datos anónimos desactivados: no se envía nada.
+702|No se pudo guardar tu elección (¿carpeta de datos sin permiso?): no ha cambiado nada.
+703|Datos anónimos activados.
+704|Lista de mods leída de nuevo.
+705|Instalación comprobada.
+706|Ahora no se pudieron buscar las novedades (¿sin internet?): se muestran las últimas.
+707|No se pudo iniciar Direct2D de Windows.
+708|Este mod no tiene la carpeta romfs (NombreDelMod\romfs\...): el juego no lo leería.
+709|No se pudo guardar la lista de mods.
+710|Mods cambiados: se aplican la próxima vez que se abra el juego.
+711|Activa todos los mods que quieras. Si dos cambian el mismo archivo, gana el que está más arriba. No se copia nada: el juego une los mods al abrirse y los cambios se aplican la próxima vez.
+712|Carpeta de mods
+713|Leer de nuevo
+714|Aún no hay mods para
+715|. Pon cada mod en una carpeta dentro de la carpeta mods, con la carpeta romfs del mod dentro (NombreDelMod\romfs\...).
+716|Mod de código: no funciona aquí (el código del juego está recompilado)
+717|Falta la carpeta romfs dentro del mod
+718|N.º %d de la lista  ·  %d archivos%ls
+719| cubiertos por un mod de arriba
+720|Desactivado  ·  %d archivos
+721|%d a %d de %d mods · desplázate con la rueda del ratón
+722|Las capturas del juego (F12) y las fotos del modo foto (F9). Haz clic en una para abrirla.
+723|Carpeta de capturas
+724|Aún no hay capturas. En el juego, pulsa F12 (o Esc > Inicio > Captura de pantalla).
+725|%d capturas  ·  página %d de %d
+726|Qué cambió en la versión
+727|Ver en GitHub
+728|Buscando…
+729|Buscar otra vez
+730|Buscando en GitHub las notas de esta versión…
+731|Las notas de esta versión aún no han llegado (sin internet, o la versión aún no está publicada).
+732|Anuncios
+733|Todos los debates
+734|Buscando los anuncios…
+735|Por ahora no hay anuncios.
+736|Dedicada
+737|Integrada (comparte la memoria del PC, más lenta)
+738|Otra
+739| · recomendada
+740|¿Qué tarjeta gráfica debe usar el juego?
+741|Este PC tiene más de una. La dedicada es la más potente; la integrada ahorra batería, pero hace el juego más lento.
+742|Puedes cambiarlo después en el juego: Gráficos > Tarjeta gráfica.
+743|Cierra el juego antes de precompilar (usa los mismos archivos).
+744|No se pudo iniciar el juego para precompilar (error
+745|Precompilando los shaders de
+746|Ningún juego tiene shaders guardados todavía: juega un poco primero.
+747|Deteniendo…
+748|Listo en
+749|: todo preparado para esta tarjeta gráfica.
+750|Detenido antes de terminar (lo hecho se conserva).
+751|Tardó demasiado y se detuvo. Inténtalo de nuevo con el PC menos ocupado.
+752|La caché de shaders está desactivada en el menú del juego (Gráficos > Avanzado).
+753|El juego no llegó a cargar los shaders. Inténtalo de nuevo.
+754|El juego ya estaba abierto: ciérralo e inténtalo de nuevo.
+755|No se pudo cargar el juego (mira Comprobar instalación).
+756|El juego se cerró con un error (código
+757|Espera a que termine la precompilación.
+758|Cierra el juego primero (usa estos archivos).
+759|Este juego aún no tiene shaders guardados.
+760|Guardar la caché de shaders
+761|No se pudo crear el zip (¿carpeta sin permiso?).
+762|Caché exportada:
+763|¿Borrar la caché de shaders de
+764|?/n/nÚsalo solo si el juego muestra gráficos extraños o se cierra al abrirse. Volverá a dar tirones la primera vez de cada efecto. Se guarda una copia en shaders\backup.
+765|Borrar caché de shaders
+766|No se pudo conservar la copia: no se ha borrado nada.
+767|Caché borrada (copia en shaders\backup).
+768|Elige el zip de shaders exportado por Alola PC
+769|No se pudo leer ese zip.
+770|Ese zip es demasiado grande para ser una caché de shaders.
+771|No se pudo abrir ese zip.
+772|Un archivo de ese zip está dañado: no se ha reemplazado nada.
+773|Esa caché es de
+774|: impórtala en su línea.
+775|Ese zip no tiene una caché de shaders de Alola PC.
+776|No se pudo conservar una copia de la caché actual: no se ha reemplazado nada.
+777|No se pudieron copiar los archivos (usa la copia de shaders\backup).
+778|Importados:
+779| shaders.
+780|/n/n¿Precompilar ahora? Así el juego se abre con todo listo para esta tarjeta gráfica.
+781|Importar shaders
+782| · controlador
+783|no se pudo consultar Vulkan
+784|consultando…
+785|Precompila para que el inicio del juego no dé tirones.
+786|Precompilar todo
+787|El juego guarda todos los shaders que ha usado y los vuelve a montar al abrirse. Tras actualizar el controlador de vídeo, ese trabajo empieza de cero: precompilar lo hace ahora, antes de jugar. Un efecto que nunca has visto aún da un tirón una vez; importar la caché de un amigo que haya avanzado más lo soluciona.
+788|Abriendo el juego oculto…
+789|Preparando
+790|Cerrando y guardando…
+791|Aún no hay shaders guardados: aparecen a medida que juegas.
+792| shaders ·
+793| · actualizado el
+794| · listo para esta tarjeta
+795| · hay que precompilar
+796|Detener
+797|Borrar la caché de este juego (se guarda una copia)
+798|Importar un zip de shaders
+799|Exportar los shaders de este juego (un zip para ti o para un amigo)
+800|Abrir la carpeta de shaders
+801|El zip exportado contiene datos del juego: dáselo solo a quien también tenga el juego y nunca lo publiques (tampoco en los issues de GitHub).
+802|anterior a la 0.5
+803|No se pudo abrir ese archivo.
+804|Ese archivo no es una ROM de 3DS (.3ds) ni una actualización (.cia).
+805|Ese .cia no es una actualización compatible. Por ahora: la 1.2 de Pokémon Ultra Moon, Ultra Sun, Sun y Moon.
+806|Esa actualización está cifrada. Usa tu copia descifrada.
+807|Actualización 1.2 de Pokémon Ultra Sun
+808|Actualización 1.2 de Pokémon Moon
+809|Actualización 1.2 de Pokémon Sun
+810|Actualización 1.2 de Pokémon Ultra Moon
+811|Ese archivo no es una ROM de 3DS (.3ds).
+812|La ROM parece dañada (no se encontró su parte principal).
+813|Esa ROM no es Pokémon Sun, Moon, Ultra Sun ni Ultra Moon.
+814|Esa ROM está cifrada. Usa tu copia descifrada (extraída de tu consola).
+815|No se encontró instalador_motor.exe junto a Instalador.exe. Descarga el paquete otra vez y extráelo todo.
+816|No se pudo preparar la conexión con instalador_motor.exe.
+817|No se pudo empezar a leer instalador_motor.exe. Cierra otros programas e inténtalo de nuevo.
+818|No se pudo iniciar instalador_motor.exe (¿bloqueado por un antivirus?).
+819|Actualización cancelada.
+820|GitHub respondió
+821|El paquete descargado está incompleto. Inténtalo de nuevo.
+822|El paquete descargado no es la versión
+823| (es la
+824|). No se ha instalado nada.
+825|La descarga ha fallado. Revisa tu conexión e inténtalo de nuevo.
+826|Enlace de actualización desconocido: no se ha descargado nada.
+827|Descargando la versión
+828|No se pudo iniciar la descarga.
+829|Esta carpeta ya tiene una versión más nueva (
+830|) que este paquete. No se ha cambiado nada.
+831|Elige primero la ROM del juego.
+832|La actualización elegida es de Pokémon
+833|, pero la ROM es de
+834|. Elige la actualización del mismo juego.
+835|Instala antes Pokémon
+836| en esta carpeta, o elige también su ROM: el juego y la actualización se instalan juntos.
+837|Iniciando…
+838|Cancelando…
+839|No se pudo detener el instalador: sigue hasta terminar (nada queda a medias).
+840|Cancelando… (se borra lo que copió esta instalación)
+841|Elige la actualización 1.2 del juego (.cia, descifrada)
+842|Ese archivo es una ROM: elígelo en el campo de arriba.
+843|Dónde instalar
+844|Instalar la actualización 1.2
+845|Actualizar Pokémon Alola PC
+846|Instalar Pokémon Alola PC
+847|versión
+848|No es posible
+849|Esta carpeta ya tiene una versión más nueva
+850|Esta carpeta ya está en la versión
+851|Se encontró Alola PC
+852| en este PC
+853|Con
+854|La actualización se aplica a su juego, en esta carpeta. Tus partidas se conservan.
+855|"Actualizar" comprueba y repara la instalación.
+856|No hace falta la ROM y tus partidas se conservan (antes se hace una copia).
+857|Con la ROM elegida, se añade su juego.
+858|Instala el juego desde tu ROM (solo una vez) y compila el código nativo en este PC. No se incluye nada del juego.
+859|Examinar…
+860|ROM del juego
+861|Opcional: añade otro juego
+862|Tu copia, descifrada (.3ds)
+863|Ninguna elegida
+864|Actualización 1.2 (opcional)
+865|El .cia del mismo juego, descifrado. Sin él, el juego se queda en la 1.0.
+866|Instalar en
+867|La carpeta que tiene el juego
+868|Una carpeta nueva o una con el juego
+869|Tarda unos segundos y necesita unos 300 MB libres. Si hay que recompilar el código nativo: unos minutos y unos 2 GB libres.
+870|Necesita unos 6 GB libres durante la instalación (3,6 GB después). Tarda unos 8 minutos por juego.
+871|Actualizado
+872|Instalado
+873|Instalando…
+874|Detalles
+875|Instalar
+876|Cancelar
+877|Abrir el launcher
+878|La instalación aún no ha terminado. ¿Cancelar y cerrar?/n/n(se borra lo que esta instalación ha copiado; lo que ya había en la carpeta se queda como estaba)
+879|Instalador
+880|No se pudo abrir
+881| (falta o lo bloquea un antivirus). Abre la carpeta e inténtalo de nuevo.
+882|Juego instalado. Ahora, la actualización 1.2.
+883|Listo. Tus partidas se conservan.
+884|Listo. Ya puedes guardar la ROM original.
+885|2/2 · Instalando la actualización 1.2…
+886|instalador_motor.exe se detuvo antes de terminar (código
+887|No se pudo abrir el instalador de la nueva versión.
+888|Instalador — Pokémon Alola PC
+889|Compilando: 97 de 164 partes
+890|Mover arriba
+891|Mover abajo
+892|Mover a la izquierda
+893|Mover a la derecha
+894|Paso más grande (mantener)
+895|Qué pantalla mueven las flechas
+896|Centrar en horizontal
+897|Centrar en vertical
+898|Pantalla inferior más transparente
+899|Pantalla inferior más opaca
+900|La pantalla bajo el ratón ocupa la ventana
+901|Qué pantalla queda encima
+902|Ocultar una de las pantallas
+903|Recortar (mantener y arrastrar)
+904|Quitar el recorte
+905|Lista de controles
+906|Guardar
+907|Avanzar
+908|Retroceder
+909|Subir
+910|Bajar
+911|Más rápido (mantener)
+912|Girar a la izquierda
+913|Girar a la derecha
+914|Girar hacia arriba
+915|Girar hacia abajo
+916|Mostrar / ocultar la interfaz
+917|Volver a la cámara del juego
+918|Turquesa
+919|Coral
+920|Azul
+921|Morado
+922|Verde
+923|Rosa
+924|Dorado
+925|Inicio
+926|Gráficos
+927|Pantalla
+928|Sonido
+929|Controles
+930|Partidas
+931|Aspecto
+932|Logros
+933|Acerca de
+934|Ninguno
+936|Bicúbico
+940|Según el juego
+941|Pixelado
+942|Suave
+943|Lado a lado
+944|Lado a lado (completo)
+945|Anaglifo
+946|Entrelazado
+947|Entrelazado inverso
+948|Una sobre otra
+949|Pantalla única
+950|Grande + pequeña
+951|Híbrida
+952|Original
+957|Estirar
+958|Arriba a la derecha
+959|Centro a la derecha
+960|Abajo a la derecha
+961|Arriba a la izquierda
+962|Centro a la izquierda
+963|Abajo a la izquierda
+964|Encima de la grande
+965|Debajo de la grande
+966|Negro
+967|Gris oscuro
+968|Azul noche
+969|Vino
+970|Ruido (simulado)
+971|Micrófono real
+972|HLE (rápido)
+973|LLE (preciso)
+974|LLE multihilo
+975|La misma
+980|Stick derecho
+981|Ver la pantalla inferior (mantener)
+982|Un poco
+983|Medio
+984|Mucho
+985|Beta: funciona, pero aún se está terminando; puede tener fallos.
+986|Inestable: puede cerrarse o fallar; guarda la partida antes de usarlo.
+987|Experimental: una prueba; puede cambiar o desaparecer en otra versión.
+988|Nuevo en esta versión.
+989|Comienza el viaje
+990|Conviértete en Entrenador Pokémon oficial en Alola
+991|Primera captura
+992|Captura tu primer Pokémon
+993|Prueba de Liam
+994|Supera la prueba del capitán Liam (Normastal Z)
+995|Gran Prueba de Melemele
+996|Vence al Kahuna Kaudan y completa las pruebas de Melemele
+997|Buscamontura
+998|Consigue el Buscamontura y llama a Tauros por primera vez
+999|Prueba de Nereida
+1000|Supera la prueba de la capitana Nereida (Hidrostal Z)
+1001|Prueba de Kiawe
+1002|Supera la prueba del capitán Kiawe (Pirostal Z)
+1003|Prueba de Lulú
+1004|Supera la prueba de la capitana Lulú (Fitostal Z)
+1005|Equipo completo
+1006|Lleva 6 Pokémon en tu equipo
+1007|Rumbo al mar
+1008|Desbloquea a Lapras para cruzar el mar
+1009|Gran Prueba de Akala
+1010|Vence a la Kahuna Mayla y completa las pruebas de Akala
+1011|Prueba de Chris
+1012|Supera la prueba del capitán Chris (Electrostal Z)
+1013|Prueba de Zarala
+1014|Supera la prueba de la capitana Zarala (Espectrostal Z)
+1015|Gran Prueba de Ula-Ula
+1016|Vence al Kahuna Denio y completa las pruebas de Ula-Ula
+1017|Compañero evolucionado
+1018|Lleva a tu Pokémon inicial a su forma final
+1019|A volar
+1020|Desbloquea a Charizard para volar entre las islas
+1021|Todas las monturas
+1022|Desbloquea las siete monturas del Buscamontura
+1023|Prueba de Rika
+1024|Supera la prueba de la capitana Rika (Feeristal Z)
+1025|Prueba del Cañón de Poni
+1026|Supera la prueba del Cañón de Poni (Dracostal Z)
+1027|Más allá del Ultraumbral
+1028|Cruza un Ultraumbral por primera vez
+1029|Gran Prueba de Poni
+1030|Vence a la Kahuna Hela y completa las pruebas de Poni
+1031|La leyenda de la portada
+1032|Captura al Pokémon legendario de tu juego (Solgaleo o Lunala)
+1033|La luz de Ultrópolis
+1034|Derrota a Ultra-Necrozma (Ultranecrostal Z)
+1035|Campeón de Alola
+1036|Completa el recorrido insular y gana la Liga Pokémon
+1037|Desbloquea todos los demás logros de este juego
+1038|Rápido como un rayo
+1039|Vence a un Entrenador en menos de 50 segundos
+1040|Sin un rasguño
+1041|Vence a un Entrenador sin que se debilite ninguno de tus Pokémon
+1042|Contra todo pronóstico
+1043|Gana un combate usando Forcejeo
+1044|Ganar con dolor
+1045|Gana un combate con uno de tus Pokémon envenenado, quemado, paralizado, dormido o congelado
+1046|Entrenador dedicado
+1047|Sube 50 niveles en total a tus Pokémon (desde que apareció el desafío)
+1048|¡Variocolor!
+1049|Encuentra un Pokémon variocolor
+1050|Ruta de camas
+1051|Túmbate en las camas de Liam, Guzmán, Kiawe, Nereida, Lulú, Mayla, Hela y Samina
+1052|Rey de las piruetas
+1053|Gira 100 veces en la Festi Plaza
+1054|Fan de las malasadas
+1055|Come 10 veces en la Tienda de Malasadas
+1056|Árbol de Combate
+1057|Gana 20 combates seguidos en el Árbol de Combate
+1058|Rey del surf con Mantine
+1059|Consigue 3000 PB en una sola sesión de surf con Mantine
+1060|Viajero del Ultraumbral
+1061|Recorre 3000 años luz o más en un Ultraumbral
+1062|Ultracalidad
+1063|Calidad
+1064|Equilibrado
+1065|Ultraligero
+1066|Todos
+1067|Desbloqueados
+1068|Faltan
+1069|Desafíos
+1070|Jugar
+1071|Abrir ROM…
+1072|Instalar juego…
+1073|Carpeta del juego
+1074|Juegos
+1075|Partidas y copias
+1076|Actualizaciones
+1077|Ajustes
+1078|Novedades
+1079|Mods
+1080|Capturas
+1081|Shaders

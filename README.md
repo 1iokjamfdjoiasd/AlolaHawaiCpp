@@ -32,15 +32,15 @@ Starting with **Alola PC v0.7.0-alpha**, all four games support their respective
 
 ### Updating Alola PC
 
-The launcher checks GitHub for releases and offers an **Update** button. It backs up your saves before replacing files. To update manually, extract the latest ZIP and run `Instalador.exe`. It detects your installation and offers **Update**. You can reuse the installed game without selecting the ROM again.
+The launcher checks GitHub for releases and offers an **Update** button. It backs up your saves before replacing files. To update manually, extract the latest ZIP and run `Instalador.exe`. It detects your installation and offers **Update**. You can reuse the installed game without selecting the ROM again. When a release changes the translator (as v0.9.5 did), updating also rebuilds each game's native code, which takes about 9 minutes per game.
 
 ## Playing on PC
 
-- **Graphics** — Choose a higher internal resolution, 16:9 widescreen and FXAA. Frame interpolation smooths motion while preserving the game's timing at 100% speed. The number of extra frames varies by scene and hardware. With the xBRZ texture filter, **Sharp text** (on by default) keeps the game's letters crisp and free of halos.
+- **Graphics** — Choose a higher internal resolution, 16:9 widescreen and FXAA. Frame interpolation smooths motion while preserving the game's timing at 100% speed. The number of extra frames varies by scene and hardware. With the xBRZ texture filter, **Sharp text** (on by default) keeps the game's letters crisp and free of halos. **Remove outlines** hides the dark lines around characters.
 - **Graphics card** — On PCs with more than one GPU (e.g. laptops with integrated and dedicated graphics), the launcher asks once which one to use; the game uses the dedicated one by default. Change it under **Graphics → Image → Graphics card**. The game also warns when the GPU is integrated or its video memory is low or almost full.
 - **Controls** — Use a keyboard or controller, with Xbox or PlayStation prompts in the game's menus. For motion controls such as Poké Finder, use a supported controller's gyroscope or the right stick.
 - **Photo mode** — Press **F9** with interpolation enabled to pause and explore the current frame with a free camera. Hide the interface and press **F12** to take a screenshot.
-- **PC menu** — Press **Esc** or the controller's Guide button for screen layouts, audio, controls, save states and achievements. The menu is available in English and Portuguese.
+- **PC menu** — Press **Esc** or the controller's Guide button for screen layouts, audio, controls, save states and achievements. The menu, the launcher and the installer are available in 15 languages (**Look → Idioma / Language**).
 - **Discord Rich Presence** — Turn it off under **System** if you prefer.
 
 ## Translation mods

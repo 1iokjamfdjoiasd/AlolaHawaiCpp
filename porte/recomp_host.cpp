@@ -346,6 +346,61 @@ void SemBorrao(bool on)
     AplicaSemBorrao();
 }
 
+// (22/12, issue #43) Gráficos > Remover contornos (the 4 games). The game draws the outlines in a pass of its own, with one
+// virtual function (UM 1.0: 0042E2C0). The users' Gateway cheat (US 1.2: 0042FBA4 = E320F000) stops the function just before it,
+// which gives that pass its textures: it is called directly by native code (so the cheat's word is never run) and only
+// when a scene is built. Here the drawing itself is skipped, so the option works at once. It is only called through a
+// pointer (two vtables): its recomp_fn entry is swapped, as in SemBorrao, and when the function is not native the
+// game's code gets a "bx lr". Found by its own instructions (the first word may be our svc, so it is not looked at)
+static bool gContornoQuer = false;    // the option
+static int gContornoIdx = -1;         // the function in recomp_fn (-1: not looked for yet, -2: not found)
+static Fn gContornoOrig = nullptr;
+static void FnSemContorno(Cpu* s) { s->icount += 2; }   // bx lr (2: never taken for an entry that made no progress)
+static void AplicaSemContorno()
+{
+    if (!gActive || !gAddr || !gFn || !gMem) return;
+    constexpr uint32_t kPush = 0xE92D4FF3u, kBxLr = 0xE12FFF1Eu;   // the function's first word / the patch
+    if (gContornoIdx == -1)
+    {
+        if (!gContornoQuer) return;   // never turned on: nothing to undo
+        gContornoIdx = -2;
+        for (int i = 0; i < gCount; i++)
+        {
+            const uint32_t e = gAddr[i];
+            if ((e & 3) || gMem->Read32(e + 4) != 0xE3A01000u || gMem->Read32(e + 8) != 0xE1A05000u || gMem->Read32(e + 16) != 0xED2D8B04u ||
+                gMem->Read32(e + 20) != 0xE24DDF61u || gMem->Read32(e + 24) != 0xE59D0198u ||
+                gMem->Read32(e - 8) != 0xE5802004u || gMem->Read32(e - 4) != kBxLr) continue;
+            gContornoIdx = i;
+            gContornoOrig = gFn[i];
+            break;
+        }
+    }
+    if (gContornoIdx < 0) { fprintf(stderr, "contornos: função não encontrada neste jogo/versão (nada mudado)\n"); return; }
+    const Fn want = gContornoQuer ? FnSemContorno : gContornoOrig;
+    if (gFn[gContornoIdx] != want)
+    {
+        DWORD old = 0;
+        Fn* slot = const_cast<Fn*>(&gFn[gContornoIdx]);
+        if (VirtualProtect(slot, sizeof(Fn), PAGE_READWRITE, &old))
+        {
+            *slot = want;
+            VirtualProtect(slot, sizeof(Fn), old, &old);
+        }
+    }
+    const uint32_t e = gAddr[gContornoIdx], word = gMem->Read32(e);
+    if (word == (gContornoQuer ? kPush : kBxLr))   // (our svc there = native: the swap above is enough)
+    {
+        gMem->Write32(e, gContornoQuer ? kBxLr : kPush);
+        if (gSystem) gSystem->InvalidateCacheRange(e, 4);
+    }
+    fprintf(stderr, "contornos: %s (função %08X)\n", gContornoQuer ? "removidos" : "normais", (unsigned)e);
+}
+void SemContorno(bool on)
+{
+    gContornoQuer = on;
+    AplicaSemContorno();
+}
+
 static void PatchMain(Core::System& system)
 {
     for (int i : gPatched)
@@ -1025,6 +1080,7 @@ bool Start(Core::System& system, const std::wstring& exeDir)
     PatchMain(system);
     gActive = true;
     AplicaSemBorrao();   // (04/12) Gráficos > Remover borrão
+    AplicaSemContorno();   // (22/12) Gráficos > Remover contornos
     int modFns = 0;
     for (int k = 0; k < gModCount; k++) modFns += gModNfn[k];
     fprintf(stderr, "recomp: %d funções nativas no programa principal, %d módulos com %d funções (ligadas quando carregam)\n",
@@ -1178,6 +1234,7 @@ static void CheckState(Core::System& system)
         RescanModules();
         LimpaRetomar();      // (04/12) the stop points are of the code before the load
         AplicaSemBorrao();   // (04/12) a state load brings the game's own code back: the cheat word again
+        AplicaSemContorno();
         for (u32 c = 0; c < system.GetNumCores(); c++) system.GetCore(c).ClearInstructionCache();
         fprintf(stderr, "recomp: estado carregado: programa principal acertado (%d palavras)\n", fixed);
     }

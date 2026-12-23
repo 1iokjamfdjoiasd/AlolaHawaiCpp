@@ -180,7 +180,7 @@ inline bool DriverMudou()
 inline std::wstring Milhar(long long v)
 {
     std::wstring s = std::to_wstring(v);
-    for (int i = (int)s.size() - 3; i > 0; i -= 3) s.insert(i, gEN ? L"," : L".");
+    for (int i = (int)s.size() - 3; i > 0; i -= 3) s.insert(i, !Idiomas::Virgula(gLang) ? L"," : gLang == Idiomas::FR ? L"\x202F" : L".");
     return s;
 }
 inline std::wstring Data(const FILETIME& ft)
@@ -189,7 +189,7 @@ inline std::wstring Data(const FILETIME& ft)
     SYSTEMTIME s;
     if (!FileTimeToLocalFileTime(&ft, &l) || !FileTimeToSystemTime(&l, &s)) return L"";
     wchar_t b[32];
-    if (gEN) swprintf(b, 32, L"%04u-%02u-%02u", s.wYear, s.wMonth, s.wDay);
+    if (EN()) swprintf(b, 32, L"%04u-%02u-%02u", s.wYear, s.wMonth, s.wDay);
     else swprintf(b, 32, L"%02u/%02u/%04u", s.wDay, s.wMonth, s.wYear);
     return b;
 }
@@ -198,7 +198,7 @@ inline std::wstring Mb(unsigned long long b)
     wchar_t t[32];
     swprintf(t, 32, L"%.1f MB", b / 1048576.0);
     std::wstring s = t;
-    if (!gEN) std::replace(s.begin(), s.end(), L'.', L',');
+    if (Idiomas::Virgula(gLang)) std::replace(s.begin(), s.end(), L'.', L',');
     return s;
 }
 
@@ -324,7 +324,7 @@ inline void Terminou(HWND w, DWORD cod)
     wchar_t seg[32];
     swprintf(seg, 32, L"%.1f s", (GetTickCount64() - gInicio) / 1000.0);
     std::wstring s = seg;
-    if (!gEN) std::replace(s.begin(), s.end(), L'.', L',');
+    if (Idiomas::Virgula(gLang)) std::replace(s.begin(), s.end(), L'.', L',');
     std::wstring r;
     switch (cod)
     {

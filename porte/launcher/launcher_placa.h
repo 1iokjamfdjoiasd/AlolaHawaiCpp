@@ -58,7 +58,7 @@ inline std::wstring GBw(unsigned long long b)
 {
     wchar_t s[32];
     swprintf(s, 32, L"%.1f GB", b / 1073741824.0);
-    if (!gEN) for (wchar_t* q = s; *q; q++) if (*q == L'.') *q = L',';
+    if (Idiomas::Virgula(gLang)) for (wchar_t* q = s; *q; q++) if (*q == L'.') *q = L',';
     return s;
 }
 

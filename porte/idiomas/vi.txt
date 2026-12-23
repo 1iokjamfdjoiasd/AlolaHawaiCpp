@@ -1,0 +1,1148 @@
+0|Phím cách
+1|không có
+2|D-pad lên
+3|D-pad xuống
+4|D-pad trái
+5|D-pad phải
+6|Nút chéo
+7|Nút tròn
+8|Nút vuông
+9|Nút tam giác
+10|Cần trái (
+11|Cần phải (
+12|Bản sao lưu này có vẻ không phải file lưu hợp lệ: chưa thay thế gì
+13|Không thể sao lưu file lưu hiện tại (đĩa đầy hoặc không có quyền?): chưa thay thế gì
+14|Không thể thay thế file lưu (đĩa đầy hoặc không có quyền?): vẫn giữ file lưu cũ
+15|ĐÃ KHÔI PHỤC
+16|File lưu từ bản sao lưu: game đã khởi động lại
+17|Mod không có thư mục romfs bên trong (mods\<game>\TênMod\romfs\...)
+18|Thư mục này chính là romfs: hãy tạo thư mục mang tên mod rồi đặt romfs vào trong
+19|romfs nằm thấp hơn một cấp: hãy chuyển thư mục "
+20|" vào thư mục mods
+21|GPU TÍCH HỢP
+22|ÍT BỘ NHỚ ĐỒ HỌA
+23|BỘ NHỚ ĐỒ HỌA
+24|Bật
+25|Tắt
+26|Thường
+27|Nâng cao
+28|Huyền thoại
+29|Thử thách
+30|Bậc thầy Alola
+31|/7 thú cưỡi
+32|/8 giường
+33| cấp
+34| trong đội
+35|/4 đảo
+36|ĐÃ LƯU
+37|Trạng thái
+38| để tải
+39|Thoát chế độ chụp ảnh để lưu hoặc tải trạng thái
+40|Hiện không thể lưu trạng thái
+41|Ô
+42| đang trống
+43|Trạng thái này do chương trình khác tạo ra (trình giả lập hoặc bản dựng khác) nên không thể tải ở đây
+44|Trạng thái này được lưu ở phiên bản game khác (trước hoặc sau bản cập nhật) nên không thể tải
+45|Hiện không thể tải trạng thái
+46|ĐÃ TẢI
+47|Trạng thái tự động
+48|trống
+49|Chưa lưu được ảnh chụp màn hình (đĩa đầy hoặc không có quyền?)
+50|Đã lưu ảnh chụp màn hình vào
+51|Chế độ chụp ảnh: hãy bật nội suy (Đồ họa > Độ mượt) rồi khởi động lại game
+52|Khi dùng hai cửa sổ, mỗi màn hình có cửa sổ riêng
+53|Đã lưu bố cục cho cảnh:
+54|Đã hủy bố cục của cảnh
+55|Đã lưu vị trí các màn hình (Màn hình > Bố cục: Tùy chỉnh)
+56|Đã hủy vị trí các màn hình
+57|Chưa nhận ra cảnh: hãy quay lại game một chút
+58|Kéo và đổi kích thước các màn hình.
+59| để lưu cho cảnh này, Esc để hủy.
+60| để xem mọi phím điều khiển
+61|Màn hình trên lấp đầy cửa sổ
+62|Màn hình dưới lấp đầy cửa sổ
+63|Lớp: màn hình trên nằm phía trước
+64|Lớp: màn hình dưới nằm phía trước
+65|Trong cảnh này: ẩn màn hình dưới
+66|Trong cảnh này: ẩn màn hình trên
+67|Trong cảnh này: cả hai màn hình
+68|Bây giờ bạn di chuyển màn hình dưới
+69|Bây giờ bạn di chuyển màn hình trên
+70|Độ đục của màn hình dưới:
+71|Đã bỏ phần cắt: toàn bộ màn hình dưới
+72|Phần cắt quá nhỏ
+73|Đã áp dụng phần cắt (
+74| để hiện lại toàn bộ màn hình)
+75|Tua lại đang tắt (Hệ thống > Tua lại)
+76|Chưa có điểm nào để quay lại
+77|Đã tua lại
+78| giây
+79|Hoán đổi màn hình chỉ dùng khi tắt Một màn hình (ở đây: Tùy chỉnh cảnh này)
+80|Đã tắt Một màn hình
+81|Độ mượt mới có hiệu lực khi khởi động lại hoặc tải trạng thái
+82|Tiếp tục
+83|Quay lại game.
+84|Lưu trạng thái
+85|Lưu game ngay vào trạng thái đã chọn trên các thẻ (
+86|Tải trạng thái
+87|Quay lại trạng thái đã chọn trên các thẻ (
+88|Chế độ chụp ảnh
+89|Tạm dừng game và điều khiển camera tự do: WASD để di chuyển, phím mũi tên hoặc chuột phải để xoay, con lăn để thu phóng, H để hiện giao diện, F12 để chụp. Cần bật nội suy
+90|Chụp màn hình
+91|Ảnh màn hình được lưu vào thư mục capturas (Giới thiệu > Mở thư mục dữ liệu).
+92|Khởi động lại game
+93|Đang khởi động lại…
+94|Trở về màn hình tiêu đề. Những gì chưa lưu sẽ mất.
+95|Thoát
+96|Đóng game. Nếu bật "Lưu trạng thái khi thoát" (Hệ thống), trạng thái tự động sẽ được lưu trước.
+97|TRẠNG THÁI ĐÃ LƯU
+98|Tự động
+99|Tự lưu khi đóng game (Hệ thống > Lưu trạng thái khi thoát). Chọn thẻ này để quay lại đó.
+100|Trạng thái mà Lưu và Tải sử dụng.
+101|MOD
+102|Mod đang bật
+103|không có (game gốc)
+104| · sau khi khởi động lại
+105|Bật bao nhiêu tùy thích. Khi hai mod thay đổi cùng một tệp, mod nằm trên (thứ 1) được ưu tiên. Thay đổi có hiệu lực khi khởi động lại game (Trang chủ > Khởi động lại game).
+106|Tắt tất cả
+107|Không dùng mod: hãy khởi động lại game (Trang chủ > Khởi động lại game)
+108|Trở về game gốc ở lần khởi động lại tiếp theo.
+109|Bật ·
+110|có chứa mã: không hoạt động
+111|thiếu thư mục romfs
+112|Đã thay đổi mod: hãy khởi động lại game (Trang chủ > Khởi động lại game)
+113|Game chỉ đọc mod qua thư mục romfs của nó: TênMod\romfs\...
+114|Enter để tắt. Phím mũi tên: lên hoặc xuống trong danh sách (mod ở trên thắng khi xung đột).
+115|Enter để bật (mod được thêm vào cuối danh sách).
+116|Mở thư mục mods
+117|Mỗi mod một thư mục, bên trong có thư mục romfs của mod. Mod mã (exefs) không hoạt động ở đây
+118|FILE LƯU CỦA BẠN
+119|Chưa có file lưu. Nó sẽ hiện ở đây khi bạn lưu trong game (menu X > Save).
+120|Lấy từ file lưu: thay đổi khi bạn lưu trong game
+122|File lưu từ
+123|Thời gian chơi
+125|Pokémon đã bắt.
+126|Island challenge
+127|Nhà vô địch!
+128| / 4
+129|Theo các con dấu trong Trainer Passport
+130|Tiền
+131|Con dấu
+132|Con dấu trong Trainer Passport.
+133|Trận đấu
+134|Mọi trận đấu (hoang dã hoặc với Trainer) kể từ khi bắt đầu đếm trên PC này
+135|Mở thư mục file lưu của game
+136|SAO LƯU
+137|Tự động sao lưu khi mở
+138|Mỗi lần mở game, một bản sao file lưu được đưa vào thư mục backups (10 bản mới nhất; chỉ khi file lưu thay đổi)
+139|Sao lưu ngay
+140|Đã sao lưu
+141|Không có gì mới: bản sao lưu gần nhất giống với file lưu
+142|Chưa có file lưu để sao lưu
+143|Sao lưu thất bại (đĩa đầy hoặc không có quyền?)
+144|Mở thư mục sao lưu
+145|CÁC BẢN SAO LƯU
+146| trong Pokédex
+147|có vẻ không phải file lưu
+148|Chọn lần nữa để khôi phục bản sao lưu này (game sẽ khởi động lại)
+149|Đưa file lưu về bản sao lưu này. File lưu hiện tại được sao lưu trước, rồi game khởi động lại. Chọn hai lần để xác nhận.
+150|Các trạng thái đã lưu nằm ở thẻ Trang chủ.
+151|Tùy chỉnh
+152|của bạn
+153|Thay đổi bất kỳ tùy chọn nào bên dưới: thiết lập sẽ thành Tùy chỉnh
+154|Thiết lập riêng của bạn: tự hiện khi bạn thay đổi một tùy chọn của thiết lập sẵn.
+155|Độ phân giải
+156|độ mượt
+157|không nội suy (30, như bản gốc)
+158|, bật FXAA
+159| và khử mờ.
+160|Độ mượt
+161|Tắt (gốc 30)
+162|Màn hình (
+163|Tùy chỉnh (
+164| - hiện tại
+165|Độ mượt (FPS)
+166|Có hiệu lực khi khởi động lại hoặc tải trạng thái
+167|Khung hình thêm vào giữa các hình của game (game vẫn ở 30). 200 = mặc định của chúng tôi. Có hiệu lực khi khởi động lại hoặc tải trạng thái
+168|FPS tùy chỉnh
+169|(nội suy đang tắt)
+170|Tinh chỉnh từng bước 5 FPS (60 đến 400) cho khớp với màn hình của bạn (vd. 75, 100, 180). Có hiệu lực khi khởi động lại hoặc tải trạng thái
+171|Tự động điều chỉnh FPS
+172|Bật: khi PC không theo kịp, nội suy tạo ít khung hình hơn để game không bị chậm. Tắt: luôn dùng FPS đã chọn
+173|Tạo khung hình
+174|Tạo khung hình giữa các hình (mỗi điểm chuyển động theo tam giác của game); trễ thêm 33 ms
+175|FPS tối đa của bộ tạo
+176|Tổng số khung hình mỗi giây được hiển thị (thật + tạo ra)
+177|VSync (không bị xé hình)
+178|Chờ màn hình trước khi hiện khung hình: không có vạch ngang; không bao giờ vượt quá Hz của màn hình
+179|Bỏ qua khung hình trùng
+180|Hình ảnh
+181|Tự động (
+182|Card đồ họa: có hiệu lực khi mở lại game
+183|Card đồ họa
+184|Card dùng để vẽ game. Tự động = card rời (mạnh nhất). Đồ họa tích hợp dùng chung bộ nhớ PC và chậm hơn. Có hiệu lực khi mở lại game
+185|Có hiệu lực khi mở lại game
+186|Độ phân giải trong
+187|Tự động = độ nét mà cửa sổ hiển thị được. Cao hơn chỉ làm chậm (6x trong cửa sổ 1080p sẽ chậm)
+188|Độ sáng
+189|Làm hình game sáng hơn hoặc tối hơn (menu không đổi)
+191|Trên 1.00 làm sáng vùng tối mà không cháy vùng sáng (tốt cho hang động và ban đêm); dưới mức đó tăng tương phản
+192|Độ bão hòa
+193|Màu rực rỡ hơn (trên 100%) hoặc nhạt hơn; 0% = đen trắng
+194|Độ sắc nét
+195|Làm nét các cạnh của hình game (tốt khi độ phân giải thấp hoặc dùng bộ lọc mịn)
+196|FXAA (khử răng cưa)
+197|Làm mịn răng cưa ở cạnh vật thể. Hữu ích nhất ở độ phân giải thấp (1x-2x); gần như không tốn hiệu năng
+198|Khử mờ (Ultra Sun / Ultra Moon)
+199|Xóa lớp mờ ở một số khu vực khi độ phân giải cao (lỗi co giãn). Chỉ dành cho bản Ultra; không thay đổi gì ở Sun và Moon
+200|Làm mịn khi kéo giãn
+201|Co giãn theo số nguyên
+202|Ảnh chụp độ phân giải cao
+203|Chỉ màn hình trên, ở độ phân giải trong (vd. 3x = 1200x720; với 16:9 là 1280x720). Tắt = giữ nguyên như cửa sổ
+204|Họa tiết
+205|Bộ lọc họa tiết
+206|Chữ sắc nét
+207|Giữ chữ sắc nét bằng bộ lọc xBRZ. Đây là một biến thể của nó: khi tắt, chữ dùng xBRZ thường
+208|Lấy mẫu họa tiết
+209|Họa tiết tùy chỉnh
+210|Gói họa tiết trong thư mục load\textures
+211|Tải trước họa tiết
+212|3D và shader
+213|3D lập thể
+214|Khi bật 3D, bộ tạo khung hình tạm dừng (chỉ có khung hình của game)
+215|Độ sâu 3D
+216|Phép nhân chính xác
+217|Bộ đệm shader trên đĩa
+218|Biên dịch shader bất đồng bộ
+219|Bật (mặc định): khi một hiệu ứng xuất hiện lần đầu, game không bị giật; hiệu ứng có thể hiện chậm một chút. Tắt: game chờ shader (giật nhẹ, nhưng hình đúng ngay từ khung đầu)
+221|Khử mờ
+222|Hai cửa sổ (hai màn hình)
+223|Màn hình còn lại có cửa sổ riêng: hãy kéo nó sang màn hình khác. Nó chạy 60 FPS để cửa sổ chính luôn nhanh. F11 đưa cửa sổ đang chọn ra toàn màn hình
+224|Bố cục màn hình
+225|Mỗi cửa sổ một màn hình
+226|BỐ CỤC MÀN HÌNH  ·
+227|Mở trình chỉnh sửa: kéo màn hình bằng chuột và dùng con lăn để đổi kích thước; Enter để lưu, Esc để hủy. Màn hình dưới có thể nằm đè lên màn hình trên (nổi)
+228|Dùng bố cục màn hình này.
+229|Độ đục của màn hình dưới
+230|Trong bố cục tùy chỉnh, khi màn hình dưới nằm đè lên màn hình trên
+231|Một màn hình (Alola PC)
+232|MỘT MÀN HÌNH: VẪN ĐANG THỬ NGHIỆM
+233|Kiểu hiển thị này vẫn đang được thử nghiệm và có thể gây lỗi nhỏ hoặc lớn. Nếu có trục trặc, chỉ cần tắt ở đây.
+234|Màn hình dưới hiện ra khi game cần (trận đấu, menu) và ẩn đi khi chỉ có bản đồ. Giữ E (hoặc LT trên tay cầm) để xem nhanh; trên tay cầm, cần phải di chuyển con trỏ trên màn hình dưới và RT để chạm
+235|Bản đồ nhỏ Rotom
+236|Với Một màn hình: khi đi bộ, màn hình của Rotom (bản đồ, trò chuyện và câu hỏi) thu nhỏ ở góc trên; có thể bấm vào
+237|Tùy chỉnh cảnh này
+238|Sắp xếp hai màn hình theo ý bạn cho cảnh hiện tại; Một màn hình sẽ dùng cách đó mỗi khi cảnh xuất hiện
+239|Lớp của cảnh này
+240|màn hình trên ở trước
+241|màn hình dưới ở trước
+242|Màn hình nào nằm phía trước khi che nhau
+243|Ẩn trong cảnh này
+244|Chỉ ẩn một màn hình trong cảnh này
+245|Khôi phục cảnh này
+246|Cảnh đã trở về mặc định
+247|Trở về bố cục mặc định của Một màn hình cho cảnh này
+248|16:9 thật (cảnh rộng hơn)
+249|Màn hình trên thành 16:9 và hiện THÊM cảnh ở hai bên (game vẽ góc nhìn rộng hơn), không phải kéo giãn. Giao diện game (chữ, menu) có thể trông hơi rộng hơn.
+250|Hoán đổi màn hình
+251|Màn hình dọc
+252|Khi màn hình để dọc, bộ tạo khung hình tạm dừng
+253|Tỷ lệ khung hình (một màn hình)
+254|Kích thước màn hình lớn
+255|Vị trí màn hình nhỏ
+256|Khoảng cách giữa các màn hình
+257|Màu nền
+258|Hiện FPS
+259|Toàn màn hình
+260|Không viền (nên dùng)
+261|Độc quyền
+262|Chế độ toàn màn hình
+263|Không viền: Alt+Tab tức thì. Độc quyền: game chiếm riêng màn hình (có thể giảm độ trễ trên một số PC); màn hình nháy khi vào và ra
+264|Vị trí và kích thước
+265|16:9 thật
+266|CƠ BẢN
+267|Hai cửa sổ
+268|Tỷ lệ khung hình
+269|MỘT MÀN HÌNH (THỬ NGHIỆM)
+270|Âm lượng (+ / -)
+271|Tắt tiếng khi chạy nền
+272|Không có tiếng khi bạn dùng chương trình khác (game vẫn chạy)
+273|Tắt tiếng khi tua nhanh
+274|Không phát tiếng bị tua nhanh khi Tab đang bật
+275|Mặc định của hệ thống
+276| (đã ngắt kết nối)
+277|Đầu ra âm thanh
+278|Nơi phát âm thanh của game (tai nghe, loa, TV...). Thay đổi ngay
+280|Các game Alola gần như không dùng đến. Thật = micro của PC (chọn bên dưới)
+281|Thiết bị micro
+282|Giả lập âm thanh
+283|Kéo giãn âm thanh
+284|Âm thanh thời gian thực
+285|Theo tốc độ khi game bị chậm
+286|Chỉ HLE
+287|Tùy chọn này chỉ dùng được khi chế độ giả lập âm thanh là HLE (bên dưới)
+288|Chế độ giả lập âm thanh
+289|Cập nhật lên
+290|Đóng game (giống Thoát: lưu trạng thái tự động nếu bật tùy chọn đó) và mở launcher; launcher sao lưu file lưu trước rồi cập nhật chỉ với một cú nhấp
+291|Không giới hạn
+292|Giới hạn tốc độ
+293|Tốc độ tua nhanh
+294|Độ phân giải khi tua nhanh
+295|Độ phân giải cao làm hạn chế việc tua nhanh: 2x đạt ~260%, 1x ~350%
+296|Tua nhanh
+297|Bật/tắt
+298|Khi giữ phím
+299|Tự động tua nhanh trận đấu
+300|Trong trận đấu, game chạy ở tốc độ tua nhanh mà không cần nhấn gì
+301|Chỉ tua nhanh trong trận đấu
+302|Phím tua nhanh chỉ hoạt động trong trận đấu
+303|Xung nhịp CPU giả lập
+304|Trên 100% giúp game hết bị chậm; có thể gây lỗi
+305|Tạm dừng khi mở menu
+306|Tắt: game vẫn chạy sau menu và mọi thay đổi (âm thanh, hình ảnh) hiện ngay
+307|Tua lại
+308|Ghi các điểm vào bộ nhớ khi bạn chơi; phím này quay về điểm gần nhất (nhấn lần nữa để lùi thêm). Mỗi điểm làm game dừng ~0,2 giây và tốn ~25 MB
+309|mỗi 2 giây
+310|mỗi 5 giây
+311|mỗi 10 giây
+312|Điểm tua lại
+313|Dày hơn = tua lại chính xác hơn, nhưng mỗi điểm làm game khựng một chút
+314|lùi 30 giây
+315|lùi 1 phút
+316|lùi 2 phút
+317|Giữ lại bao lâu
+318|Bộ nhớ: (giây / khoảng cách) x ~25 MB (1 phút mỗi 5 giây = ~300 MB)
+319|Lưu trạng thái khi thoát
+320|Khi đóng game, một trạng thái được lưu vào ô "tự động" (thẻ Trang chủ). Nó không thay thế việc lưu trong game
+321|Tiếp tục từ chỗ dừng
+322|Khi mở, tải trạng thái tự động vài giây sau khi game bắt đầu
+323|Tạm dừng khi chạy nền
+324|Game dừng (và tắt tiếng) khi bạn dùng chương trình khác, rồi chạy tiếp khi bạn nhấp vào cửa sổ của nó
+325|Trên mức thường
+326|Cao
+327|Độ ưu tiên của tiến trình
+328|Mức cao hữu ích khi PC đang bận việc khác (trình duyệt, Discord); các chương trình khác có thể chậm đi một chút
+329|Đã kết nối: hồ sơ của bạn hiện game và cảnh (khám phá / đang đấu)
+330|Thiếu ID ứng dụng Discord (discord_id trong config.ini)
+331|Discord từ chối ID ứng dụng (discord_id trong config.ini)
+332|Discord chưa mở (thử lại mỗi 15 giây)
+333|Đang kết nối...
+334|Discord (hiện game bạn đang chơi)
+335|Nhật ký chi tiết (để báo lỗi)
+336|Có hiệu lực vào lần mở game tiếp theo
+337|Ghi mọi thứ vào một tệp trong thư mục log: FPS và độ giật mỗi giây, sự cố (kèm minidump), chương trình can thiệp vào game, phím và tùy chọn đã đổi. F12 đánh dấu thời điểm. Có hiệu lực khi mở lại
+338|Mở thư mục nhật ký
+339|Chế độ New 3DS
+340|TỐC ĐỘ
+341|MỞ VÀ ĐÓNG
+342|Hiệu năng
+343|Nhật ký chi tiết
+344|Báo lỗi
+345|Đọc trực tiếp từ bộ nhớ game: hiện ra ngay khi điều đó xảy ra trong cốt truyện.
+346|Đang chờ game tải file lưu để đọc tiến độ.
+347|Hành trình của bạn ở Alola
+348| Thường: khởi đầu hành trình. Nâng cao: giữa và cuối cốt truyện. Huyền thoại: những khoảnh khắc lớn. Bậc thầy Alola: tất cả những thành tựu còn lại.
+349|Hiện mọi thành tựu của game này.
+350|Chỉ những thành tựu đã mở khóa, kèm ngày.
+351|Chỉ những thành tựu còn thiếu, kèm tiến độ của bạn.
+352|Các thử thách: phần thêm, không tính vào 100% và Bậc thầy Alola.
+353|Thử thách (thêm)
+354|Chưa có: thành tựu đầu tiên đến ngay khi bắt đầu hành trình.
+355|Không còn thiếu gì: bạn đã mở khóa tất cả!
+356|TÙY CHỌN
+357|Thông báo thành tựu
+358|Đầy đủ: thông báo và âm thanh của từng cấp. Yên lặng: chỉ có thông báo, không có tiếng. Tắt: không hiện gì (thành tựu vẫn được mở khóa).
+359|Đầy đủ
+360|Yên lặng
+361|Nghe âm thanh của từng cấp
+362|Âm thanh:
+363|Mỗi lần nhấp phát một cấp (Thường, Nâng cao, Huyền thoại, Bậc thầy). Để dùng âm thanh riêng, đặt conquista_normal.wav, conquista_avancado.wav, conquista_lendario.wav và conquista_mestre.wav vào thư mục sons\ trong dữ liệu game rồi mở lại game.
+364| hoặc
+365| để mở menu  ·
+367|Tay cầm đang kết nối
+368|Biểu tượng nút
+369|Cách hiện các nút: theo tay cầm đang kết nối (Tự động), Xbox, PlayStation hoặc Nintendo. Chỉ hình vẽ thay đổi, chức năng của nút thì không.
+370|Dùng bàn di chuột làm màn hình cảm ứng (PS4 / PS5)
+371|Bàn di chuột của DualShock 4 / DualSense chạm vào màn hình dưới: vị trí ngón tay = điểm trên màn hình
+372|  (đã tìm thấy)
+373|  (tay cầm này không có)
+374|Con quay hồi chuyển
+375|Cho những phần của game dùng con quay của 3DS (như Poké Finder). Cảm biến tay cầm: di chuyển tay cầm = di chuyển 3DS (PS4, PS5, Switch). Cần phải: cần sẽ nghiêng 3DS (cho tay cầm không có cảm biến, như của Xbox)
+376|Cảm biến tay cầm
+377|Vùng chết của cần
+378|Cần phải nghiêng bao nhiêu thì nhân vật mới bước đi. Thấp hơn = phản ứng sớm hơn; cao hơn = bỏ qua cần đã mòn (trôi cần)
+379|Các nút 3DS
+380|hãy nhấn một nút…
+381|Enter, rồi nút trên tay cầm  ·
+382| hoặc Esc để hủy
+383|Khôi phục các nút tay cầm mặc định
+384|Đã khôi phục các nút tay cầm
+385|Phím tắt
+386|hãy nhấn một phím…
+387|Enter, rồi phím cần đặt (Esc để hủy). Esc và F1 luôn mở menu
+388|Khôi phục phím tắt mặc định
+389|Đã khôi phục phím tắt
+390|Phím của trình sửa màn hình
+391|Phím của chế độ chụp ảnh
+392|Enter, rồi phím cần đặt (Esc để hủy). Phím đã dùng trong chế độ này sẽ đổi chỗ cho phím này. Esc luôn để hủy / thoát
+393|Khôi phục phím của trình chỉnh sửa
+394|Khôi phục phím của chế độ chụp ảnh
+395|Đã khôi phục phím
+396|Bàn phím
+397|Khôi phục phím mặc định
+398|Giao diện
+399|Tối (mặt trăng)
+400|Sáng (mặt trời)
+401|Sáng: màu kem với mặt trời. Tối: xanh đêm với mặt trăng.
+402|Màu nhấn
+403|Màu của phần đầu, thẻ đang chọn và viền của tùy chọn đang chọn.
+404|Game phía sau menu
+405|Phần game nhìn thấy được quanh menu.
+406|Kích thước menu
+407|Chữ và nút của menu lớn hơn hoặc nhỏ hơn
+408|Hiệu ứng menu
+409|Menu hiện dần và trượt giữa các thẻ.
+410|Ngôn ngữ / Language
+411|Pokémon Sun, Moon, Ultra Sun và Ultra Moon trên PC: mã của game được dịch sang C ngay trên PC của bạn, từ bản game của chính bạn.
+412|TIN TỨC DỰ ÁN
+413|Chọn để mở bài viết trên GitHub.
+414|Tất cả bài viết
+415|Mở phần thảo luận của dự án trên GitHub: ý tưởng, câu hỏi và tin tức.
+416|GHI CÔNG
+417|Lõi
+418|Trình giả lập xử lý hệ thống 3DS (âm thanh, đồ họa, tệp). Mở trang web của nó.
+419|Phông chữ của menu
+420|Nunito cho văn bản và Anton cho tiêu đề, từ Google Fonts.
+421|Mã nguồn
+422|Dự án là mã nguồn mở (GPLv2+). Mở trang của dự án.
+423|THƯ MỤC VÀ TỆP
+424|Mở thư mục dữ liệu
+425|Cài đặt, file lưu, trạng thái, ảnh chụp và nhật ký.
+426|Mã gian lận (Gateway)
+427|* MÃ GIAN LẬN (mã theo định dạng Gateway)/n*/n* Dán từng mã vào cuối tệp này, như sau, không có dấu sao ở đầu:/n*/n*     [Tên mã]/n*     *citra_enabled/n*     12345678 90ABCDEF/n*/n* Dòng *citra_enabled để bật mã. Nếu không có, mã vẫn tắt./n* Mỗi mã có 8 ký tự, một dấu cách và 8 ký tự nữa./n* Những dòng bắt đầu bằng dấu sao là ghi chú./n* Sau khi lưu, hãy đóng game rồi mở lại. Hãy giữ một bản sao file lưu trước đã./n/n
+428|Mở tệp mã gian lận của game này, bên trong có hướng dẫn. Có hiệu lực sau khi bạn đóng game và mở lại.
+429|Pokémon là nhãn hiệu của Nintendo, Game Freak và The Pokémon Company. Đây là dự án không chính thức, không liên kết với họ. Không kèm theo game: hãy dùng bản của chính bạn.
+430|Cần khởi động lại
+431|NÂNG CAO
+432|Quay lại
+433|Trở về màn hình đầu của thẻ.
+434|KHÔNG ỔN ĐỊNH
+435|THỬ NGHIỆM
+436|MỚI
+437| /
+438| thành tựu
+439|Mới nhất:
+440|Thành tựu đầu tiên đến ngay khi bắt đầu hành trình.
+441|Đang chờ game tải file lưu...
+442|Thử thách thêm:
+443|Đã khóa
+444|Bài viết mới trên GitHub
+445|THÀNH TỰU
+446|ĐÃ MỞ KHÓA
+447|TIẾN ĐỘ
+448|VẪN CÒN KHÓA
+449|Thử thách thêm: không cần cho 100% hay Bậc thầy Alola.
+450|Đạt được khi bạn chơi cốt truyện: thông báo hiện ngay lập tức.
+451|VỀ TÙY CHỌN NÀY
+452|Bên trong:
+453|Mặc định:
+454|  về mặc định
+455|Phím tắt:
+456|game đang tạm dừng phía sau
+457|Kéo = di chuyển màn hình  ·  Con lăn = kích thước  ·  Ctrl + con lăn = chỉnh nhỏ
+458| = di chuyển 1 pixel (
+459|: 10)  ·
+460| = màn hình nào được di chuyển
+461| = căn giữa ngang  ·
+462| = căn giữa dọc
+463| = độ đục của màn hình dưới  ·
+464| = màn hình dưới con trỏ lấp đầy cửa sổ
+465| + kéo trên màn hình dưới = chỉ hiện phần đó  ·
+466| = hiện lại toàn bộ màn hình
+467| = màn hình nào ở trước  ·
+468| = ẩn một màn hình
+469| = lưu  ·  Esc = hủy  ·
+470| = đóng danh sách này
+471|Có thể đổi tất cả các phím này trong Điều khiển > Phím của trình sửa màn hình
+472|ĐIỀU KHIỂN TRÌNH CHỈNH SỬA
+473|Kéo màn hình bằng chuột · con lăn = kích thước · F1 = mọi phím · Enter để lưu · Esc để hủy
+474|Cảnh:
+475|C = lớp (
+476|trên ở trước
+477|dưới ở trước
+478|O = ẩn (
+479|màn hình dưới
+480|màn hình trên
+481|CHẾ ĐỘ CHỤP ẢNH
+482| Thu phóng
+483|Con lăn: thu phóng
+484|  Hiện giao diện
+485|  Ẩn giao diện
+486|  Chụp ảnh
+487| di chuyển ·
+488| lên/xuống ·
+489| nhanh ·
+490| hoặc chuột phải để xoay ·
+491| camera của game ·
+492|/Esc thoát
+493|BẬC THẦY ALOLA
+494|Mọi thành tựu của
+495|Đã mở khóa thành tựu!
+496|  ·  đã mở khóa thành tựu
+497| nhờ tiến độ của bạn trong game
+498|THÔNG BÁO
+499|Một màn hình tự chọn bố cục: hãy tắt nó trong Màn hình > Một màn hình
+500|Đã có phiên bản mới
+501|: Esc > Hệ thống > Cập nhật
+502|Game đang chạy rồi (hãy xem thanh tác vụ). Hãy dùng cửa sổ đang mở.
+503|Không thể tạo cửa sổ:
+504|ROM này đã được mã hóa. Hãy dùng bản đã giải mã của bạn (trích xuất từ máy của bạn).
+505|Định dạng ROM không được hỗ trợ.
+506|Không thể tải ROM (lỗi
+507|Cảnh báo: ROM này có vẻ không phải Pokémon Sun, Moon, Ultra Sun hay Ultra Moon
+508|Cảnh báo: ROM này có vẻ không phải Pokémon {PORTE_GAME_LETTER}
+509|Card đồ họa không thể khởi động màn hình game (Vulkan). Hãy cập nhật driver đồ họa rồi mở lại game.
+510|Launcher đã khôi phục file lưu: game bắt đầu từ đó (trạng thái tự động vẫn được giữ)
+511|Tiếp tục từ chỗ dừng
+512|Giả lập đã dừng (lỗi 99): thử nghiệm
+513|Trạng thái 3  ·
+514|Đầu ra âm thanh bị lỗi: dùng đầu ra mặc định của Windows
+515|Không thể dùng trạng thái đã lưu
+516|Giả lập đã dừng (lỗi
+517|Đang đấu
+518|Khám phá Alola
+519|Đang tua nhanh
+520|truy cập bộ nhớ không hợp lệ
+521|tràn ngăn xếp
+522|buộc dừng (kiểm tra bảo mật)
+523|bộ nhớ bị hỏng
+524|lệnh không được CPU hỗ trợ
+525|chia cho số không
+526|ngoại lệ C++ không được xử lý
+527|dừng gỡ lỗi (abort)
+528|hết bộ nhớ
+529|lỗi không mong muốn
+530|Báo cáo Alola PC
+531|Gửi lên GitHub/nTạo báo cáo (.zip) kèm nhật ký, mở trang GitHub đã điền sẵn và hiện tệp để bạn kéo vào đó.
+532|Chỉ lưu báo cáo/nTạo tệp .zip trên Desktop và mở thư mục chứa nó.
+533|Đóng
+534|Kèm tệp bộ nhớ lúc gặp sự cố (.dmp): giúp tìm lỗi rất nhiều, nhưng có thể chứa tên thư mục trên PC của bạn
+535|Nhật ký của game vẫn nằm trên PC của bạn: <a href="log">mở thư mục nhật ký</a>
+536|Chi tiết kỹ thuật
+537|Ẩn chi tiết
+538|Có = gửi lên GitHub   ·   Không = chỉ lưu báo cáo
+539|(không xác định)
+540|tại
+541|Ôi không, Alola PC gặp sự cố!
+542|Game đã dừng do lỗi:
+543|Game đã đóng do lỗi không mong muốn.
+544|Có vẻ card đồ họa đã hết bộ nhớ. Giảm độ phân giải trong (Đồ họa) thường sẽ khắc phục được./n/n
+545|Những gì bạn đã lưu trong game vẫn còn; chỉ có thể mất tiến độ từ lần lưu gần nhất./n/nBạn có muốn gửi thẳng lên GitHub không? Nhờ đó nhà phát triển có thể sửa lỗi này trong các phiên bản sau.
+546| tại
+547|**Bạn đang làm gì khi game gặp sự cố?**/n(viết ở đây: đang đi, đang đấu, trong menu, sau bao lâu...)/n/n**Có luôn xảy ra ở cùng một chỗ không?**/n(có / không / không chắc)/n/n
+550|Phiên bản
+551|Lỗi
+552|📎 Không thể tạo tệp .zip: hãy kéo các tệp trong thư mục log của game vào đây (porte_*.txt và azahar_log.txt).
+553|📎 Hãy kéo tệp "
+554|" trong thư mục vừa mở cạnh trang này vào ô này.
+555|Hãy đóng game trước khi cập nhật.
+556|Tải tệp zip của phiên bản mới và mở Instalador.exe trong đó: nó sẽ cập nhật thư mục này.
+557|?/n/nTrình cài đặt sẽ mở, tải phiên bản mới, sao lưu file lưu và thay thế các tệp. File lưu của bạn vẫn được giữ.
+558|Cập nhật
+559|Không thể mở trình cài đặt.
+560|Chưa có bản sao lưu của
+561| (game tạo một bản mỗi lần mở, với File lưu > Tự động sao lưu).
+562|   ·   trước khi cập nhật
+563|   ·   trước khi khôi phục
+564|Hãy đóng game trước khi khôi phục file lưu.
+565|Khôi phục file lưu của
+566| từ
+567|?/n/nFile lưu hiện tại sẽ được sao lưu trước (bạn có thể quay lại).
+568|Khôi phục file lưu
+569|Bản sao lưu này trống hoặc bị hỏng: file lưu hiện tại không bị thay đổi.
+570|Không thể giữ lại file lưu hiện tại (đĩa đầy hoặc thư mục không có quyền?): chưa khôi phục gì.
+571|Đã khôi phục file lưu:
+572|Không thể khôi phục file lưu.
+573|Hãy đóng game trước khi tạo báo cáo (nếu không nhật ký của phiên mới sẽ lẫn với nhật ký sự cố). Thông báo vẫn còn đó.
+574|Không đọc được thời điểm xảy ra sự cố: báo cáo chỉ gồm nhật ký mới nhất.
+575|Kèm cả tệp bộ nhớ lúc gặp sự cố (.dmp)?/n/nNó giúp tìm lỗi rất nhiều, nhưng chứa một phần bộ nhớ của game lúc đó (có thể có tên thư mục và dữ liệu khác trên PC của bạn). Nếu không có nó, báo cáo chỉ gồm nhật ký và cài đặt.
+576|Báo cáo
+577|Đã lưu báo cáo trên Desktop (
+578|). Hãy gửi cho nhà phát triển (GitHub > Issues).
+579|Không thể tạo báo cáo (có ghi được vào Desktop không?). Thông báo vẫn còn đó: hãy thử lại sau.
+580|Chương trình của game
+581|Thiếu PokemonUltraMoon-Recomp.exe trong thư mục này: hãy cài lại hoặc chép lại bản cập nhật. Có thể phần mềm diệt virus đã xóa nó.
+582|: thiếu mã gốc (việc cài đặt dừng giữa chừng). Hãy cài lại game này.
+583|: mã gốc thuộc phiên bản khác và phải được dựng lại (vài phút, không cần ROM). Nhấp Chơi hoặc mở trình cài đặt.
+584|: đã cài (chạy bản 1.0: bản cài này không có mã gốc cho 1.2; để dùng ở đây, hãy chọn tệp .cia trong trình cài đặt)
+585|: tệp game quá nhỏ. Hãy cài lại game này.
+586|: đã cài
+587|: từ ROM
+588|: ROM đã ghi nhớ không còn (bị di chuyển?). Hãy dùng "Mở ROM…".
+589|Chưa cài game nào: hãy dùng "Cài game…".
+590|Biểu tượng tay cầm
+591|Thiếu biểu tượng tay cầm (thư mục icones_controle): game sẽ hiện các nút 3DS. Hãy cài lại để có chúng.
+592|Vulkan đã được cài trong Windows
+593|Không có Vulkan: hãy cập nhật driver đồ họa (NVIDIA, AMD hoặc Intel).
+594|Có thể ghi vào thư mục
+595|Không thể ghi vào thư mục này (Program Files?): hãy cài ở nơi khác, vd. C:\Users\<bạn>\Pokemon Alola PC.
+596|Dung lượng đĩa trống: %.1f GB
+597| (ít: hãy giải phóng dung lượng)
+598|Thiếu tar.exe của Windows: tự động cập nhật và báo cáo không hoạt động (cần Windows 10 1803 trở lên).
+599|Mọi thứ đều ổn!/n/n
+600|Phát hiện vấn đề:/n/n
+601|/nPhần còn lại đều ổn:/n/n
+602|/nPhiên bản launcher:
+603|Kiểm tra cài đặt
+604|Không tìm thấy
+605| trong thư mục này.
+606|Không thể khởi động game (lỗi
+607|ROM 3DS (*.3ds;*.cci;*.cxi)/0*.3ds;*.cci;*.cxi/0Tất cả tệp/0*.*/0
+608|Chọn ROM Pokémon Sun, Moon, Ultra Sun hoặc Ultra Moon của bạn (đã giải mã)
+609|ROM này không phải Pokémon Sun, Moon, Ultra Sun hay Ultra Moon (hoặc đã được mã hóa).
+610|Hãy chờ biên dịch trước shader xong (hoặc dừng ở trang Shader).
+611|Việc cập nhật thư mục này bị gián đoạn và chưa hoàn tất (các tệp vẫn được giữ). Hãy đóng game và phần mềm diệt virus rồi mở lại launcher; nếu vẫn vậy, hãy mở trình cài đặt.
+612|Cập nhật chưa hoàn tất
+613|Phiên bản này cần dựng lại mã gốc của
+614| (vài phút, không cần ROM; file lưu vẫn được giữ)./n/nMở trình cài đặt để làm việc đó ngay?
+615| chưa được cài: hãy dùng "Cài game…" hoặc "Mở ROM…".
+616|Không tìm thấy Instalador.exe (hãy mở trực tiếp từ thư mục gói bạn đã tải).
+617|Không thể mở trình cài đặt (bản thử nghiệm này cần Python).
+618|Đã mở trình cài đặt. Khi xong, hãy mở launcher từ thư mục bạn đã cài.
+619|Chưa hoàn chỉnh: hãy cài lại
+620|Cần dựng lại (nhấp Chơi)
+621|Đã cài · %.2f GB
+622|Đã cài · 1.2 ·
+623|Đã cài · 1.0 ·
+624|Từ ROM:
+625|Chưa cài
+626|Game đã dừng do lỗi
+627|Game tự đóng
+628|Lúc
+629|. Báo cáo sẽ giúp sửa lỗi.
+630|Lưu báo cáo
+631|Để sau
+632|Đang cập nhật…
+633|Phiên bản
+634| đã sẵn sàng. File lưu vẫn được giữ.
+635|Có bản cập nhật
+636|Driver đồ họa mới
+637|Hãy biên dịch trước shader để game không bị giật.
+638|Biên dịch trước
+639|ÍT KIỂM THỬ HƠN
+640|  ·  ít kiểm thử hơn: trọng tâm là Ultra Sun và Ultra Moon
+641|Game của bạn
+642|Game sao lưu file lưu mỗi lần mở (File lưu > Tự động sao lưu), còn launcher sao lưu trước mỗi lần cập nhật. Khi khôi phục, file lưu hiện tại được sao lưu trước.
+643|.
+644|Khôi phục
+645|%d đến %d trên %d bản sao lưu · cuộn bằng con lăn chuột hoặc Page Up / Page Down
+646|Phát hiện vấn đề
+647|Mọi thứ đều ổn
+648|Xem bên dưới cách khắc phục từng vấn đề.
+649|Bản cài đặt đầy đủ.
+650|Kiểm tra lại
+651|%d đến %d trên %d mục · cuộn bằng con lăn chuột hoặc Page Up / Page Down
+652|Dự án không chính thức, phi lợi nhuận. Không kèm theo bất cứ thứ gì của game: bạn dùng ROM của chính mình.
+653|Thư mục dữ liệu
+654|File lưu, cài đặt, trạng thái, ảnh chụp và nhật ký
+655|Mở
+656|Mã nguồn và báo lỗi
+657|Ghi công
+658|Lõi: Azahar (GPLv2+). Trình biên dịch kèm theo: GCC / MinGW-w64. Phông chữ: Segoe UI (Windows).
+659|Được cập nhật bởi RecompLauncher
+660|Bản cài này nhận phiên bản mới qua RecompLauncher.
+661|Có phiên bản mới:
+662|Trình cài đặt mở ra, tải phiên bản mới, sao lưu file lưu và thay thế các tệp. Cuối cùng, nhấp Mở launcher.
+663|Đang tìm bản cập nhật…
+664|Đang hỏi GitHub về các phiên bản đã phát hành.
+665|Bạn đang dùng bản mới nhất
+666|Kiểm tra lần cuối: hôm nay,
+667|Không thể tìm bản cập nhật
+668|GitHub không phản hồi. Hãy kiểm tra kết nối rồi thử lại.
+669|Tìm bản cập nhật
+670|Chưa kiểm tra trong phiên này.
+671|Tải về và cài đặt
+672|Tìm bản cập nhật
+673|Phiên bản đã cài
+674|Game, launcher và trình cài đặt luôn dùng chung một phiên bản
+675|Tìm bản cập nhật khi mở launcher
+676|Chỉ hỏi xem có phiên bản mới hơn không: không gửi gì về bạn.
+677|Ghi chú phát hành
+678|Những thay đổi của từng phiên bản, trên GitHub
+679|Cập nhật thủ công
+680|Tải tệp zip của phiên bản mới, giải nén rồi mở Instalador.exe: nó tự tìm thấy bản cài này.
+681|Giao diện
+682|Sáng, tối hoặc giống Windows
+683|Hệ thống
+684|Sáng
+685|Tối
+686|Ngôn ngữ
+687|Game và trình cài đặt cũng dùng ngôn ngữ này
+688|Khi chơi
+689|Đóng launcher khi game bắt đầu
+690|Tắt: launcher chỉ thu nhỏ và nằm trên thanh tác vụ
+691|Quyền riêng tư
+692|Dữ liệu ẩn danh
+693|Chỉ gồm phiên bản, game nào và chạy bản 1.0 hay 1.2, nhiều nhất một lần mỗi ngày. Không có gì cá nhân.
+694|Enter để chơi  ·  phím mũi tên để chọn  ·  nhấp đúp vào game để chơi  ·  Esc trong game để mở menu
+695|Bạn có muốn gửi dữ liệu ẩn danh không? Điều đó giúp biết mọi thứ có hoạt động như dự kiến hay không. Chỉ thực hiện khi bạn đồng ý.
+696|Gửi khi game bắt đầu, nhiều nhất một lần mỗi ngày: chỉ gồm phiên bản, game nào trong bốn game và chạy bản 1.0 hay 1.2. Không có gì cá nhân. Bạn có thể đổi sau trong Cài đặt.
+697|Có
+698|Không
+699|Không thể lưu lựa chọn của bạn (thư mục dữ liệu không có quyền?). Hãy thử lại trong Cài đặt.
+700|Cảm ơn bạn! Đã bật dữ liệu ẩn danh (có thể đổi trong Cài đặt).
+701|Đã tắt dữ liệu ẩn danh: không gửi gì cả.
+702|Không thể lưu lựa chọn của bạn (thư mục dữ liệu không có quyền?): chưa có gì thay đổi.
+703|Đã bật dữ liệu ẩn danh.
+704|Đã đọc lại danh sách mod.
+705|Đã kiểm tra cài đặt.
+706|Hiện không lấy được tin tức (không có mạng?): đang hiện tin gần nhất.
+707|Không thể khởi động Direct2D của Windows.
+708|Mod này không có thư mục romfs bên trong (TênMod\romfs\...): game sẽ không đọc được.
+709|Không thể lưu danh sách mod.
+710|Đã thay đổi mod: có hiệu lực vào lần mở game tiếp theo.
+711|Bật bao nhiêu mod tùy thích. Khi hai mod thay đổi cùng một tệp, mod nằm trên được ưu tiên. Không sao chép gì cả: game ghép các mod khi mở, và thay đổi có hiệu lực vào lần mở sau.
+712|Thư mục mod
+713|Đọc lại
+714|Chưa có mod nào cho
+715|. Đặt mỗi mod vào một thư mục trong thư mục mods, bên trong có thư mục romfs của mod (TênMod\romfs\...).
+716|Mod mã: không hoạt động ở đây (mã game đã được biên dịch lại)
+717|Thiếu thư mục romfs bên trong mod
+718|Số %d trong danh sách  ·  %d tệp%ls
+719| bị mod phía trên ghi đè
+720|Tắt  ·  %d tệp
+721|%d đến %d trên %d mod · cuộn bằng con lăn chuột
+722|Ảnh chụp màn hình của game (F12) và ảnh của chế độ chụp ảnh (F9). Nhấp vào ảnh để mở.
+723|Thư mục ảnh chụp
+724|Chưa có ảnh chụp nào. Trong game, nhấn F12 (hoặc Esc > Trang chủ > Chụp màn hình).
+725|%d ảnh chụp  ·  trang %d trên %d
+726|Có gì thay đổi trong phiên bản
+727|Xem trên GitHub
+728|Đang tìm…
+729|Tìm lại
+730|Đang tìm ghi chú của phiên bản này trên GitHub…
+731|Chưa có ghi chú của phiên bản này (không có mạng, hoặc phiên bản chưa được phát hành).
+732|Thông báo
+733|Tất cả thảo luận
+734|Đang tìm thông báo…
+735|Hiện chưa có thông báo nào.
+736|Card rời
+737|Tích hợp (dùng chung bộ nhớ PC, chậm hơn)
+738|Khác
+739| · nên dùng
+740|Game nên dùng card đồ họa nào?
+741|PC này có nhiều hơn một card. Card rời mạnh nhất; đồ họa tích hợp tiết kiệm pin nhưng làm game chậm hơn.
+742|Bạn có thể đổi sau trong game: Đồ họa > Card đồ họa.
+743|Hãy đóng game trước khi biên dịch trước (nó dùng cùng các tệp).
+744|Không thể khởi động game để biên dịch trước (lỗi
+745|Đang biên dịch trước shader của
+746|Chưa game nào có shader đã lưu: hãy chơi một chút trước đã.
+747|Đang dừng…
+748|Xong sau
+749|: mọi thứ đã sẵn sàng cho card đồ họa này.
+750|Đã dừng trước khi xong (phần đã làm vẫn được giữ).
+751|Mất quá nhiều thời gian nên đã dừng. Hãy thử lại khi PC bớt bận.
+752|Bộ đệm shader đang tắt trong menu game (Đồ họa > Nâng cao).
+753|Game chưa kịp tải shader. Hãy thử lại.
+754|Game đã mở sẵn: hãy đóng nó rồi thử lại.
+755|Không thể tải game (xem Kiểm tra cài đặt).
+756|Game đã đóng do lỗi (mã
+757|Hãy chờ biên dịch trước xong.
+758|Hãy đóng game trước (nó đang dùng các tệp này).
+759|Game này chưa có shader đã lưu.
+760|Lưu bộ đệm shader
+761|Không thể tạo tệp zip (thư mục không có quyền?).
+762|Đã xuất bộ đệm:
+763|Xóa bộ đệm shader của
+764|?/n/nChỉ dùng khi game hiện hình lạ hoặc tự đóng lúc mở. Game sẽ lại giật ở lần đầu của mỗi hiệu ứng. Một bản sao được giữ trong shaders\backup.
+765|Xóa bộ đệm shader
+766|Không giữ được bản sao: chưa xóa gì.
+767|Đã xóa bộ đệm (bản sao trong shaders\backup).
+768|Chọn tệp zip shader do Alola PC xuất ra
+769|Không đọc được tệp zip này.
+770|Tệp zip này quá lớn so với một bộ đệm shader.
+771|Không mở được tệp zip này.
+772|Có tệp bị hỏng trong tệp zip này: chưa thay thế gì.
+773|Bộ đệm này là của
+774|: hãy nhập ở dòng của game đó.
+775|Tệp zip này không có bộ đệm shader của Alola PC.
+776|Không giữ được bản sao của bộ đệm hiện tại: chưa thay thế gì.
+777|Không thể sao chép tệp (hãy dùng bản sao lưu trong shaders\backup).
+778|Đã nhập:
+779| shader.
+780|/n/nBiên dịch trước ngay bây giờ? Khi đó game sẽ mở với mọi thứ sẵn sàng cho card đồ họa này.
+781|Nhập shader
+783|không thể hỏi Vulkan
+784|đang hỏi…
+785|Biên dịch trước để lúc đầu game không bị giật.
+786|Biên dịch trước tất cả
+787|Game giữ mọi shader đã dùng và dựng lại khi mở. Sau khi cập nhật driver đồ họa, việc đó phải làm lại từ đầu: biên dịch trước sẽ làm ngay bây giờ, trước khi bạn chơi. Hiệu ứng bạn chưa từng thấy vẫn giật một lần; nhập bộ đệm của một người bạn đã chơi xa hơn sẽ khắc phục điều đó.
+788|Đang mở game ở chế độ ẩn…
+789|Đang chuẩn bị
+790|Đang đóng và lưu…
+791|Chưa có shader đã lưu: chúng xuất hiện khi bạn chơi.
+792| shader ·
+793| · cập nhật
+794| · sẵn sàng cho card này
+795| · cần biên dịch trước
+796|Dừng
+797|Xóa bộ đệm của game này (giữ một bản sao)
+798|Nhập tệp zip shader
+799|Xuất shader của game này (tệp zip cho bạn hoặc bạn bè)
+800|Mở thư mục shader
+801|Tệp zip xuất ra chứa dữ liệu của game: chỉ đưa cho người cũng sở hữu game và đừng bao giờ công khai (kể cả trong issue trên GitHub).
+802|cũ hơn 0.5
+803|Không mở được tệp này.
+804|Tệp này không phải ROM 3DS (.3ds) hay bản cập nhật (.cia).
+805|Tệp .cia này không phải bản cập nhật được hỗ trợ. Hiện tại: bản 1.2 của Pokémon Ultra Moon, Ultra Sun, Sun và Moon.
+806|Bản cập nhật này đã được mã hóa. Hãy dùng bản đã giải mã của bạn.
+807|Bản cập nhật 1.2 của Pokémon Ultra Sun
+808|Bản cập nhật 1.2 của Pokémon Moon
+809|Bản cập nhật 1.2 của Pokémon Sun
+810|Bản cập nhật 1.2 của Pokémon Ultra Moon
+811|Tệp này không phải ROM 3DS (.3ds).
+812|ROM có vẻ bị hỏng (không tìm thấy phần chính).
+813|ROM này không phải Pokémon Sun, Moon, Ultra Sun hay Ultra Moon.
+814|ROM này đã được mã hóa. Hãy dùng bản đã giải mã của bạn (trích xuất từ máy của bạn).
+815|Không tìm thấy instalador_motor.exe cạnh Instalador.exe. Hãy tải lại gói và giải nén tất cả.
+816|Không thể thiết lập kết nối với instalador_motor.exe.
+817|Không thể bắt đầu đọc instalador_motor.exe. Hãy đóng các chương trình khác rồi thử lại.
+818|Không thể khởi động instalador_motor.exe (bị phần mềm diệt virus chặn?).
+819|Đã hủy cập nhật.
+820|GitHub đã trả lời
+821|Gói tải về không đầy đủ. Hãy thử lại.
+822|Gói tải về không phải phiên bản
+823| (mà là
+824|). Chưa cài gì cả.
+825|Tải về thất bại. Hãy kiểm tra kết nối rồi thử lại.
+826|Liên kết cập nhật không xác định: chưa tải gì.
+827|Đang tải phiên bản
+828|Không thể bắt đầu tải về.
+829|Thư mục này đã có phiên bản mới hơn (
+830|) so với gói này. Chưa thay đổi gì.
+831|Hãy chọn ROM của game trước.
+832|Bản cập nhật đã chọn dành cho Pokémon
+833|, nhưng ROM là
+834|. Hãy chọn bản cập nhật của cùng game đó.
+835|Hãy cài Pokémon
+836| trong thư mục này trước, hoặc chọn cả ROM của nó: game và bản cập nhật sẽ được cài cùng nhau.
+837|Đang bắt đầu…
+838|Đang hủy…
+839|Không thể dừng trình cài đặt: nó sẽ chạy đến khi xong (không để dang dở).
+840|Đang hủy… (những gì bản cài này đã chép sẽ bị xóa)
+841|Chọn bản cập nhật 1.2 của game (.cia, đã giải mã)
+842|Tệp này là ROM: hãy chọn nó ở ô phía trên.
+843|Nơi cài đặt
+844|Cài bản cập nhật 1.2
+845|Cập nhật Pokémon Alola PC
+846|Cài Pokémon Alola PC
+847|phiên bản
+848|Không thể thực hiện
+849|Thư mục này đã có phiên bản mới hơn
+850|Thư mục này đã ở phiên bản
+851|Đã tìm thấy Alola PC
+852| trên PC này
+853|Gồm
+854|Bản cập nhật được đưa vào game tương ứng trong thư mục này. File lưu vẫn được giữ.
+855|"Cập nhật" sẽ kiểm tra và sửa chữa bản cài.
+856|Không cần ROM và file lưu vẫn được giữ (được sao lưu trước).
+857|Khi chọn ROM, game tương ứng sẽ được thêm vào.
+858|Cài game từ ROM của bạn (chỉ một lần) và biên dịch mã gốc trên PC này. Không kèm theo bất cứ thứ gì của game.
+859|Duyệt…
+860|ROM của game
+861|Tùy chọn: thêm một game khác
+862|Bản của bạn, đã giải mã (.3ds)
+863|Chưa chọn
+864|Bản cập nhật 1.2 (tùy chọn)
+865|Tệp .cia đã giải mã của game đó. Không có thì game vẫn ở bản 1.0.
+866|Cài vào
+867|Thư mục có chứa game
+868|Thư mục mới hoặc thư mục có game
+869|Mất vài giây và cần khoảng 300 MB trống. Nếu phải dựng lại mã gốc: vài phút và khoảng 2 GB trống.
+870|Cần khoảng 6 GB trống khi cài đặt (sau đó 3,6 GB). Mất khoảng 8 phút cho mỗi game.
+871|Đã cập nhật
+872|Đã cài đặt
+873|Đang cài đặt…
+874|Chi tiết
+875|Cài đặt
+876|Hủy
+877|Mở launcher
+878|Việc cài đặt chưa xong. Hủy và đóng?/n/n(những gì bản cài này đã chép sẽ bị xóa; những gì có sẵn trong thư mục vẫn giữ nguyên)
+879|Trình cài đặt
+880|Không thể mở
+881| (bị thiếu hoặc bị phần mềm diệt virus chặn). Hãy mở thư mục rồi thử lại.
+882|Đã cài game. Tiếp theo là bản cập nhật 1.2.
+883|Xong. File lưu vẫn được giữ.
+884|Xong. Giờ bạn có thể cất ROM gốc đi.
+885|2/2 · Đang cài bản cập nhật 1.2…
+886|instalador_motor.exe đã dừng trước khi xong (mã
+887|Không thể mở trình cài đặt của phiên bản mới.
+888|Trình cài đặt — Pokémon Alola PC
+889|Đang biên dịch: 97 trên 164 phần
+890|Di chuyển lên
+891|Di chuyển xuống
+892|Di chuyển sang trái
+893|Di chuyển sang phải
+894|Bước lớn hơn (giữ)
+895|Màn hình mà phím mũi tên di chuyển
+896|Căn giữa ngang
+897|Căn giữa dọc
+898|Màn hình dưới trong suốt hơn
+899|Màn hình dưới đục hơn
+900|Màn hình dưới con trỏ lấp đầy cửa sổ
+901|Màn hình nào ở trước
+902|Ẩn một màn hình
+903|Cắt (giữ và kéo)
+904|Bỏ phần cắt
+905|Danh sách điều khiển
+906|Lưu
+907|Tiến
+908|Lùi
+909|Lên
+910|Xuống
+911|Nhanh hơn (giữ)
+912|Xoay trái
+913|Xoay phải
+914|Xoay lên
+915|Xoay xuống
+916|Hiện / ẩn giao diện
+917|Về camera của game
+918|Xanh ngọc
+919|San hô
+920|Xanh dương
+921|Tím
+922|Xanh lá
+923|Hồng
+924|Vàng kim
+925|Trang chủ
+926|Đồ họa
+927|Màn hình
+928|Âm thanh
+929|Điều khiển
+930|File lưu
+931|Giao diện
+932|Thành tựu
+933|Giới thiệu
+934|Không có
+940|Theo game
+941|Pixel
+942|Mịn
+943|Cạnh nhau
+944|Cạnh nhau (đầy đủ)
+945|Anaglyph
+946|Xen kẽ
+947|Xen kẽ ngược
+948|Xếp chồng
+949|Một màn hình
+950|Lớn + nhỏ
+951|Kết hợp
+952|Gốc
+957|Kéo giãn
+958|Trên bên phải
+959|Giữa bên phải
+960|Dưới bên phải
+961|Trên bên trái
+962|Giữa bên trái
+963|Dưới bên trái
+964|Trên màn hình lớn
+965|Dưới màn hình lớn
+966|Đen
+967|Xám đậm
+968|Xanh đêm
+969|Đỏ rượu vang
+970|Tiếng ồn (mô phỏng)
+971|Micro thật
+972|HLE (nhanh)
+973|LLE (chính xác)
+974|LLE đa luồng
+975|Giữ nguyên
+980|Cần phải
+981|Xem nhanh màn hình dưới (giữ)
+982|Một ít
+983|Vừa
+984|Nhiều
+985|Beta: dùng được nhưng vẫn đang hoàn thiện; có thể có lỗi.
+986|Không ổn định: có thể bị treo hoặc chạy sai; hãy lưu game trước khi dùng.
+987|Thử nghiệm: có thể thay đổi hoặc bị bỏ ở phiên bản sau.
+988|Mới trong phiên bản này.
+989|Hành trình bắt đầu
+990|Trở thành Pokémon Trainer chính thức ở Alola
+991|Lần bắt đầu tiên
+992|Bắt Pokémon đầu tiên của bạn
+993|Thử thách của Ilima
+994|Vượt qua thử thách của Captain Ilima (Normalium Z)
+995|Đại thử thách Melemele
+996|Đánh bại Kahuna Hala và hoàn thành các thử thách ở Melemele
+998|Nhận Ride Pager và gọi Tauros lần đầu tiên
+999|Thử thách của Lana
+1000|Vượt qua thử thách của Captain Lana (Waterium Z)
+1001|Thử thách của Kiawe
+1002|Vượt qua thử thách của Captain Kiawe (Firium Z)
+1003|Thử thách của Mallow
+1004|Vượt qua thử thách của Captain Mallow (Grassium Z)
+1005|Đội hình đầy đủ
+1006|Có 6 Pokémon trong đội
+1007|Ra khơi
+1008|Mở khóa Lapras để vượt biển
+1009|Đại thử thách Akala
+1010|Đánh bại Kahuna Olivia và hoàn thành các thử thách ở Akala
+1011|Thử thách của Sophocles
+1012|Vượt qua thử thách của Captain Sophocles (Electrium Z)
+1013|Thử thách của Acerola
+1014|Vượt qua thử thách của Captain Acerola (Ghostium Z)
+1015|Đại thử thách Ula'ula
+1016|Đánh bại Kahuna Nanu và hoàn thành các thử thách ở Ula'ula
+1017|Bạn đồng hành tiến hóa
+1018|Đưa Pokémon khởi đầu của bạn đến dạng cuối cùng
+1019|Cất cánh
+1020|Mở khóa Charizard để bay giữa các đảo
+1021|Mọi thú cưỡi
+1022|Mở khóa cả bảy thú cưỡi của Ride Pager
+1023|Thử thách của Mina
+1024|Vượt qua thử thách của Captain Mina (Fairium Z)
+1025|Thử thách ở Vast Poni Canyon
+1026|Vượt qua thử thách ở Vast Poni Canyon (Dragonium Z)
+1027|Bên kia Ultra Wormhole
+1028|Đi qua Ultra Wormhole lần đầu tiên
+1029|Đại thử thách Poni
+1030|Đánh bại Kahuna Hapu và hoàn thành các thử thách ở Poni
+1031|Huyền thoại trên bìa
+1032|Bắt Pokémon huyền thoại trong game của bạn (Solgaleo hoặc Lunala)
+1033|Ánh sáng của Ultra Megalopolis
+1034|Đánh bại Ultra Necrozma (Ultranecrozium Z)
+1035|Nhà vô địch Alola
+1036|Hoàn thành island challenge và chiến thắng Pokémon League
+1037|Mở khóa mọi thành tựu khác của game này
+1038|Nhanh như chớp
+1039|Đánh bại một Trainer trong chưa đầy 50 giây
+1040|Không một vết xước
+1041|Đánh bại một Trainer mà không Pokémon nào của bạn bị hạ
+1042|Vượt lên nghịch cảnh
+1043|Thắng một trận bằng Struggle
+1044|Thắng trong đau đớn
+1045|Thắng một trận khi một Pokémon của bạn đang bị trúng độc, bỏng, tê liệt, ngủ hoặc đóng băng
+1046|Trainer tận tụy
+1047|Tăng tổng cộng 50 cấp cho Pokémon của bạn (tính từ khi có thử thách này)
+1049|Gặp một Pokémon shiny
+1050|Du ngoạn giường
+1051|Nằm lên giường của Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu và Lusamine
+1052|Vua xoay vòng
+1053|Xoay 100 vòng ở Festival Plaza
+1054|Fan malasada
+1055|Ăn 10 lần ở Malasada Shop
+1057|Thắng 20 trận liên tiếp ở Battle Tree
+1058|Vua Mantine Surf
+1059|Đạt 3.000 BP trong một lượt Mantine Surf
+1060|Nhà du hành wormhole
+1061|Đi 3.000 năm ánh sáng trở lên trong Ultra Wormhole
+1062|Siêu chất lượng
+1063|Chất lượng
+1064|Cân bằng
+1065|Siêu nhẹ
+1066|Tất cả
+1067|Đã mở khóa
+1068|Còn thiếu
+1069|Thử thách
+1070|Chơi
+1071|Mở ROM…
+1072|Cài game…
+1073|Thư mục game
+1074|Game
+1075|File lưu và sao lưu
+1076|Cập nhật
+1077|Cài đặt
+1078|Có gì mới
+1079|Mod
+1080|Ảnh chụp
+1081|Shader
+1083| (giới hạn %d%%)
+1084|Màn hình: %d FPS  ·  game: %d  ·  %d%%
+1085|  (giới hạn %d%%)
+1086| - màn hình thứ hai
+1087|ROM 3DS (*.3ds;*.cci;*.cxi;*.cia)/0*.3ds;*.cci;*.cxi;*.cia/0Tất cả tệp/0*.*/0
+1088|Chọn ROM của bạn (đã giải mã): Pokémon
+1089|tích hợp
+1090|rời
+1092|khác
+1093|PC này còn có {1}: đổi trong Đồ họa > Card đồ họa
+1094|Có vẻ bạn đang dùng đồ họa tích hợp ({1}). Chậm? Hãy thử độ phân giải 1x-2x và 30 FPS
+1095|Card đồ họa của bạn có vẻ ít bộ nhớ ({1}). Bị giật? Hãy giảm độ phân giải trong
+1096|Bộ nhớ card đồ họa gần đầy ({1} trên {2}). Hãy giảm độ phân giải trong
+1097|ROM 3DS (*.3ds; *.cci)/0*.3ds;*.cci/0Tất cả tệp/0*.*/0
+1098|Bản cập nhật 3DS (*.cia)/0*.cia/0Tất cả tệp/0*.*/0
+1099|Circle Pad chậm
+1100|Chọn ROM của game trên PC của bạn (.3ds, đã giải mã) và chơi trực tiếp từ đó, không cần cài đặt.
+1101|Mở trình cài đặt: cài game từ ROM của bạn và chuẩn bị cho PC này (chạy nhanh hơn mở ROM).
+1102|Mở cửa sổ để chọn tệp hoặc thư mục trên PC của bạn.
+1103|Đang thực hiện: hãy chờ đến khi xong.
+m1|Đã hủy cài đặt.
+m2|Lệnh hủy đến sau khi đã thay tệp: việc cài đặt sẽ hoàn tất để không bị dang dở.
+m3|Tệp này không phải ROM 3DS (.3ds).
+m4|ROM có vẻ bị hỏng (không tìm thấy phần chính).
+m5|ROM này không phải Pokémon Sun, Moon, Ultra Sun hay Ultra Moon (mã game {1}).
+m6|ROM này đã được mã hóa. Hãy dùng bản đã giải mã của bạn (trích xuất từ máy của bạn).
+m7|Game hoặc launcher trong thư mục này đang mở. Hãy đóng cả hai rồi thử lại.
+m8|Không thể khóa thư mục để cập nhật (lỗi Windows {1}).
+m9|Một bản cập nhật khác của thư mục này đang chạy (launcher?). Hãy chờ nó xong.
+m10|Lần cập nhật trước của thư mục này bị gián đoạn và không thể hoàn tất. Hãy đóng game và launcher (và phần mềm diệt virus nếu nó giữ tệp) rồi thử lại. Chưa xóa gì cả.
+m11|Gói cài đặt không đầy đủ (thiếu: {1}). Hãy tải lại và giải nén tất cả trước khi mở Instalador.exe. Chưa thay đổi gì.
+m12|Không đọc được file lưu của {1} ({2}): chưa thay thế gì.
+m13|Không thể sao lưu file lưu của {1} (đĩa đầy hoặc thư mục không có quyền?): chưa thay thế gì.
+m14|Bản sao lưu file lưu của {1}: {2}
+m15|Chương trình trong thư mục này đã giống với gói này.
+m16|Chương trình trong thư mục này ({1}) mới hơn gói này ({2}): vẫn được giữ.
+m17|Đang chép chương trình: {1} trên {2} tệp
+m18|Không thể thay thế các tệp ({1}); vẫn giữ phiên bản cũ. Hãy đóng game và launcher (và phần mềm diệt virus nếu nó giữ tệp) rồi thử lại.
+m19|Thay thế tệp thất bại ({1}) và một số tệp cũ chưa trở về chỗ. Chúng vẫn được giữ: hãy đóng game, launcher và phần mềm diệt virus rồi mở lại trình cài đặt (hoặc launcher) để hoàn tất khôi phục.
+m20|Đã chép chương trình.
+m21|Đã chép chương trình {1} ({2} tệp mới hoặc thay đổi).
+m22|Không tìm thấy trình biên dịch (thư mục "compilador" cạnh trình cài đặt). Hãy tải lại gói và giải nén tất cả trước khi mở Instalador.exe.
+m23|Đang đọc mã game...
+m24|Đọc mã thất bại (mã {1}):
+m25|Đang dịch mã game sang C (khoảng 1 phút)...
+m26|Dịch thất bại (mã {1}):
+m27|Trình biên dịch lỗi ở {1}:
+m28|Đang biên dịch: {1} trên {2} phần
+m29|Đang liên kết thư viện gốc...
+m30|Liên kết thất bại:
+m31|Thư viện gốc không đầy đủ. Hãy cài lại.
+m32|Đã biên dịch thư viện gốc.
+m33|Đã biên dịch thư viện gốc:
+m34|Lưu ý: không tạo được lối tắt trên desktop ({1}). Hãy mở game bằng "Pokemon Alola PC.exe" trong thư mục cài đặt.
+m35|Không đủ dung lượng trống: {1} GB (cần {2} GB).
+m36|Trình biên dịch:
+m37|ROM kết thúc sớm hơn dự kiến.
+m38|Đang chép game: {1} trên {2} GB
+m39|Đã chép game.
+m40|Đang đặt game vào chỗ...
+m41|{1} sẵn sàng sau {2} phút.
+m42|Xong!
+m43|Cài đặt xong sau {1} phút. Để chơi: mở "Pokemon Alola PC" (lối tắt trên desktop) và chọn {2}.
+m44|Không tìm thấy bản cài Alola PC trong thư mục này.
+m45|Đã tìm thấy bản cài: phiên bản {1}, gồm {2}
+m46|Thư mục này đã có phiên bản mới hơn ({1}) so với gói này ({2}). Chưa thay đổi gì.
+m47|Không thể sửa chữa chương trình từ chính thư mục của nó:
+m48|Hãy tải gói của phiên bản này và chạy Instalador.exe trong đó để sửa chữa.
+m49|Không đủ dung lượng trống để dựng lại: {1} GB (cần {2} GB). Chưa thay đổi gì.
+m50|Đang dựng lại mã gốc của {1} (từ game đã cài)...
+m51|{1}: mã gốc mới.
+m52|Cập nhật xong sau {1} phút. File lưu vẫn được giữ.
+m53|Tệp này không phải .cia của 3DS.
+m54|Tệp này không phải .cia của 3DS (hoặc đã được mã hóa).
+m55|Tệp .cia này không phải bản cập nhật được hỗ trợ (chương trình {1}). Hiện tại: bản 1.2 của Ultra Moon, Ultra Sun, Sun và Moon.
+m56|Bản cập nhật này đã được mã hóa. Hãy dùng bản đã giải mã của bạn.
+m57|Đây là phiên bản khác của bản cập nhật (v{1}); bản được hỗ trợ là {2} (v{3}).
+m58|Bản cập nhật: {1} {2}
+m59|Hãy cài {1} trước (ROM của game), rồi mới đến bản cập nhật.
+m60|Chương trình trong thư mục này quá cũ để cài bản cập nhật: hãy cập nhật Alola PC trước.
+m61|Đang cài bản cập nhật vào game...
+m62|Cài bản cập nhật thất bại (mã {1}).
+m63|Đang đặt mã gốc của bản cập nhật vào chỗ...
+m64|Đã cài {1} {2} sau {3} phút. File lưu vẫn được giữ.
+m65|Đã tạo lối tắt "Pokemon Alola PC" trên desktop.
+m66|Không tạo được lối tắt trên desktop.
+m67|Không tìm thấy tệp:
+m68|Không có quyền dùng "{1}". Nếu game hoặc launcher đang mở, hãy đóng lại rồi thử lại; nếu không, hãy chọn thư mục khác (ví dụ trong Documents).
+m69|Lỗi khi đọc hoặc ghi tệp:
+1104|Xóa đường viền
+1105|Xóa các đường tối mà trò chơi vẽ quanh nhân vật và Pokémon

@@ -665,6 +665,8 @@ int sPairA = -1, sPairB = -1;
 float sBox[4] = { 0, 0, 0, 0 };   // window pixels covered by the paired 3D layers (A and B), empty = none
 Buf sVBuf, sUiBuf[kInFlight], sRead;
 Buf sPicsStage;   // (0.5) the picture atlas sent again (save state miniatures)
+Buf sFontStage;   // (21/12) the menu's letters sent again (fonte_sistema.h): the whole atlas, each row always in the same place
+int sFontVerUp = 0;
 
 // testing: PORTE_FGEVAL=N interpolates C -> B, compares with A (the real picture between them)
 int sEvalLeft = 0, sEvalSkip = 0, sEvalDone = 0, sEvalGeo = 0;
@@ -1466,8 +1468,14 @@ bool Init(const Setup& s)
     sFont = MakeImage((uint32_t)aw, (uint32_t)ah, vk::Format::eR8Unorm, vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
                       vk::ImageAspectFlagBits::eColor);
     Buf staging = MakeBuffer((size_t)aw * ah, vk::BufferUsageFlagBits::eTransferSrc, false);
-    if (S.atlas) memcpy(staging.map, S.atlas, (size_t)aw * ah);
-    else memset(staging.map, 0, (size_t)aw * ah);
+    {
+        std::lock_guard lk(Porte::gFontMutex);
+        if (S.atlas) memcpy(staging.map, S.atlas, (size_t)aw * ah);
+        else memset(staging.map, 0, (size_t)aw * ah);
+        sFontVerUp = Porte::gFontVer.load();
+        Porte::gFontY0 = 1 << 30;
+        Porte::gFontY1 = 0;
+    }
     Flush(staging, (size_t)aw * ah);
     S.runNow([&](vk::CommandBuffer cmd) {
         ToLayout(cmd, sFont, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits::eTopOfPipe, {},
@@ -1515,6 +1523,7 @@ void Shutdown()
     FreeImage(sFont);
     FreeImage(sPics);
     FreeBuffer(sPicsStage);
+    FreeBuffer(sFontStage);
     FreeBuffer(sVBuf);
     FreeBuffer(sRead);
     for (auto& b : sUiBuf) FreeBuffer(b);
@@ -1665,11 +1674,39 @@ static void UploadPicsIfChanged(vk::CommandBuffer cmd)
              vk::PipelineStageFlagBits::eFragmentShader, vk::AccessFlagBits::eShaderRead);
 }
 
+// (21/12) new letters in the menu's atlas: only their rows are copied
+static void UploadFontIfChanged(vk::CommandBuffer cmd)
+{
+    if (Porte::gFontVer.load() == sFontVerUp || !S.atlas) return;
+    const size_t w = (size_t)S.atlasW;
+    Ensure(sFontStage, w * S.atlasH, vk::BufferUsageFlagBits::eTransferSrc, false);
+    int y0, y1;
+    {
+        std::lock_guard lk(Porte::gFontMutex);
+        sFontVerUp = Porte::gFontVer.load();
+        y0 = std::max(0, Porte::gFontY0);
+        y1 = std::min(S.atlasH, Porte::gFontY1);
+        Porte::gFontY0 = 1 << 30;
+        Porte::gFontY1 = 0;
+        if (y1 <= y0) return;
+        memcpy((uint8_t*)sFontStage.map + w * y0, S.atlas + w * y0, w * (y1 - y0));
+    }
+    Flush(sFontStage, w * S.atlasH);
+    ToLayout(cmd, sFont, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits::eFragmentShader, vk::AccessFlagBits::eShaderRead,
+             vk::PipelineStageFlagBits::eTransfer, vk::AccessFlagBits::eTransferWrite);
+    const vk::BufferImageCopy r = { .bufferOffset = w * y0, .imageSubresource = { vk::ImageAspectFlagBits::eColor, 0, 0, 1 },
+                                    .imageOffset = { 0, y0, 0 }, .imageExtent = { (uint32_t)w, (uint32_t)(y1 - y0), 1 } };
+    cmd.copyBufferToImage(sFontStage.buf, sFont.image, vk::ImageLayout::eTransferDstOptimal, r);
+    ToLayout(cmd, sFont, vk::ImageLayout::eShaderReadOnlyOptimal, vk::PipelineStageFlagBits::eTransfer, vk::AccessFlagBits::eTransferWrite,
+             vk::PipelineStageFlagBits::eFragmentShader, vk::AccessFlagBits::eShaderRead);
+}
+
 void Render(vk::CommandBuffer cmd, double now, int slot, bool generate, bool hold, const std::vector<Porte::UiVert>& ui, bool& generated)
 {
     generated = false;
     if (!Ready()) return;
     UploadPicsIfChanged(cmd);
+    UploadFontIfChanged(cmd);
     bool edges = false;
     if (sPairDirty)
     {

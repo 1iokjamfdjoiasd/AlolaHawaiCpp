@@ -1,0 +1,1153 @@
+0|Boşluk
+1|yok
+2|D-pad yukarı
+3|D-pad aşağı
+4|D-pad sol
+5|D-pad sağ
+6|Çarpı
+7|Yuvarlak
+8|Kare
+9|Üçgen
+10|Sol çubuk (
+11|Sağ çubuk (
+12|Bu yedek geçerli bir kayda benzemiyor: hiçbir şey değiştirilmedi
+13|Şu anki kayıt yedeklenemedi (disk dolu veya izin yok mu?): hiçbir şey değiştirilmedi
+14|Kayıt değiştirilemedi (disk dolu veya izin yok mu?): önceki kayıt korunuyor
+15|GERİ YÜKLENDİ
+16|Yedekteki kayıt: oyun yeniden başlatıldı
+17|Modun içinde romfs klasörü yok (mods\<oyun>\ModAdı\romfs\...)
+18|Bu klasörün kendisi romfs: modun adıyla bir klasör oluşturup romfs'i içine koy
+19|romfs bir seviye aşağıda: şu klasörü mods klasörüne taşı: "
+20|"
+21|TÜMLEŞİK GPU
+22|DÜŞÜK VİDEO BELLEĞİ
+23|VİDEO BELLEĞİ
+24|Açık
+25|Kapalı
+26|Normal
+27|İleri
+28|Efsanevi
+29|Meydan okuma
+30|Alola Ustası
+31|/7 binek
+32|/8 yatak
+33| seviye
+34| takımda
+35|/4 ada
+36|KAYDEDİLDİ
+37|Durum
+38| ile yükle
+39|Durum kaydetmek veya yüklemek için fotoğraf modundan çık
+40|Durum şu anda kaydedilemiyor
+41|Yuva
+42| boş
+43|Bu durum başka bir programla (başka emülatör veya sürüm) oluşturulmuş ve burada yüklenemez
+44|Bu durum oyunun başka bir sürümünde (güncellemeden önce veya sonra) kaydedilmiş ve yüklenemez
+45|Durum şu anda yüklenemiyor
+46|YÜKLENDİ
+47|Otomatik durum
+48|boş
+49|Ekran görüntüsü kaydedilmedi (disk dolu veya izin yok mu?)
+50|Ekran görüntüsü şuraya kaydedildi:
+51|Fotoğraf modu: ara kare eklemeyi aç (Grafik > Akıcılık) ve oyunu yeniden başlat
+52|İki pencerede her ekranın kendi penceresi vardır
+53|Şu sahne için düzen kaydedildi:
+54|Sahne düzeni iptal edildi
+55|Ekranların yeri kaydedildi (Ekran > Düzen: Özel)
+56|Ekranların yeri iptal edildi
+57|Sahne henüz bilinmiyor: bir anlığına oyuna dön
+58|Ekranları sürükle ve yeniden boyutlandır.
+59| bu sahne için kaydeder, Esc iptal eder.
+60| tüm kontrolleri gösterir
+61|Üst ekran pencereyi dolduruyor
+62|Alt ekran pencereyi dolduruyor
+63|Katman: üst ekran önde
+64|Katman: alt ekran önde
+65|Bu sahnede: alt ekran gizli
+66|Bu sahnede: üst ekran gizli
+67|Bu sahnede: iki ekran da görünür
+68|Şimdi alt ekranı taşıyorsun
+69|Şimdi üst ekranı taşıyorsun
+70|Alt ekranın opaklığı:
+71|Kırpma kaldırıldı: alt ekranın tamamı
+72|Kırpma çok küçük
+73|Kırpma uygulandı (
+74| tüm ekranı yeniden gösterir)
+75|Geri sarma kapalı (Sistem > Geri sar)
+76|Henüz geri dönülecek bir nokta yok
+77|Geri sarıldı:
+78| sn
+79|Ekran değiştirme, Tek ekran kapalıyken geçerlidir (burada: Bu sahneyi özelleştir)
+80|Tek ekran kapalı
+81|Yeni akıcılık yeniden başlatınca veya durum yükleyince geçerli olur
+82|Devam et
+83|Oyuna dön.
+84|Durumu kaydet
+85|Oyunu şimdi kartlarda seçili duruma kaydeder (
+86|Durumu yükle
+87|Kartlarda seçili duruma geri döner (
+88|Fotoğraf modu
+89|Oyunu duraklatır ve kamerayı serbest bırakır: WASD hareket ettirir, oklar veya sağ fare tuşu döndürür, tekerlek yakınlaştırır, H arayüzü gösterir, F12 fotoğraf çeker. Ara kare ekleme açık olmalıdır
+90|Ekran görüntüsü
+91|Ekranın resmi capturas klasörüne gider (Hakkında > Veri klasörünü aç).
+92|Oyunu yeniden başlat
+93|Yeniden başlatılıyor…
+94|Başlık ekranına döner. Kaydedilmeyen her şey kaybolur.
+95|Çık
+96|Oyunu kapatır. "Çıkarken durumu kaydet" açıksa (Sistem) önce otomatik durum kaydedilir.
+97|KAYITLI DURUMLAR
+98|Otomatik
+99|Oyun kapanınca kendiliğinden kaydedilir (Sistem > Çıkarken durumu kaydet). Geri dönmek için bu kartı seç.
+100|Kaydet ve Yükle'nin kullandığı durum.
+101|MODLAR
+102|Açık modlar
+103|yok (orijinal oyun)
+104| · yeniden başlatınca
+105|İstediğin kadarını aç. İkisi aynı dosyayı değiştirirse listede üstte olan (1.) kazanır. Değişiklikler oyun yeniden başlayınca geçerli olur (Ana sayfa > Oyunu yeniden başlat).
+106|Hepsini kapat
+107|Mod yok: oyunu yeniden başlat (Ana sayfa > Oyunu yeniden başlat)
+108|Bir sonraki başlatmada orijinal oyuna döner.
+109|Açık ·
+110|kod içeriyor: çalışmaz
+111|romfs klasörü eksik
+112|Modlar değişti: oyunu yeniden başlat (Ana sayfa > Oyunu yeniden başlat)
+113|Oyun modu yalnızca romfs klasöründen okur: ModAdı\romfs\...
+114|Enter kapatır. Oklar: listede yukarı veya aşağı (çakışmada üstteki kazanır).
+115|Enter açar (listenin sonuna gider).
+116|mods klasörünü aç
+117|Her mod için bir klasör, içinde modun romfs klasörü. Kod modları (exefs) burada çalışmaz
+118|KAYDIN
+119|Henüz oyun kaydı yok. Oyunda kaydettiğinde burada görünür (X menüsü > Save).
+120|Kayıt dosyasından: oyunda kaydedince değişir
+122|Kaydın geldiği oyun:
+123|Oyun süresi
+125|Yakalanan Pokémon sayısı.
+126|Island challenge
+127|Şampiyon!
+128| / 4
+129|Trainer Passport damgalarına göre
+130|Para
+131|Damgalar
+132|Trainer Passport damgaları.
+133|Savaşlar
+134|Sayaç bu PC'de başladığından beri yapılan tüm savaşlar (vahşi veya Trainer)
+135|Oyunun kayıt klasörünü aç
+136|YEDEK
+137|Açılışta otomatik yedek
+138|Oyun her açıldığında kaydın bir kopyası backups klasörüne gider (en yeni 10 kopya; yalnızca kayıt değiştiyse)
+139|Kaydı şimdi yedekle
+140|Yedek alındı
+141|Yeni bir şey yok: son yedek kayıtla aynı
+142|Henüz yedeklenecek kayıt yok
+143|Yedekleme başarısız oldu (disk dolu veya izin yok mu?)
+144|Yedek klasörünü aç
+145|SAKLANAN YEDEKLER
+146| Pokédex'te
+147|kayda benzemiyor
+148|Bu yedeği geri yüklemek için yeniden seç (oyun yeniden başlar)
+149|Kaydı bu yedeğe döndürür. Önce şu anki kayıt yedeklenir, sonra oyun yeniden başlar. Onaylamak için iki kez seç.
+150|Kayıtlı durumlar Ana sayfa sekmesinde.
+151|Özel
+152|kendi ayarın
+153|Aşağıdaki herhangi bir seçeneği değiştir: ön ayar Özel olur
+154|Kendi ayarın: bir ön ayarın seçeneğini değiştirdiğinde kendiliğinden görünür.
+155|Çözünürlük
+156|akıcılık
+157|ara kare yok (30, orijinal)
+158|, FXAA açık
+159| ve bulanıklığı kaldır.
+160|Akıcılık
+161|Kapalı (orijinal 30)
+162|Monitör (
+163|Özel (
+164| - şu an
+165|Akıcılık (FPS)
+166|Yeniden başlatınca veya durum yükleyince geçerli olur
+167|Oyunun görüntüleri arasına ek kareler (oyun 30'da kalır). 200 = bizim varsayılanımız. Yeniden başlatınca veya durum yükleyince geçerli olur
+168|Özel FPS
+169|(ara kare ekleme kapalı)
+170|Monitörüne uyması için 5 FPS'lik adımlarla ince ayar (60-400; örn. 75, 100, 180). Yeniden başlatınca veya durum yükleyince geçerli olur
+171|Otomatik FPS ayarı
+172|Açık: PC yetişemezse oyun yavaşlamasın diye daha az ara kare üretilir. Kapalı: her zaman seçilen FPS
+173|Kare üretimi
+174|Görüntüler arasında kare üretir (her nokta oyunun üçgenleri gibi hareket eder); +33 ms gecikme
+175|Üreticinin en yüksek FPS değeri
+176|Saniyede toplam kaç kare gösterileceği (gerçek + üretilen)
+177|VSync (yırtılma çizgisi yok)
+178|Kareyi göstermeden önce monitörü bekler: yatay çizgi olmaz; monitörün Hz değerini asla aşmaz
+179|Yinelenen kareleri atla
+180|Görüntü
+181|Otomatik (
+182|Ekran kartı: oyun yeniden açılınca geçerli olur
+183|Ekran kartı
+184|Oyunu çizen kart. Otomatik = harici kart (en güçlüsü). Tümleşik grafik PC'nin belleğini paylaşır ve daha yavaştır. Oyun yeniden açılınca geçerli olur
+185|Oyun yeniden açılınca geçerli olur
+186|İç çözünürlük
+187|Otomatik = pencerenin gösterebildiği netlik. Fazlası yalnızca hızı düşürür (1080p pencerede 6x yavaştır)
+188|Parlaklık
+189|Oyun görüntüsünü açar veya koyulaştırır (menü değişmez)
+191|1.00 üstü, parlak yerleri patlatmadan koyu tonları açar (mağara ve gece için iyi); altı daha fazla kontrast verir
+192|Doygunluk
+193|Daha canlı (%100 üstü) veya daha soluk renkler; %0 = siyah beyaz
+194|Keskinlik
+195|Oyun görüntüsünün kenarlarını keskinleştirir (düşük çözünürlükte veya yumuşak filtrede iyidir)
+196|FXAA (kenar yumuşatma)
+197|Nesnelerin tırtıklı kenarlarını yumuşatır. En çok düşük çözünürlükte (1x-2x) işe yarar; neredeyse hiç yük getirmez
+198|Bulanıklığı kaldır (Ultra Sun / Ultra Moon)
+199|Yüksek çözünürlükte bazı bölgelerde oluşan bulanıklığı kaldırır (bir ölçekleme hatası). Yalnızca Ultra oyunları; Sun ve Moon'da değişiklik yok
+200|Büyütürken yumuşat
+201|Tam sayı ölçekleme
+202|Yüksek çözünürlüklü ekran görüntüleri
+203|Yalnızca üst ekran, iç çözünürlükte (örn. 3x = 1200x720; 16:9 ile 1280x720). Kapalı = pencere olduğu gibi
+204|Dokular
+205|Doku filtresi
+206|Net yazı
+207|Yazıyı xBRZ filtresiyle net tutar. Onun bir çeşididir: kapalıyken harfler normal xBRZ kullanır
+208|Doku örnekleme
+209|Özel dokular
+210|load\textures klasöründeki doku paketleri
+211|Dokuları önceden yükle
+212|3D ve gölgelendiriciler
+213|Stereoskopik 3D
+214|3D açıkken kare üretici durur (yalnızca oyunun kendi kareleri)
+215|3D derinliği
+216|Hassas çarpma
+217|Diskte gölgelendirici önbelleği
+218|Eşzamansız gölgelendirici derleme
+219|Açık (varsayılan): bir efekt ilk kez göründüğünde oyun takılmaz; efekt biraz sonra belirebilir. Kapalı: oyun gölgelendiriciyi bekler (kısa bir takılma, ilk kareden doğru görüntü)
+221|Bulanıklığı kaldır
+222|İki pencere (iki monitör)
+223|Diğer ekran kendi penceresinde: onu öbür monitöre sürükle. Ana pencere hızlı kalsın diye 60 FPS gösterir. F11 etkin pencereyi tam ekran yapar
+224|Ekran düzeni
+225|Her pencerede bir ekran
+226|EKRAN DÜZENİ  ·
+227|Düzenleyiciyi açar: ekranları fareyle sürükle, tekerlekle boyutlandır; Enter kaydeder, Esc iptal eder. Alt ekran üst ekranın üzerinde durabilir (yüzen)
+228|Bu ekran düzenini kullanır.
+229|Alt ekranın opaklığı
+230|Özel düzende, alt ekran üst ekranın üzerindeyken
+231|Tek ekran (Alola PC)
+232|TEK EKRAN: HÂLÂ DENEYSEL
+233|Bu görünüm hâlâ test ediliyor ve küçük ya da büyük hatalara yol açabilir. Bir sorun olursa buradan kapatman yeterli.
+234|Alt ekran, oyun gerek duyduğunda görünür (savaşlar, menüler), yalnızca harita varken gizlenir. Göz atmak için E'yi (kontrolcüde LT) basılı tut; kontrolcüde sağ çubuk alt ekrandaki imleci hareket ettirir, RT dokunur
+235|Rotom mini haritası
+236|Tek ekranla: yürürken Rotom'un ekranı (harita, konuşma ve sorular) üst köşede küçük kalır; tıklanabilir
+237|Bu sahneyi özelleştir
+238|Şu anki sahne için iki ekranı istediğin gibi yerleştir; Tek ekran, o sahne her göründüğünde bunu kullanır
+239|Bu sahnenin katmanı
+240|üst ekran önde
+241|alt ekran önde
+242|Biri diğerini kapatınca hangi ekran önde olsun
+243|Bu sahnede gizle
+244|Ekranlardan birini yalnızca bu sahnede gizler
+245|Bu sahneyi geri al
+246|Sahne varsayılana döndü
+247|Bu sahne için Tek ekranın varsayılan düzenine döner
+248|Gerçek 16:9 (daha geniş sahne)
+249|Üst ekran 16:9 olur ve yanlarda DAHA FAZLA sahne gösterir (oyun daha geniş bir görüntü çizer), esnetme yoktur. Oyunun arayüzü (yazı, menüler) biraz daha geniş görünebilir.
+250|Ekranları değiştir
+251|Dikey ekranlar
+252|Dikey ekranlarda kare üretici durur
+253|En boy oranı (tek ekran)
+254|Büyük ekranın boyutu
+255|Küçük ekranın yeri
+256|Ekranlar arası boşluk
+257|Arka plan rengi
+258|FPS göster
+259|Tam ekran
+260|Kenarlıksız (önerilen)
+261|Özel kullanım
+262|Tam ekran modu
+263|Kenarlıksız: Alt+Tab anında çalışır. Özel kullanım: monitör yalnızca oyuna aittir (bazı PC'lerde gecikmeyi azaltabilir); girip çıkarken ekran yanıp söner
+264|Yer ve boyut
+265|Gerçek 16:9
+266|TEMEL
+267|İki pencere
+268|En boy oranı
+269|TEK EKRAN (DENEYSEL)
+270|Ses düzeyi (+ / -)
+271|Arka plandayken sesi kapat
+272|Başka bir program kullanırken ses çıkmaz (oyun çalışmaya devam eder)
+273|Hızlandırırken sesi kapat
+274|Tab açıkken hızlandırılmış ses çıkmaz
+275|Sistem varsayılanı
+276| (bağlı değil)
+277|Ses çıkışı
+278|Oyun sesinin çıktığı yer (kulaklık, hoparlör, TV...). Hemen değişir
+279|Mikrofon
+280|Alola oyunları neredeyse hiç kullanmaz. Gerçek = PC'nin mikrofonu (aşağıdan seç)
+281|Mikrofon aygıtı
+282|Ses öykünmesi
+283|Ses uzatma
+284|Gerçek zamanlı ses
+285|Oyun yavaşlayınca hıza uyar
+286|Yalnızca HLE
+287|Bu seçenek yalnızca ses öykünme modu HLE iken çalışır (aşağıda)
+288|Ses öykünme modu
+289|Şu sürüme güncelle:
+290|Oyunu kapatır (Çık gibi: o seçenek açıksa otomatik durumu kaydeder) ve başlatıcıyı açar; başlatıcı önce kayıtları yedekler, sonra tek tıkla günceller
+291|Sınırsız
+292|Hız sınırı
+293|Hızlandırma hızı
+294|Hızlandırırken çözünürlük
+295|Hızlandırmayı yüksek çözünürlük sınırlar: 2x ile ~%260, 1x ile ~%350
+296|Hızlandır
+297|Aç/kapat
+298|Basılı tutunca
+299|Savaşları kendiliğinden hızlandır
+300|Savaşlarda oyun hiçbir şeye basmadan hızlandırılmış çalışır
+301|Yalnızca savaşlarda hızlandır
+302|Hızlandırma tuşu yalnızca savaşlarda çalışır
+303|Öykünülen CPU hızı
+304|%100 üstü oyundaki yavaşlamaları giderir; hatalara yol açabilir
+305|Menü açıkken duraklat
+306|Kapalı: oyun menünün arkasında çalışmaya devam eder ve her değişiklik (ses, görüntü) hemen görünür
+307|Geri sar
+308|Oynarken bellekte noktalar saklar; tuş son noktaya döner (daha geri gitmek için yeniden bas). Her nokta oyunu ~0,2 sn durdurur ve ~25 MB kullanır
+309|2 sn'de bir
+310|5 sn'de bir
+311|10 sn'de bir
+312|Geri sarma noktaları
+313|Sık olursa daha hassas geri döner ama her nokta oyunu bir an durdurur
+314|30 sn geriye
+315|1 dk geriye
+316|2 dk geriye
+317|Ne kadarı saklansın
+318|Bellek: (saniye / aralık) x ~25 MB (5 sn'de bir 1 dk = ~300 MB)
+319|Çıkarken durumu kaydet
+320|Oyun kapanınca "otomatik" yuvasına bir durum kaydedilir (Ana sayfa sekmesi). Oyun içinde kaydetmenin yerini tutmaz
+321|Kaldığın yerden devam et
+322|Açılışta, oyun başladıktan birkaç saniye sonra otomatik durumu yükler
+323|Arka plandayken duraklat
+324|Başka bir program kullanırken oyun durur (sesi de kesilir), penceresine tıklayınca devam eder
+325|Normalin üstünde
+326|Yüksek
+327|İşlem önceliği
+328|PC başka işlerle meşgulken (tarayıcı, Discord) yüksek öncelik yardımcı olur; diğer programlar biraz yavaşlayabilir
+329|Bağlı: profilin oyunu ve sahneyi gösterir (keşifte / savaşta)
+330|Discord uygulama kimliği eksik (config.ini içindeki discord_id)
+331|Discord uygulama kimliğini reddetti (config.ini içindeki discord_id)
+332|Discord açık değil (15 sn'de bir yeniden dener)
+333|Bağlanıyor...
+334|Discord (ne oynadığını göster)
+335|Ayrıntılı günlük (sorun bildirmek için)
+336|Oyun bir sonraki açılışında geçerli olur
+337|Her şeyi log klasöründeki bir dosyaya yazar: saniye saniye FPS ve takılmalar, çökmeler (minidump ile), oyuna bağlanan programlar, tuşlar ve değişen seçenekler. F12 o anı işaretler. Yeniden açınca geçerli olur
+338|Günlük klasörünü aç
+339|New 3DS modu
+340|HIZ
+341|AÇILIŞ VE KAPANIŞ
+342|Performans
+343|Ayrıntılı günlük
+344|Sorun bildirme
+345|Oyunun belleğinden canlı okunur: hikâyede gerçekleştiği anda görünür.
+346|İlerlemeyi okumak için oyunun kaydı yüklemesi bekleniyor.
+347|Alola yolculuğun
+348| Normal: yolculuğun başı. İleri: hikâyenin ortası ve sonu. Efsanevi: büyük anlar. Alola Ustası: geri kalanların hepsi.
+349|Bu oyunun tüm başarımlarını gösterir.
+350|Yalnızca açtıkların, tarihleriyle.
+351|Yalnızca kalanlar, ne kadar ilerlediğinle birlikte.
+352|Meydan okumalar: %100'ün ve Alola Ustası'nın dışındaki ekstralar.
+353|Meydan okumalar (ekstra)
+354|Henüz yok: ilki yolculuğun tam başında gelir.
+355|Kalan yok: hepsini açtın!
+356|SEÇENEKLER
+357|Başarım bildirimleri
+358|Tam: bildirim ve her zorluğun sesi. Sessiz: yalnızca bildirim, ses yok. Kapalı: hiçbir şey görünmez (başarımlar yine açılır).
+359|Tam
+360|Sessiz
+361|Her zorluğun sesini dinle
+362|Ses:
+363|Her tıklamada bir zorluğu çalar (Normal, İleri, Efsanevi, Usta). Kendi seslerini kullanmak için conquista_normal.wav, conquista_avancado.wav, conquista_lendario.wav ve conquista_mestre.wav dosyalarını oyun verilerinin sons\ klasörüne koy ve oyunu yeniden aç.
+364| veya
+365| menüyü açar  ·
+367|Bağlı kontrolcü
+368|Tuş simgeleri
+369|Tuşların nasıl gösterileceği: bağlı kontrolcü gibi (Otomatik), Xbox, PlayStation veya Nintendo. Yalnızca çizim değişir, tuşların işlevi değişmez.
+370|Dokunmatik yüzey dokunma olarak (PS4 / PS5)
+371|DualShock 4 / DualSense dokunmatik yüzeyi alt ekrana dokunur: parmağın yüzeydeki yeri = ekrandaki nokta
+372|  (bulundu)
+373|  (bu kontrolcüde yok)
+374|Jiroskop
+375|Oyunun 3DS jiroskobunu kullanan bölümleri için (Poké Finder gibi). Kontrolcü sensörü: kontrolcüyü oynatmak = 3DS'i oynatmak (PS4, PS5, Switch). Sağ çubuk: çubuk 3DS'i eğer (Xbox gibi sensörsüz kontrolcüler için)
+376|Kontrolcü sensörü
+377|Çubuk ölü bölgesi
+378|Karakter yürümeden önce çubuğun ne kadar eğilmesi gerektiği. Düşük = daha erken tepki; yüksek = yıpranmış çubuğu (kayma) yok sayar
+379|3DS tuşları
+380|bir tuşa bas…
+381|Enter, sonra kontrolcü tuşu  ·
+382| veya Esc iptal eder
+383|Varsayılan kontrolcü tuşlarını geri yükle
+384|Kontrolcü tuşları geri yüklendi
+385|Kısayollar
+386|bir tuşa bas…
+387|Enter, sonra tuş (Esc iptal eder). Esc ve F1 her zaman menüyü açar
+388|Varsayılan kısayolları geri yükle
+389|Kısayollar geri yüklendi
+390|Ekran düzenleyici tuşları
+391|Fotoğraf modu tuşları
+392|Enter, sonra tuş (Esc iptal eder). Bu modda zaten kullanılan bir tuş bununla yer değiştirir. Esc her zaman iptal eder / çıkar
+393|Düzenleyici tuşlarını geri yükle
+394|Fotoğraf modu tuşlarını geri yükle
+395|Tuşlar geri yüklendi
+396|Klavye
+397|Varsayılan tuşları geri yükle
+398|Tema
+399|Koyu (ay)
+400|Açık (güneş)
+401|Açık: güneşli krem. Koyu: aylı gece mavisi.
+402|Vurgu rengi
+403|Başlığın, seçili sekmenin ve seçili seçeneğin çerçevesinin rengi.
+404|Menünün arkasındaki oyun
+405|Menünün çevresinde oyunun ne kadarının görüneceği.
+406|Menü boyutu
+407|Daha büyük veya daha küçük menü yazısı ve düğmeleri
+408|Menü animasyonları
+409|Menü yavaşça belirir ve sekmeler arasında kayar.
+410|Dil / Language
+411|PC'de Pokémon Sun, Moon, Ultra Sun ve Ultra Moon: oyunun kodu, kendi kopyandan, PC'nde C'ye çevrilir.
+412|PROJE HABERLERİ
+413|Seçmek gönderiyi GitHub'da açar.
+414|Tüm gönderiler
+415|Projenin GitHub'daki tartışmalarını açar: fikirler, sorular ve haberler.
+416|EMEĞİ GEÇENLER
+417|Çekirdek
+418|3DS sistemini (ses, grafik, dosyalar) yöneten emülatör. Sitesini açar.
+419|Menü yazı tipleri
+420|Metin için Nunito, başlıklar için Anton; Google Fonts'tan.
+421|Kod
+422|Proje açık kaynaklıdır (GPLv2+). Sayfasını açar.
+423|KLASÖRLER VE DOSYALAR
+424|Veri klasörünü aç
+425|Ayarlar, kayıtlar, durumlar, ekran görüntüleri ve günlükler.
+426|Hileler (Gateway)
+427|* HİLELER (Gateway biçiminde kodlar)/n*/n* Her hileyi bu dosyanın sonuna, baştaki yıldız olmadan, şöyle yapıştır:/n*/n*     [Hilenin adı]/n*     *citra_enabled/n*     12345678 90ABCDEF/n*/n* *citra_enabled satırı hileyi açar. O satır olmazsa hile kapalı kalır./n* Her kod 8 karakter, bir boşluk ve 8 karakter daha içerir./n* Yıldızla başlayan satırlar nottur./n* Kaydettikten sonra oyunu kapatıp yeniden aç. Önce kaydının bir kopyasını al./n/n
+428|Bu oyunun hile dosyasını açar, içinde açıklaması var. Oyunu kapatıp yeniden açınca geçerli olur.
+429|Pokémon; Nintendo, Game Freak ve The Pokémon Company'nin ticari markasıdır. Resmî olmayan, onlarla bağlantısı bulunmayan bir projedir. Oyun dahil değildir: kendi kopyanı kullan.
+430|Yeniden başlatma gerekli
+431|GELİŞMİŞ
+432|Geri
+433|Sekmenin ilk görünümüne döner.
+434|KARARSIZ
+435|DENEYSEL
+436|YENİ
+437| /
+438| başarım
+439|Son:
+440|İlki yolculuğun tam başında gelir.
+441|Oyunun kaydı yüklemesi bekleniyor...
+442|Ek meydan okumalar:
+443|Kilitli
+444|GitHub'da yeni gönderi
+445|BAŞARIM
+446|AÇILDI
+447|İLERLEME
+448|HÂLÂ KİLİTLİ
+449|Ek meydan okuma: %100 veya Alola Ustası için gerekmez.
+450|Hikâyeyi oynadıkça olur: bildirim hemen görünür.
+451|BU SEÇENEK HAKKINDA
+452|Burada:
+453|Varsayılan:
+454|  varsayılana dön
+455|Kısayol:
+456|oyun arkada duraklatıldı
+457|Sürükle = ekranı taşı  ·  Tekerlek = boyut  ·  Ctrl + tekerlek = ince boyut
+458| = 1 piksel taşı (
+459|: 10)  ·
+460| = hangi ekranı taşıdıkları
+461| = yatayda ortala  ·
+462| = dikeyde ortala
+463| = alt ekranın opaklığı  ·
+464| = farenin altındaki ekran pencereyi doldurur
+465| + alt ekranda sürükle = yalnızca o bölümü göster  ·
+466| = yeniden tüm ekran
+467| = hangi ekran önde  ·
+468| = ekranlardan birini gizle
+469| = kaydet  ·  Esc = iptal  ·
+470| = bu listeyi kapat
+471|Bu tuşların hepsi Kontroller > Ekran düzenleyici tuşları bölümünden değiştirilebilir
+472|DÜZENLEYİCİ KONTROLLERİ
+473|Ekranları fareyle sürükle · tekerlek = boyut · F1 = tüm kontroller · Enter kaydeder · Esc iptal eder
+474|Sahne:
+475|C = katman (
+476|üst önde
+477|alt önde
+478|O = gizle (
+479|alt ekran
+480|üst ekran
+481|FOTOĞRAF MODU
+482| Yakınlaştırma
+483|Tekerlek: yakınlaştır
+484|  Arayüzü göster
+485|  Arayüzü gizle
+486|  Fotoğraf çek
+487| hareket ·
+488| yukarı/aşağı ·
+489| hızlı ·
+490| veya sağ tuş döndür ·
+491| oyun kamerası ·
+492|/Esc çık
+493|ALOLA USTASI
+494|Tüm başarımlar açıldı:
+495|Başarımlar açıldı!
+496|  ·  başarım açıldı
+497| başarım, oyundaki ilerlemen sayesinde
+498|BİLDİRİM
+499|Düzeni Tek ekran seçer: Ekran > Tek ekran bölümünden kapat
+500|Yeni sürüm
+501| hazır: Esc > Sistem > Güncelle
+502|Oyun zaten çalışıyor (görev çubuğuna bak). Açık olan pencereyi kullan.
+503|Pencere oluşturulamadı:
+504|Bu ROM şifreli. Şifresi çözülmüş kendi kopyanı (konsolundan alınmış) kullan.
+505|ROM biçimi desteklenmiyor.
+506|ROM yüklenemedi (hata
+507|Uyarı: bu ROM Pokémon Sun, Moon, Ultra Sun veya Ultra Moon'a benzemiyor
+508|Uyarı: bu ROM şu oyuna benzemiyor: Pokémon {PORTE_GAME_LETTER}
+509|Ekran kartı oyun ekranını başlatamadı (Vulkan). Ekran kartı sürücüsünü güncelle ve oyunu yeniden aç.
+510|Kayıt, başlatıcı tarafından geri yüklendi: oyun ondan başlıyor (otomatik durum korundu)
+511|Kaldığın yerden devam ediliyor
+512|Öykünme durdu (hata 99): test
+513|Durum 3  ·
+514|Ses çıkışı başarısız oldu: Windows'un varsayılan çıkışı kullanılıyor
+515|Kayıtlı durum kullanılamadı
+516|Öykünme durdu (hata
+517|Savaşta
+518|Alola'yı keşfediyor
+519|Hızlandırılıyor
+520|geçersiz bellek erişimi
+521|yığın taşması
+522|zorla durduruldu (güvenlik denetimi)
+523|bozuk bellek
+524|CPU'nun desteklemediği komut
+525|sıfıra bölme
+526|yakalanmamış C++ istisnası
+527|hata ayıklama durması (abort)
+528|bellek yetersiz
+529|beklenmeyen hata
+530|Alola PC raporu
+531|GitHub'a gönder/nGünlüklerle bir rapor (.zip) oluşturur, doldurulmuş GitHub sayfasını açar ve oraya sürükleyebilmen için dosyayı gösterir.
+532|Yalnızca raporu kaydet/n.zip dosyasını masaüstünde oluşturur ve klasörünü açar.
+533|Kapat
+534|Çökme bellek dosyasını (.dmp) ekle: hatayı bulmaya çok yardımcı olur ama PC'ndeki klasör adlarını içerebilir
+535|Oyunun günlükleri PC'nde kalır: <a href="log">günlük klasörünü aç</a>
+536|Teknik ayrıntılar
+537|Ayrıntıları gizle
+538|Evet = GitHub'a gönder   ·   Hayır = yalnızca raporu kaydet
+539|(tanımlanamadı)
+540|yer:
+541|Olamaz, Alola PC çöktü!
+542|Oyun bir hata yüzünden durdu:
+543|Oyun beklenmeyen bir hata yüzünden kapandı.
+544|Ekran kartının belleği tükenmiş gibi görünüyor. İç çözünürlüğü (Grafik) düşürmek genellikle sorunu çözer./n/n
+545|Oyunda kaydettiklerin yerinde duruyor; yalnızca son kayıttan sonraki ilerleme kaybolmuş olabilir./n/nBunu doğrudan GitHub'a göndermek ister misin? Böylece geliştirici bu hatayı sonraki sürümlerde düzeltebilir.
+546|, yer:
+547|**Oyun çöktüğünde ne yapıyordun?**/n(buraya yaz: yürürken, savaşta, bir menüde, ne kadar süre sonra...)/n/n**Hep aynı yerde mi oluyor?**/n(evet / hayır / emin değilim)/n/n
+549|Oyun
+550|Sürüm
+551|Hata
+552|📎 .zip oluşturulamadı: oyunun log klasöründeki dosyaları (porte_*.txt ve azahar_log.txt) buraya sürükle.
+553|📎 Bu sayfanın yanında açılan klasördeki şu dosyayı bu kutuya sürükle: "
+554|".
+555|Güncellemeden önce oyunu kapat.
+556|Yeni sürümün zip dosyasını indir ve içindeki Instalador.exe'yi aç: bu klasörü günceller.
+557|/n/nGüncellensin mi? Yükleyici açılacak, yeni sürümü indirecek, kayıtlarını yedekleyecek ve dosyaları değiştirecek. Kayıtların kalır.
+558|Güncelle
+559|Yükleyici açılamadı.
+560|Henüz yedek yok:
+561| (Kayıtlar > Otomatik yedek açıksa oyun her açılışta bir tane alır).
+562|   ·   güncellemeden önce
+563|   ·   geri yüklemeden önce
+564|Bir kaydı geri yüklemeden önce oyunu kapat.
+565|Şu oyunun kaydı geri yüklensin mi:
+566|, tarih:
+567|/n/nÖnce şu anki kayıt yedeklenir (geri dönebilirsin).
+568|Kaydı geri yükle
+569|Bu yedek boş veya hasarlı: şu anki kayda dokunulmadı.
+570|Şu anki kayıt saklanamadı (disk dolu veya klasör izni yok mu?): hiçbir şey geri yüklenmedi.
+571|Kayıt geri yüklendi:
+572|Kayıt geri yüklenemedi.
+573|Raporu oluşturmadan önce oyunu kapat (yoksa yeni oturumun günlükleri çökmeninkilerle karışır). Bildirim kalır.
+574|Çökme zamanı okunamadı: rapora yalnızca en yeni günlük girer.
+575|Çökme bellek dosyası da (.dmp) eklensin mi?/n/nHatayı bulmaya çok yardımcı olur ama o andaki oyun belleğinin parçalarını içerir (klasör adları ve PC'ndeki başka veriler olabilir). Eklenmezse raporda yalnızca günlükler ve ayarlar bulunur.
+576|Rapor
+577|Rapor masaüstüne kaydedildi (
+578|). Geliştiriciye gönder (GitHub > Issues).
+579|Rapor oluşturulamadı (masaüstüne yazılabiliyor mu?). Bildirim kalır: daha sonra yeniden dene.
+580|Oyun programı
+581|Bu klasörde PokemonUltraMoon-Recomp.exe eksik: yeniden kur veya güncellemeyi yeniden kopyala. Bir antivirüs silmiş olabilir.
+582|: yerel kodu eksik (kurulum yarıda kalmış). Bu oyunu yeniden kur.
+583|: yerel kodu başka bir sürüme ait ve yeniden derlenmeli (birkaç dakika, ROM gerekmez). Oyna'ya tıkla veya yükleyiciyi aç.
+584|: kurulu (1.0 olarak çalışır: bu kurulumda 1.2 için yerel kod yok; burada kullanmak için yükleyicide .cia dosyasını seç)
+585|: oyun dosyası çok küçük. Bu oyunu yeniden kur.
+586|: kurulu
+587|: ROM'dan
+588|: hatırlanan ROM artık yok (taşındı mı?). "ROM aç…" seçeneğini kullan.
+589|Kurulu oyun yok: "Oyun kur…" seçeneğini kullan.
+590|Kontrolcü simgeleri
+591|Kontrolcü simgeleri eksik (icones_controle klasörü): oyun 3DS tuşlarını gösterir. Almak için yeniden kur.
+592|Vulkan, Windows'ta kurulu
+593|Vulkan yok: ekran kartı sürücüsünü güncelle (NVIDIA, AMD veya Intel).
+594|Klasöre yazılabiliyor
+595|Bu klasöre yazılamıyor (Program Files mı?): başka bir yere kur, örn. C:\Users\<sen>\Pokemon Alola PC.
+596|Boş disk alanı: %.1f GB
+597| (az: yer aç)
+598|Windows'un tar.exe dosyası yok: otomatik güncelleme ve rapor çalışmaz (Windows 10 1803 veya üstü gerekir).
+599|Her şey yolunda!/n/n
+600|Sorunlar bulundu:/n/n
+601|/nGerisi yolunda:/n/n
+602|/nBaşlatıcı sürümü:
+603|Kurulumu denetle
+604|Bu klasörde bulunamadı:
+605|.
+606|Oyun başlatılamadı (hata
+607|3DS ROM (*.3ds;*.cci;*.cxi)/0*.3ds;*.cci;*.cxi/0Tüm dosyalar/0*.*/0
+608|Pokémon Sun, Moon, Ultra Sun veya Ultra Moon ROM'unu seç (şifresi çözülmüş)
+609|Bu ROM Pokémon Sun, Moon, Ultra Sun veya Ultra Moon değil (ya da şifreli).
+610|Gölgelendirici ön derlemesinin bitmesini bekle (veya Gölgelendiriciler sayfasında durdur).
+611|Bu klasörün güncellemesi yarıda kesildi ve henüz bitmedi (dosyalar saklandı). Oyunu ve antivirüsü kapatıp başlatıcıyı yeniden aç; sürerse yükleyiciyi aç.
+612|Güncelleme bekliyor
+613|Bu sürüm yerel kodu yeniden derlemeli:
+614| (birkaç dakika, ROM gerekmez; kayıtların kalır)./n/nBunun için yükleyici şimdi açılsın mı?
+615| kurulu değil: "Oyun kur…" veya "ROM aç…" seçeneğini kullan.
+616|Instalador.exe bulunamadı (indirdiğin paketin klasöründen doğrudan aç).
+617|Yükleyici açılamadı (bu test sürümü Python gerektirir).
+618|Yükleyici açıldı. Bitince başlatıcıyı kurduğun klasörden aç.
+619|Eksik: yeniden kur
+620|Yeniden derlenmeli (Oyna'ya tıkla)
+621|Kurulu · %.2f GB
+622|Kurulu · 1.2 ·
+623|Kurulu · 1.0 ·
+624|ROM'dan:
+625|Kurulu değil
+626|Oyun bir hatayla durdu
+627|Oyun kendiliğinden kapandı
+628|Zaman:
+629|. Rapor, düzeltilmesine yardımcı olur.
+630|Raporu kaydet
+631|Şimdi değil
+632|Güncelleniyor…
+633|Sürüm
+634| hazır. Kayıtların kalır.
+635|Güncelleme var
+636|Yeni ekran kartı sürücüsü
+637|Oyun takılmasın diye gölgelendiricileri önceden derle.
+638|Önceden derle
+639|DAHA AZ TEST EDİLDİ
+640|  ·  daha az test edildi: öncelik Ultra Sun ve Ultra Moon
+641|Oyunların
+642|Oyun her açılışta (Kayıtlar > Otomatik yedek), başlatıcı da her güncellemeden önce kaydı yedekler. Geri yüklerken önce şu anki kayıt yedeklenir.
+643|.
+644|Geri yükle
+645|%d - %d / %d yedek · fare tekerleği veya Page Up / Page Down ile kaydır
+646|Sorunlar bulundu
+647|Her şey yolunda
+648|Her birinin çözümü aşağıda.
+649|Kurulum eksiksiz.
+650|Yeniden denetle
+651|%d - %d / %d öğe · fare tekerleği veya Page Up / Page Down ile kaydır
+652|Resmî olmayan, kâr amacı gütmeyen bir proje. Oyundan hiçbir şey içermez: kendi ROM'unu kullanırsın.
+653|Veri klasörü
+654|Kayıtlar, ayarlar, durumlar, ekran görüntüleri ve günlükler
+655|Aç
+656|Kaynak kodu ve hata bildirimi
+657|Emeği geçenler
+658|Çekirdek: Azahar (GPLv2+). Birlikte gelen derleyici: GCC / MinGW-w64. Yazı tipleri: Segoe UI (Windows).
+659|RecompLauncher tarafından güncellenir
+660|Bu kurulum yeni sürümleri RecompLauncher üzerinden alır.
+661|Yeni sürüm var:
+662|Yükleyici açılır, yeni sürümü indirir, kayıtları yedekler ve dosyaları değiştirir. Sonunda Başlatıcıyı aç'a tıkla.
+663|Güncellemeler aranıyor…
+664|Yayımlanan sürümler GitHub'a soruluyor.
+665|En son sürümü kullanıyorsun
+666|Son denetim: bugün,
+667|Güncellemeler aranamadı
+668|GitHub yanıt vermedi. Bağlantını denetle ve yeniden dene.
+669|Güncellemeleri ara
+670|Bu oturumda henüz denetlenmedi.
+671|İndir ve kur
+672|Güncellemeleri ara
+673|Kurulu sürüm
+674|Oyun, başlatıcı ve yükleyici her zaman aynı sürümdedir
+675|Başlatıcı açılınca güncellemeleri ara
+676|Yalnızca daha yeni bir sürüm olup olmadığını sorar: seninle ilgili hiçbir şey gönderilmez.
+677|Sürüm notları
+678|Her sürümde nelerin değiştiği, GitHub'da
+679|Elle güncelle
+680|Yeni sürümün zip dosyasını indir, çıkar ve Instalador.exe'yi aç: bu kurulumu kendisi bulur.
+681|Görünüm
+682|Açık, koyu veya Windows ile aynı
+683|Sistem
+684|Açık
+685|Koyu
+686|Dil
+687|Oyun ve yükleyici de bunu kullanır
+688|Oynarken
+689|Oyun başlayınca başlatıcıyı kapat
+690|Kapalı: başlatıcı yalnızca küçülür ve görev çubuğunda kalır
+691|Gizlilik
+692|Anonim veriler
+693|Yalnızca sürüm, hangi oyun olduğu ve 1.0 mı 1.2 mi çalıştığı, en fazla günde bir kez. Kişisel hiçbir şey yok.
+694|Enter oynatır  ·  oklar seçer  ·  oynamak için oyuna çift tıkla  ·  oyunda Esc menüyü açar
+695|Anonim veri göndermek ister misin? Her şeyin planlandığı gibi çalışıp çalışmadığını anlamaya yardımcı olur. Yalnızca senin onayınla yapılır.
+696|Oyun başlayınca, en fazla günde bir kez gönderilir: yalnızca sürüm, dört oyundan hangisi olduğu ve 1.0 mı 1.2 mi çalıştığı. Kişisel hiçbir şey yok. Sonradan Ayarlar'dan değiştirebilirsin.
+697|Evet
+698|Hayır
+699|Seçimin kaydedilemedi (veri klasörü izni yok mu?). Ayarlar'da yeniden dene.
+700|Teşekkürler! Anonim veriler açık (Ayarlar'dan değiştirebilirsin).
+701|Anonim veriler kapalı: hiçbir şey gönderilmez.
+702|Seçimin kaydedilemedi (veri klasörü izni yok mu?): hiçbir şey değişmedi.
+703|Anonim veriler açık.
+704|Mod listesi yeniden okundu.
+705|Kurulum denetlendi.
+706|Haberler şu anda alınamadı (internet yok mu?): sonuncular gösteriliyor.
+707|Windows'un Direct2D bileşeni başlatılamadı.
+708|Bu modun içinde romfs klasörü yok (ModAdı\romfs\...): oyun onu okumaz.
+709|Mod listesi kaydedilemedi.
+710|Modlar değişti: oyun bir sonraki açılışında geçerli olur.
+711|İstediğin kadar mod aç. İkisi aynı dosyayı değiştirirse üstteki kazanır. Hiçbir şey kopyalanmaz: oyun açılırken modları birleştirir, değişiklikler bir sonraki açılışta geçerli olur.
+712|Mod klasörü
+713|Yeniden oku
+714|Henüz mod yok:
+715|. Her modu, içinde kendi romfs klasörüyle birlikte mods klasöründe ayrı bir klasöre koy (ModAdı\romfs\...).
+716|Kod modu: burada çalışmaz (oyunun kodu yeniden derlenmiştir)
+717|Modun içinde romfs klasörü eksik
+718|Listede %d.  ·  %d dosya%ls
+719| dosyayı üstteki bir mod geçersiz kılıyor
+720|Kapalı  ·  %d dosya
+721|%d - %d / %d mod · fare tekerleğiyle kaydır
+722|Oyunun ekran görüntüleri (F12) ve fotoğraf modu resimleri (F9). Açmak için birine tıkla.
+723|Ekran görüntüsü klasörü
+724|Henüz ekran görüntüsü yok. Oyunda F12'ye bas (veya Esc > Ana sayfa > Ekran görüntüsü).
+725|%d ekran görüntüsü  ·  sayfa %d / %d
+726|Bu sürümde neler değişti:
+727|GitHub'da gör
+728|Aranıyor…
+729|Yeniden ara
+730|Bu sürümün notları GitHub'da aranıyor…
+731|Bu sürümün notları henüz gelmedi (internet yok ya da sürüm henüz yayımlanmadı).
+732|Duyurular
+733|Tüm tartışmalar
+734|Duyurular aranıyor…
+735|Şimdilik duyuru yok.
+736|Harici
+737|Tümleşik (PC'nin belleğini paylaşır, daha yavaş)
+738|Diğer
+739| · önerilen
+740|Oyun hangi ekran kartını kullansın?
+741|Bu PC'de birden fazla var. Harici kart en güçlüsüdür; tümleşik grafik pili korur ama oyunu yavaşlatır.
+742|Daha sonra oyunda değiştirebilirsin: Grafik > Ekran kartı.
+743|Ön derlemeden önce oyunu kapat (aynı dosyaları kullanıyor).
+744|Oyun ön derleme için başlatılamadı (hata
+745|Gölgelendiriciler önceden derleniyor:
+746|Henüz hiçbir oyunun kayıtlı gölgelendiricisi yok: önce biraz oyna.
+747|Durduruluyor…
+748|Tamamlandı, süre:
+749|. Bu ekran kartı için her şey hazır.
+750|Bitmeden durduruldu (yapılanlar saklandı).
+751|Çok uzun sürdü ve durduruldu. PC daha az meşgulken yeniden dene.
+752|Gölgelendirici önbelleği oyunun menüsünde kapalı (Grafik > Gelişmiş).
+753|Oyun gölgelendiricileri yükleyemedi. Yeniden dene.
+754|Oyun zaten açıktı: kapatıp yeniden dene.
+755|Oyun yüklenemedi (Kurulumu denetle bölümüne bak).
+756|Oyun bir hatayla kapandı (kod
+757|Ön derlemenin bitmesini bekle.
+758|Önce oyunu kapat (bu dosyaları kullanıyor).
+759|Bu oyunun henüz kayıtlı gölgelendiricisi yok.
+760|Gölgelendirici önbelleğini kaydet
+761|Zip oluşturulamadı (klasör izni yok mu?).
+762|Önbellek dışa aktarıldı:
+763|Şu oyunun gölgelendirici önbelleği silinsin mi:
+764|/n/nYalnızca oyun garip görüntüler gösteriyorsa veya açılırken kapanıyorsa kullan. Her efektin ilk görünüşünde yeniden takılır. shaders\backup içinde bir kopya saklanır.
+765|Gölgelendirici önbelleğini temizle
+766|Kopya saklanamadı: hiçbir şey silinmedi.
+767|Önbellek silindi (kopyası shaders\backup içinde).
+768|Alola PC'nin dışa aktardığı gölgelendirici zip'ini seç
+769|Bu zip okunamadı.
+770|Bu zip, gölgelendirici önbelleği olamayacak kadar büyük.
+771|Bu zip açılamadı.
+772|Zip içindeki bir dosya hasarlı: hiçbir şey değiştirilmedi.
+773|Bu önbelleğin oyunu:
+774|. Onu kendi satırından içe aktar.
+775|Bu zip'te Alola PC gölgelendirici önbelleği yok.
+776|Şu anki önbelleğin kopyası saklanamadı: hiçbir şey değiştirilmedi.
+777|Dosyalar kopyalanamadı (shaders\backup içindeki yedeği kullan).
+778|İçe aktarıldı:
+779| gölgelendirici.
+780|/n/nŞimdi önceden derlensin mi? O zaman oyun bu ekran kartı için her şey hazır açılır.
+781|Gölgelendirici içe aktar
+782| · sürücü
+783|Vulkan'a sorulamadı
+784|soruluyor…
+785|Oyunun başı takılmasın diye önceden derle.
+786|Hepsini önceden derle
+787|Oyun kullandığı her gölgelendiriciyi saklar ve açılışta yeniden oluşturur. Ekran kartı sürücüsü güncellenince bu iş baştan başlar: ön derleme bunu sen oynamadan önce, şimdi yapar. Hiç görmediğin bir efekt yine bir kez takılır; daha ileride olan bir arkadaşının önbelleğini içe aktarmak bunu çözer.
+788|Oyun gizli olarak açılıyor…
+789|Hazırlanıyor:
+790|Kapatılıyor ve kaydediliyor…
+791|Henüz kayıtlı gölgelendirici yok: oynadıkça oluşurlar.
+792| gölgelendirici ·
+793| · güncelleme:
+794| · bu kart için hazır
+795| · ön derleme gerekiyor
+796|Durdur
+797|Bu oyunun önbelleğini temizle (bir kopya saklanır)
+798|Gölgelendirici zip'i içe aktar
+799|Bu oyunun gölgelendiricilerini dışa aktar (senin veya bir arkadaşın için zip)
+800|Gölgelendirici klasörünü aç
+801|Dışa aktarılan zip oyun verisi içerir: yalnızca oyuna sahip olan birine ver ve asla yayımlama (GitHub bildirimlerinde de).
+802|0.5'ten eski
+803|Bu dosya açılamadı.
+804|Bu dosya bir 3DS ROM'u (.3ds) veya güncellemesi (.cia) değil.
+805|Bu .cia desteklenen bir güncelleme değil. Şimdilik: Pokémon Ultra Moon, Ultra Sun, Sun ve Moon 1.2.
+806|Bu güncelleme şifreli. Şifresi çözülmüş kopyanı kullan.
+807|Pokémon Ultra Sun 1.2 güncellemesi
+808|Pokémon Moon 1.2 güncellemesi
+809|Pokémon Sun 1.2 güncellemesi
+810|Pokémon Ultra Moon 1.2 güncellemesi
+811|Bu dosya bir 3DS ROM'u (.3ds) değil.
+812|ROM hasarlı görünüyor (ana bölümü bulunamadı).
+813|Bu ROM Pokémon Sun, Moon, Ultra Sun veya Ultra Moon değil.
+814|Bu ROM şifreli. Şifresi çözülmüş kendi kopyanı (konsolundan alınmış) kullan.
+815|instalador_motor.exe, Instalador.exe'nin yanında bulunamadı. Paketi yeniden indir ve hepsini çıkar.
+816|instalador_motor.exe ile bağlantı kurulamadı.
+817|instalador_motor.exe okunmaya başlanamadı. Diğer programları kapatıp yeniden dene.
+818|instalador_motor.exe başlatılamadı (antivirüs mü engelledi?).
+819|Güncelleme iptal edildi.
+820|GitHub'ın yanıtı:
+821|İndirilen paket eksik. Yeniden dene.
+822|İndirilen paketin sürümü yanlış. Gereken:
+823| (gelen:
+824|). Hiçbir şey kurulmadı.
+825|İndirme başarısız oldu. Bağlantını denetle ve yeniden dene.
+826|Bilinmeyen güncelleme bağlantısı: hiçbir şey indirilmedi.
+827|İndiriliyor: sürüm
+828|İndirme başlatılamadı.
+829|Bu klasörde bu paketten daha yeni bir sürüm var (
+830|). Hiçbir şey değiştirilmedi.
+831|Önce oyunun ROM'unu seç.
+832|Seçilen güncellemenin oyunu: Pokémon
+833|, ROM'un oyunu:
+834|. Aynı oyunun güncellemesini seç.
+835|Önce bu klasöre şu oyunu kur: Pokémon
+836|. Ya da ROM'unu da seç: oyun ve güncelleme birlikte kurulur.
+837|Başlıyor…
+838|İptal ediliyor…
+839|Yükleyici durdurulamadı: bitene kadar sürer (hiçbir şey yarım kalmaz).
+840|İptal ediliyor… (bu kurulumun kopyaladıkları silinir)
+841|Oyunun 1.2 güncellemesini seç (.cia, şifresi çözülmüş)
+842|Bu dosya bir ROM: onu üstteki alanda seç.
+843|Nereye kurulacak
+844|1.2 güncellemesini kur
+845|Pokémon Alola PC'yi güncelle
+846|Pokémon Alola PC'yi kur
+847|sürüm
+848|Mümkün değil
+849|Bu klasörde zaten daha yeni bir sürüm var
+850|Bu klasör zaten güncel: sürüm
+851|Bu PC'de Alola PC bulundu:
+852|
+853|İçindekiler:
+854|Güncelleme, bu klasördeki kendi oyununa uygulanır. Kayıtların kalır.
+855|"Güncelle" kurulumu denetler ve onarır.
+856|ROM gerekmez ve kayıtların kalır (önce yedeklenir).
+857|ROM seçilince oyunu da eklenir.
+858|Oyunu ROM'undan kurar (yalnızca bir kez) ve yerel kodu bu PC'de derler. Oyundan hiçbir şey içermez.
+859|Gözat…
+860|Oyun ROM'u
+861|İsteğe bağlı: başka bir oyun ekler
+862|Şifresi çözülmüş kopyan (.3ds)
+863|Seçilmedi
+864|1.2 güncellemesi (isteğe bağlı)
+865|Aynı oyunun şifresiz .cia dosyası. Olmadan oyun 1.0 kalır.
+866|Kurulum yeri
+867|Oyunun bulunduğu klasör
+868|Yeni bir klasör veya oyunun olduğu klasör
+869|Birkaç saniye sürer ve yaklaşık 300 MB boş alan ister. Yerel kod yeniden derlenecekse: birkaç dakika ve yaklaşık 2 GB.
+870|Kurulum sırasında yaklaşık 6 GB boş alan ister (sonrasında 3,6 GB). Oyun başına yaklaşık 8 dakika sürer.
+871|Güncellendi
+872|Kuruldu
+873|Kuruluyor…
+874|Ayrıntılar
+875|Kur
+876|İptal
+877|Başlatıcıyı aç
+878|Kurulum henüz bitmedi. İptal edilip kapatılsın mı?/n/n(bu kurulumun şimdiye kadar kopyaladıkları silinir; klasörde zaten olanlar olduğu gibi kalır)
+879|Yükleyici
+880|Açılamadı:
+881| (eksik veya antivirüs tarafından engellenmiş). Klasörü aç ve yeniden dene.
+882|Oyun kuruldu. Şimdi 1.2 güncellemesi.
+883|Tamamlandı. Kayıtların duruyor.
+884|Tamamlandı. Orijinal ROM'u artık kaldırabilirsin.
+885|2/2 · 1.2 güncellemesi kuruluyor…
+886|instalador_motor.exe bitmeden durdu (kod
+887|Yeni sürümün yükleyicisi açılamadı.
+888|Yükleyici — Pokémon Alola PC
+889|Derleniyor: 97 / 164 parça
+890|Yukarı taşı
+891|Aşağı taşı
+892|Sola taşı
+893|Sağa taşı
+894|Daha büyük adım (basılı tut)
+895|Okların hangi ekranı taşıdığı
+896|Yatayda ortala
+897|Dikeyde ortala
+898|Alt ekranı daha saydam yap
+899|Alt ekranı daha opak yap
+900|Farenin altındaki ekran pencereyi doldurur
+901|Hangi ekran önde
+902|Ekranlardan birini gizle
+903|Kırp (basılı tut ve sürükle)
+904|Kırpmayı kaldır
+905|Kontrol listesi
+906|Kaydet
+907|İleri git
+908|Geri git
+909|Yüksel
+910|Alçal
+911|Daha hızlı (basılı tut)
+912|Sola dön
+913|Sağa dön
+914|Yukarı dön
+915|Aşağı dön
+916|Arayüzü göster / gizle
+917|Oyunun kamerasına dön
+918|Camgöbeği
+919|Mercan
+920|Mavi
+921|Mor
+922|Yeşil
+923|Pembe
+924|Altın
+925|Ana sayfa
+926|Grafik
+927|Ekran
+928|Ses
+929|Kontroller
+930|Kayıtlar
+931|Görünüm
+932|Başarımlar
+933|Hakkında
+934|Yok
+936|Bikübik
+940|Oyuna göre
+941|Pikselli
+942|Yumuşak
+943|Yan yana
+944|Yan yana (tam)
+945|Anaglif
+946|Taramalı
+947|Ters taramalı
+948|Alt alta
+949|Tek ekran
+950|Büyük + küçük
+951|Karma
+952|Orijinal
+957|Esnet
+958|Sağ üst
+959|Sağ orta
+960|Sağ alt
+961|Sol üst
+962|Sol orta
+963|Sol alt
+964|Büyüğün üstünde
+965|Büyüğün altında
+966|Siyah
+967|Koyu gri
+968|Gece mavisi
+969|Şarap rengi
+970|Gürültü (benzetim)
+971|Gerçek mikrofon
+972|HLE (hızlı)
+973|LLE (hassas)
+974|LLE çok iş parçacıklı
+975|Aynı
+980|Sağ çubuk
+981|Alt ekrana göz at (basılı tut)
+982|Biraz
+983|Orta
+984|Çok
+985|Beta: çalışıyor ama hâlâ tamamlanıyor; hataları olabilir.
+986|Kararsız: çökebilir veya yanlış çalışabilir; kullanmadan önce oyunu kaydet.
+987|Deneysel: bir test; sonraki bir sürümde değişebilir veya kaldırılabilir.
+988|Bu sürümde yeni.
+989|Yolculuk başlıyor
+990|Alola'da resmî bir Pokémon Trainer ol
+991|İlk yakalama
+992|İlk Pokémon'unu yakala
+993|Ilima'nın sınavı
+994|Captain Ilima'nın sınavını geç (Normalium Z)
+995|Melemele büyük sınavı
+996|Kahuna Hala'yı yen ve Melemele sınavlarını tamamla
+998|Ride Pager'ı al ve Tauros'u ilk kez çağır
+999|Lana'nın sınavı
+1000|Captain Lana'nın sınavını geç (Waterium Z)
+1001|Kiawe'nin sınavı
+1002|Captain Kiawe'nin sınavını geç (Firium Z)
+1003|Mallow'un sınavı
+1004|Captain Mallow'un sınavını geç (Grassium Z)
+1005|Tam takım
+1006|Takımında 6 Pokémon bulundur
+1007|Denize açılmak
+1008|Denizi aşmak için Lapras'ı aç
+1009|Akala büyük sınavı
+1010|Kahuna Olivia'yı yen ve Akala sınavlarını tamamla
+1011|Sophocles'in sınavı
+1012|Captain Sophocles'in sınavını geç (Electrium Z)
+1013|Acerola'nın sınavı
+1014|Captain Acerola'nın sınavını geç (Ghostium Z)
+1015|Ula'ula büyük sınavı
+1016|Kahuna Nanu'yu yen ve Ula'ula sınavlarını tamamla
+1017|Yoldaş evrim geçirdi
+1018|Başlangıç Pokémon'unu son biçimine ulaştır
+1019|Havalanmak
+1020|Adalar arasında uçmak için Charizard'ı aç
+1021|Tüm binekler
+1022|Ride Pager'ın yedi bineğinin hepsini aç
+1023|Mina'nın sınavı
+1024|Captain Mina'nın sınavını geç (Fairium Z)
+1025|Vast Poni Canyon sınavı
+1026|Vast Poni Canyon sınavını geç (Dragonium Z)
+1027|Ultra Wormhole'un ötesi
+1028|İlk kez bir Ultra Wormhole'dan geç
+1029|Poni büyük sınavı
+1030|Kahuna Hapu'yu yen ve Poni sınavlarını tamamla
+1031|Kapaktaki efsane
+1032|Oyununun efsanevi Pokémon'unu yakala (Solgaleo veya Lunala)
+1033|Ultra Megalopolis'in ışığı
+1034|Ultra Necrozma'yı yen (Ultranecrozium Z)
+1035|Alola Şampiyonu
+1036|Island challenge'ı tamamla ve Pokémon League'i kazan
+1037|Bu oyunun diğer tüm başarımlarını aç
+1038|Yıldırım gibi
+1039|Bir Trainer'ı 50 saniyeden kısa sürede yen
+1040|Tek çizik bile yok
+1041|Hiçbir Pokémon'un bayılmadan bir Trainer'ı yen
+1042|Her şeye rağmen
+1043|Struggle kullanarak bir savaş kazan
+1044|Acı içinde zafer
+1045|Pokémon'larından biri zehirli, yanık, felçli, uykuda veya donmuşken bir savaş kazan
+1046|Azimli Trainer
+1047|Pokémon'larını toplam 50 seviye yükselt (meydan okuma geldiğinden beri sayılır)
+1049|Shiny bir Pokémon ile karşılaş
+1050|Yatak turu
+1051|Ilima, Guzma, Kiawe, Lana, Mallow, Olivia, Hapu ve Lusamine'in yataklarına uzan
+1052|Piruet kralı
+1053|Festival Plaza'da 100 kez dön
+1054|Malasada hayranı
+1055|Malasada Shop'ta 10 kez ye
+1057|Battle Tree'de üst üste 20 savaş kazan
+1058|Mantine Surf kralı
+1059|Tek bir Mantine Surf'te 3.000 BP topla
+1060|Solucan deliği gezgini
+1061|Bir Ultra Wormhole'da 3.000 ışık yılı veya daha fazla yol al
+1062|Ultra kalite
+1063|Kalite
+1064|Dengeli
+1065|Ultra hafif
+1066|Hepsi
+1067|Açılanlar
+1068|Kalanlar
+1069|Meydan okumalar
+1070|Oyna
+1071|ROM aç…
+1072|Oyun kur…
+1073|Oyun klasörü
+1074|Oyunlar
+1075|Kayıtlar ve yedekler
+1076|Güncellemeler
+1077|Ayarlar
+1078|Yenilikler
+1079|Modlar
+1080|Görüntüler
+1081|Gölgelendiriciler
+1082|oyun %d · %%%d
+1083| (sınır %d%%)
+1084|Ekran: %d FPS  ·  oyun: %d  ·  %d%%
+1085|  (sınır %d%%)
+1086| - ikinci ekran
+1087|3DS ROM (*.3ds;*.cci;*.cxi;*.cia)/0*.3ds;*.cci;*.cxi;*.cia/0Tüm dosyalar/0*.*/0
+1088|ROM'unu seç (şifresi çözülmüş): Pokémon
+1089|tümleşik
+1090|harici
+1092|diğer
+1093|Bu PC'de {1} de var: Grafik > Ekran kartı bölümünden değiştir
+1094|Tümleşik grafik kullanıyor gibisin ({1}). Yavaş mı? 1x-2x çözünürlük ve 30 FPS dene
+1095|Ekran kartının belleği az görünüyor ({1}). Takılıyor mu? İç çözünürlüğü düşür
+1096|Ekran kartının belleği neredeyse dolu ({1} / {2}). İç çözünürlüğü düşür
+1097|3DS ROM (*.3ds; *.cci)/0*.3ds;*.cci/0Tüm dosyalar/0*.*/0
+1098|3DS güncellemesi (*.cia)/0*.cia/0Tüm dosyalar/0*.*/0
+1099|Circle Pad yavaş
+1100|PC'ndeki oyun ROM'unu (.3ds, şifresi çözülmüş) seç ve kurmadan doğrudan ondan oyna.
+1101|Yükleyiciyi açar: oyunu ROM'undan kurar ve bu PC için hazırlar (ROM açmaktan daha hızlı çalışır).
+1102|PC'ndeki dosyayı veya klasörü seçmek için bir pencere açar.
+1103|Sürüyor: bitmesini bekle.
+m1|Kurulum iptal edildi.
+m2|İptal, dosyalar değiştirildikten sonra geldi: yarım kalmaması için kurulum tamamlanıyor.
+m3|Bu dosya bir 3DS ROM'u (.3ds) değil.
+m4|ROM hasarlı görünüyor (ana bölümü bulunamadı).
+m5|Bu ROM Pokémon Sun, Moon, Ultra Sun veya Ultra Moon değil (oyun kodu {1}).
+m6|Bu ROM şifreli. Şifresi çözülmüş kendi kopyanı (konsolundan alınmış) kullan.
+m7|Bu klasördeki oyun veya başlatıcı açık. İkisini de kapatıp yeniden dene.
+m8|Klasör güncelleme için kilitlenemedi (Windows hatası {1}).
+m9|Bu klasörde başka bir güncelleme sürüyor (başlatıcı mı?). Bitmesini bekle.
+m10|Bu klasörün önceki güncellemesi yarıda kesildi ve bitirilemedi. Oyunu ve başlatıcıyı (dosyaları tutuyorsa antivirüsü de) kapatıp yeniden dene. Hiçbir şey silinmedi.
+m11|Yükleyici paketi eksik (olmayan: {1}). Instalador.exe'yi açmadan önce paketi yeniden indir ve hepsini çıkar. Hiçbir şey değiştirilmedi.
+m12|{1} kaydı okunamadı ({2}): hiçbir şey değiştirilmedi.
+m13|{1} kaydı yedeklenemedi (disk dolu veya klasör izni yok mu?): hiçbir şey değiştirilmedi.
+m14|{1} kaydının yedeği: {2}
+m15|Bu klasördeki program zaten bu paketteki ile aynı.
+m16|Bu klasördeki program ({1}) bu paketinkinden ({2}) daha yeni: korundu.
+m17|Program kopyalanıyor: {1} / {2} dosya
+m18|Dosyalar değiştirilemedi ({1}); önceki sürüm korundu. Oyunu ve başlatıcıyı (dosyaları tutuyorsa antivirüsü de) kapatıp yeniden dene.
+m19|Dosyaların değiştirilmesi başarısız oldu ({1}) ve bazı eski dosyalar henüz geri dönmedi. Saklanıyorlar: oyunu, başlatıcıyı ve antivirüsü kapat, kurtarmayı bitirmek için yükleyiciyi (veya başlatıcıyı) yeniden aç.
+m20|Program kopyalandı.
+m21|Program {1} kopyalandı ({2} yeni veya değişmiş dosya).
+m22|Derleyici bulunamadı (yükleyicinin yanındaki "compilador" klasörü). Instalador.exe'yi açmadan önce paketi yeniden indir ve hepsini çıkar.
+m23|Oyunun kodu okunuyor...
+m24|Kod okunamadı (kod {1}):
+m25|Oyunun kodu C'ye çevriliyor (yaklaşık 1 dakika)...
+m26|Çeviri başarısız oldu (kod {1}):
+m27|Derleyici şurada başarısız oldu: {1}:
+m28|Derleniyor: {1} / {2} parça
+m29|Yerel kitaplık bağlanıyor...
+m30|Bağlama başarısız oldu:
+m31|Yerel kitaplık eksik çıktı. Yeniden kur.
+m32|Yerel kitaplık derlendi.
+m33|Yerel kitaplık derlendi:
+m34|Uyarı: masaüstü kısayolu oluşturulamadı ({1}). Oyunu kurulum klasöründeki "Pokemon Alola PC.exe" ile aç.
+m35|Yeterli boş alan yok: {1} GB ({2} GB gerekiyor).
+m36|Derleyici:
+m37|ROM beklenenden erken bitti.
+m38|Oyun kopyalanıyor: {1} / {2} GB
+m39|Oyun kopyalandı.
+m40|Oyun yerine yerleştiriliyor...
+m41|{1}, {2} dakikada hazır.
+m42|Tamamlandı!
+m43|Kurulum {1} dakikada bitti. Oynamak için: "Pokemon Alola PC"yi (masaüstü kısayolu) aç ve {2} oyununu seç.
+m44|Bu klasörde Alola PC kurulumu bulunamadı.
+m45|Kurulum bulundu: sürüm {1}, içindekiler: {2}
+m46|Bu klasördeki sürüm ({1}) bu paketten ({2}) daha yeni. Hiçbir şey değiştirilmedi.
+m47|Program kendi klasöründen onarılamaz:
+m48|Onarmak için bu sürümün paketini indir ve içindeki Instalador.exe'yi çalıştır.
+m49|Yeniden derlemek için yeterli boş alan yok: {1} GB ({2} GB gerekiyor). Hiçbir şey değiştirilmedi.
+m50|{1} yerel kodu yeniden derleniyor (kurulu oyundan)...
+m51|{1}: yeni yerel kod.
+m52|Güncelleme {1} dakikada bitti. Kayıtların duruyor.
+m53|Bu dosya bir 3DS .cia dosyası değil.
+m54|Bu dosya bir 3DS .cia dosyası değil (veya şifreli).
+m55|Bu .cia desteklenen bir güncelleme değil (program {1}). Şimdilik: Ultra Moon, Ultra Sun, Sun ve Moon 1.2.
+m56|Bu güncelleme şifreli. Şifresi çözülmüş kopyanı kullan.
+m57|Bu, güncellemenin başka bir sürümü (v{1}); desteklenen: {2} (v{3}).
+m58|Güncelleme: {1} {2}
+m59|Önce {1} oyununu (oyun ROM'u), sonra güncellemeyi kur.
+m60|Bu klasördeki program güncellemeyi kurmak için çok eski: önce Alola PC'yi güncelle.
+m61|Güncelleme oyuna kuruluyor...
+m62|Güncelleme kurulamadı (kod {1}).
+m63|Güncellemenin yerel kodu yerine yerleştiriliyor...
+m64|{1} {2}, {3} dakikada kuruldu. Kayıtların duruyor.
+m65|Masaüstünde "Pokemon Alola PC" kısayolu oluşturuldu.
+m66|Masaüstü kısayolu oluşturulamadı.
+m67|Dosya bulunamadı:
+m68|"{1}" kullanılamıyor: izin yok. Oyun veya başlatıcı açıksa kapatıp yeniden dene; değilse başka bir klasör seç (örneğin Belgeler içinde).
+m69|Dosyalar okunurken veya yazılırken hata oluştu:
+1104|Dış çizgileri kaldır
+1105|Oyunun karakterlerin ve Pokémon'ların çevresine çizdiği koyu çizgileri kaldırır
