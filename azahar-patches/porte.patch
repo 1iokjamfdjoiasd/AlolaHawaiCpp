@@ -1884,7 +1884,7 @@ index 3cead5b..4e058b7 100644
 +    color.rgb = min(color.rgb * porte_brightness, vec3(1.0));
  }
 diff --git a/src/video_core/rasterizer_cache/rasterizer_cache.h b/src/video_core/rasterizer_cache/rasterizer_cache.h
-index d90c638..d318d7e 100644
+index d90c638..aa8fec5 100644
 --- a/src/video_core/rasterizer_cache/rasterizer_cache.h
 +++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
 @@ -3,6 +3,8 @@
@@ -1931,7 +1931,7 @@ index d90c638..d318d7e 100644
          filter = new_filter;
          UnregisterAll();
      }
-@@ -116,7 +135,9 @@ void RasterizerCache<T>::TickFrame() {
+@@ -116,20 +135,65 @@ void RasterizerCache<T>::TickFrame() {
      const bool use_custom_texture_changed =
          Settings::values.custom_textures.GetValue() != use_custom_textures;
  
@@ -1942,10 +1942,18 @@ index d90c638..d318d7e 100644
          resolution_scale_factor = scale_factor;
          use_custom_textures = Settings::values.custom_textures.GetValue();
          if (use_custom_textures) {
-@@ -126,10 +147,48 @@ void RasterizerCache<T>::TickFrame() {
-     }
- }
- 
+             custom_tex_manager.FindCustomTextures();
+         }
+-        UnregisterAll();
++        // PORTE (24/12, found by the owner): fast-forward lowers the resolution and raises it back; the HD textures were
++        // thrown away each time and came back 8 per frame, so the scenery showed the game's own for ~0.5 s. They have the
++        // size of their picture, not of the resolution: when ONLY the resolution changed, they stay.
++        // (test) PORTE_RES_DESCARTA_HD=1: as it was before
++        static const bool porte_antigo = std::getenv("PORTE_RES_DESCARTA_HD") != nullptr;
++        UnregisterAll(!porte_antigo && !use_custom_texture_changed && !porte_icons_changed);
++    }
++}
++
 +// PORTE (interpolação): see the comment in rasterizer_cache_base.h
 +template <class T>
 +bool RasterizerCache<T>::PorteSurfaceAlive(SurfaceId id, u32 incarnation) {
@@ -1966,9 +1974,9 @@ index d90c638..d318d7e 100644
 +        if (tick >= since && tick < now) {
 +            tick = now;
 +        }
-+    }
-+}
-+
+     }
+ }
+ 
  template <class T>
  void RasterizerCache<T>::RunGarbageCollector() {
      const u64 resource_free_tick = runtime.GetResourceFreeTick();
@@ -1992,7 +2000,7 @@ index d90c638..d318d7e 100644
          const auto [surface_id, resource_last_used_tick] = *it;
          // Tick-values less than or equal to the current resource-tick are possibly still in-use.
          // Tick-values larger than the current resource-tick are not being utilized anymore and can
-@@ -142,6 +201,7 @@ void RasterizerCache<T>::RunGarbageCollector() {
+@@ -142,6 +206,7 @@ void RasterizerCache<T>::RunGarbageCollector() {
          RemoveFramebuffers(surface_id);
          slot_surfaces.erase(surface_id);
          it = sentenced.erase(it);
@@ -2000,7 +2008,7 @@ index d90c638..d318d7e 100644
      }
  }
  
-@@ -454,6 +514,7 @@ void RasterizerCache<T>::CopySurface(Surface& src_surface, Surface& dst_surface,
+@@ -454,6 +519,7 @@ void RasterizerCache<T>::CopySurface(Surface& src_surface, Surface& dst_surface,
      const u32 dst_scale = dst_surface.res_scale;
      if (src_scale > dst_scale) {
          dst_surface.ScaleUp(src_scale);
@@ -2008,7 +2016,7 @@ index d90c638..d318d7e 100644
      }
  
      const auto src_rect = src_surface.GetScaledSubRect(subrect_params);
-@@ -557,6 +618,7 @@ typename T::Surface& RasterizerCache<T>::GetTextureSurface(
+@@ -557,6 +623,7 @@ typename T::Surface& RasterizerCache<T>::GetTextureSurface(
      const auto info = Pica::Texture::TextureInfo::FromPicaRegister(config.config, config.format);
      const u32 max_level = MipLevels(info.width, info.height, config.config.lod.max_level) - 1;
      const SurfaceId surface_id = GetTextureSurface(info, max_level);
@@ -2016,7 +2024,7 @@ index d90c638..d318d7e 100644
      return slot_surfaces[surface_id];
  }
  
-@@ -1023,7 +1085,7 @@ void RasterizerCache<T>::ValidateSurface(SurfaceId surface_id, PAddr addr, u32 s
+@@ -1023,7 +1090,7 @@ void RasterizerCache<T>::ValidateSurface(SurfaceId surface_id, PAddr addr, u32 s
          }
  
          FlushRegion(params.addr, params.size);
@@ -2025,7 +2033,7 @@ index d90c638..d318d7e 100644
              UploadSurface(surface, interval);
          }
          notify_validated(params.GetInterval());
-@@ -1050,6 +1112,16 @@ void RasterizerCache<T>::UploadSurface(Surface& surface, SurfaceInterval interva
+@@ -1050,6 +1117,16 @@ void RasterizerCache<T>::UploadSurface(Surface& surface, SurfaceInterval interva
      if (!source_ptr) [[unlikely]] {
          return;
      }
@@ -2042,7 +2050,7 @@ index d90c638..d318d7e 100644
  
      const auto upload_data = source_ptr.GetWriteBytes(load_info.end - load_info.addr);
      DecodeTexture(load_info, load_info.addr, load_info.end, upload_data, staging.mapped,
-@@ -1101,10 +1173,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
+@@ -1101,10 +1178,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
      }
  
      const auto upload_data = source_ptr.GetWriteBytes(load_info.end - load_info.addr);
@@ -2070,7 +2078,7 @@ index d90c638..d318d7e 100644
  
      if (!material) {
          return surface.IsCustom();
-@@ -1115,9 +1202,34 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
+@@ -1115,9 +1207,41 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
  
      surface.flags |= SurfaceFlagBits::Custom;
  
@@ -2096,6 +2104,13 @@ index d90c638..d318d7e 100644
 +            LOG_DEBUG(Render, "custom upload skipped: surface changed meanwhile");
 +            return false;
 +        }
++        // PORTE (24/12): the picture arrived after the surface was dropped (change of resolution / filter): it was put there all the
++        // same, and the collector, going by the surface's OLD tick, destroyed the new image right away, still in use (crash in
++        // the driver; VUID-VkImageMemoryBarrier-image-parameter). The next use of the texture asks for it again
++        if (False(porte_s.flags & SurfaceFlagBits::Registered)) {
++            LOG_DEBUG(Render, "custom upload skipped: surface dropped");
++            return false;
++        }
 +        // PORTE (23/12, Astra V2): asked BEFORE the game's texture is replaced: a picture that does not fit left an empty one in its place
 +        if constexpr (requires { runtime.PorteCabe(u64{}); }) {
 +            for (const auto* t : material->textures) {
@@ -2108,7 +2123,7 @@ index d90c638..d318d7e 100644
          if (!slot_surfaces[surface_id].IsCustom()) {
              const SurfaceBase old_surface{slot_surfaces[surface_id]};
              const SurfaceId old_id =
-@@ -1211,6 +1323,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
+@@ -1211,6 +1335,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
          const u32 res_scale = src_surface.res_scale;
          if (res_scale > surface.res_scale) {
              surface.ScaleUp(res_scale);
@@ -2116,8 +2131,12 @@ index d90c638..d318d7e 100644
          }
          const PAddr addr = boost::icl::lower(interval);
          const SurfaceParams copy_params = surface.FromInterval(copy_interval);
-@@ -1372,16 +1485,27 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
-             return (slot_surfaces[pair.first] == params) &&
+@@ -1369,19 +1494,30 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
+         const u64 resource_free_tick = runtime.GetResourceFreeTick();
+         // Try to find a matching texture in the deletion queue
+         const auto it = std::find_if(sentenced.begin(), sentenced.end(), [&](const auto& pair) {
+-            return (slot_surfaces[pair.first] == params) &&
++            return (slot_surfaces[pair.first] == params) && !slot_surfaces[pair.first].porte_mantida &&
                     // Only recycle the texture if its resolution scale is equal or less than the
                     // incoming texture
 -                   (slot_surfaces[pair.first].res_scale <= params.res_scale) &&
@@ -2145,7 +2164,7 @@ index d90c638..d318d7e 100644
          return slot_surfaces.insert(runtime, params, initial_flags);
      }();
      Surface& surface = slot_surfaces[surface_id];
-@@ -1436,6 +1560,7 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
+@@ -1436,19 +1572,34 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
          return;
      }
  
@@ -2153,9 +2172,29 @@ index d90c638..d318d7e 100644
      slot_surfaces.erase(surface_id);
  }
  
-@@ -1448,7 +1573,9 @@ void RasterizerCache<T>::UnregisterAll() {
+ template <class T>
+-void RasterizerCache<T>::UnregisterAll() {
++void RasterizerCache<T>::UnregisterAll(bool porte_mantem_hd) {
++    u32 porte_ficaram = 0;
+     FlushAll();
+     for (auto& [page, surfaces] : page_table) {
+-        while (!surfaces.empty()) {
+-            UnregisterSurface(surfaces.back());
++        for (std::size_t i = surfaces.size(); i > 0; i--) { // (UnregisterSurface takes the surface out of this list)
++            Surface& surface = slot_surfaces[surfaces[i - 1]];
++            // (most HD textures are of the Color type, RGBA8 / RGB8...: all stay, except what the game draws into)
++            if (porte_mantem_hd && surface.IsCustom() && False(surface.flags & SurfaceFlagBits::RenderTarget) &&
++                (surface.type == SurfaceType::Texture || surface.type == SurfaceType::Color)) {
++                porte_ficaram += surface.porte_mantida ? 0 : 1;
++                surface.porte_mantida = true;
++                continue;
++            }
++            UnregisterSurface(surfaces[i - 1]);
          }
      }
++    if (porte_mantem_hd && porte_ficaram) {
++        std::fprintf(stderr, "resolução trocada: %u texturas HD novas mantidas\n", porte_ficaram);
++    }
      runtime.Finish();
 +    porte_gc_all = true;
      RunGarbageCollector();
@@ -2164,7 +2203,7 @@ index d90c638..d318d7e 100644
  
  template <class T>
 diff --git a/src/video_core/rasterizer_cache/rasterizer_cache_base.h b/src/video_core/rasterizer_cache/rasterizer_cache_base.h
-index 071235e..456a183 100644
+index 071235e..939a063 100644
 --- a/src/video_core/rasterizer_cache/rasterizer_cache_base.h
 +++ b/src/video_core/rasterizer_cache/rasterizer_cache_base.h
 @@ -58,6 +58,9 @@ class CustomTexManager;
@@ -2201,11 +2240,20 @@ index 071235e..456a183 100644
      SurfaceId GetTextureSurface(const Pica::Texture::TextureInfo& info, u32 max_level = 0);
  
      /// Get a texture cube based on the texture configuration
+@@ -205,7 +225,7 @@ private:
+     void UnregisterSurface(SurfaceId surface);
+ 
+     /// Unregisters all surfaces from the cache
+-    void UnregisterAll();
++    void UnregisterAll(bool porte_mantem_hd = false);
+ 
+     /// Increase/decrease the number of surface in pages touching the specified region
+     void UpdatePagesCachedCount(PAddr addr, u32 size, int delta);
 diff --git a/src/video_core/rasterizer_cache/surface_base.h b/src/video_core/rasterizer_cache/surface_base.h
-index e5bab22..1495423 100644
+index e5bab22..fb535bf 100644
 --- a/src/video_core/rasterizer_cache/surface_base.h
 +++ b/src/video_core/rasterizer_cache/surface_base.h
-@@ -26,6 +26,11 @@ DECLARE_ENUM_FLAG_OPERATORS(SurfaceFlagBits);
+@@ -26,6 +26,14 @@ DECLARE_ENUM_FLAG_OPERATORS(SurfaceFlagBits);
  
  class SurfaceBase : public SurfaceParams {
  public:
@@ -2213,6 +2261,9 @@ index e5bab22..1495423 100644
 +    /// 3x depth buffer as a 1x RGBA texture every frame). A new request for the same surface at the lower scale may
 +    /// recycle it: it would be scaled up the same way.
 +    bool porte_scaled_later = false;
++    /// PORTE (24/12): an HD texture kept through a change of resolution. Never recycled afterwards: it may carry the old
++    /// scale, and scaling a recycled surface up destroys its image at once (the two crashes of 22/11)
++    bool porte_mantida = false;
 +
      SurfaceBase(const SurfaceParams& params, const SurfaceFlagBits& initial_flag_bits);
      ~SurfaceBase();
