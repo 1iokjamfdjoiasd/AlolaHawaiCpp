@@ -107,6 +107,14 @@
     "2": "The game file was not found. Press Set Up Again on the game's page and pick your ROM."
   },
   "system": {
-    "windows": { "version": "10", "graphics": { "vulkan": "1.1" } }
+    "windows": { "version": "10", "graphics": { "vulkan": "1.1" } },
+    "minimum": {
+      "os": "Windows 10 or 11, 64-bit",
+      "cpu": "64-bit processor with SSE4.2 (practically any from 2010 onwards)",
+      "gpu": "Vulkan 1.1 (for example NVIDIA GTX 600 series, AMD RX 400 series, Intel UHD Graphics 620, or newer)",
+      "ram": "8 GB",
+      "storage": "About 6 GB free while installing each game (3.6 GB afterwards)"
+    },
+    "notes": "A graphics card with Vulkan 1.1 is required: without it the game cannot start.\nThe graphics built into older Intel processors (before the HD 500 series, 2015) do not have Vulkan on Windows, even with new drivers.\nKeep your graphics driver up to date (from the NVIDIA, AMD or Intel website)."
   }
 }

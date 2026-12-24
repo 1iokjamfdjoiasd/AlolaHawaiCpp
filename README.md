@@ -18,7 +18,7 @@ Play **Pokémon Sun, Moon, Ultra Sun and Ultra Moon** on Windows using your own 
 
 ## Installation
 
-You'll need 64-bit Windows 10 or 11, a CPU with SSE4.2, a Vulkan-capable GPU with an up-to-date driver, and about 6 GB of free space during installation.
+You'll need 64-bit Windows 10 or 11, a CPU with SSE4.2, **a GPU with Vulkan 1.1** (for example NVIDIA GTX 600, AMD RX 400, Intel UHD 620, or newer) with an up-to-date driver, and about 6 GB of free space during installation.
 
 1. Download and extract the **Windows install-or-update ZIP** from [Releases](https://github.com/1iokjamfdjoiasd/AlolaHawaiCpp/releases/latest).
 2. Run `Instalador.exe`. Choose your decrypted base game, select an installation folder and click **Install**. The installer builds the native game library locally, which can take several minutes.
@@ -89,6 +89,8 @@ cd ..
 # 2. Configure: the frontend is injected through CMAKE_PROJECT_INCLUDE
 cmake -S azahar -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DENABLE_QT=OFF -DENABLE_TESTS=OFF -DENABLE_ROOM=OFF -DENABLE_VULKAN=ON -DENABLE_OPENGL=ON \
+      -DENABLE_LTO=OFF -DENABLE_QT_TRANSLATION=OFF -DENABLE_SCRIPTING=OFF -DENABLE_WEB_SERVICE=OFF \
+      -DENABLE_GDBSTUB=OFF -DENABLE_LIBUSB=OFF -DENABLE_BUILTIN_KEYBLOB=OFF -DCITRA_WARNINGS_AS_ERRORS=OFF \
       -DCMAKE_PROJECT_INCLUDE="$PWD/porte/um_hook.cmake"
 cmake --build build --target PokemonUltraMoonRecomp      # -> bin/PokemonUltraMoon-Recomp.exe
 
