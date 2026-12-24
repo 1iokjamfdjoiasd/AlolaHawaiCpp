@@ -471,10 +471,10 @@ index 92095fe..08f6d53 100644
          // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
 diff --git a/src/common/porte_counters.h b/src/common/porte_counters.h
 new file mode 100644
-index 0000000..05f0d3b
+index 0000000..8050af7
 --- /dev/null
 +++ b/src/common/porte_counters.h
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,51 @@
 +#pragma once
 +// PORTE (22/11): counters read by the frontend's advanced log (Sistema > Log avançado)
 +#include <atomic>
@@ -523,6 +523,8 @@ index 0000000..05f0d3b
 +// alpha-only surfaces (A4 / A8): the games' font sheet (A4 1024x1024, the glyph cache) and masks. xBRZ made halos and
 +// rounded the letters; these surfaces are scaled the plain way, as with no filter
 +inline bool g_porte_textos_nitidos = true;
++/// (23/12) the game is using a lot of the computer's RAM (ram_vigia.h): what can be given back is, without waiting
++inline std::atomic<bool> g_porte_ram_aperto{false};
 +} // namespace Common
 diff --git a/src/common/slot_vector.h b/src/common/slot_vector.h
 index 204630a..dbd0cb8 100644
@@ -1050,18 +1052,67 @@ index 842453f..dffc3ac 100644
          update_ncch.OpenFile(
              Service::AM::GetTitleContentPath(Service::FS::MediaType::SDMC, update_tid));
 diff --git a/src/core/memory.cpp b/src/core/memory.cpp
-index b5eb9b8..612d220 100644
+index b5eb9b8..014566e 100644
 --- a/src/core/memory.cpp
 +++ b/src/core/memory.cpp
-@@ -3,6 +3,7 @@
+@@ -2,7 +2,11 @@
+ // Licensed under GPLv2 or any later version
  // Refer to the license.txt file included.
  
++#include <new>
++#include <cstdio>
++#include <cstdlib>
  #include <array>
 +#include <atomic>
  #include <csignal>
  #include <cstring>
  #include <boost/serialization/array.hpp>
-@@ -567,6 +568,18 @@ void MemorySystem::UnregisterPageTable(std::shared_ptr<PageTable> page_table) {
+@@ -42,6 +46,13 @@ constexpr u32 SIGTRAP = 5;
+ constexpr u32 SIGSEGV = 11;
+ #endif
+ 
++#ifdef _WIN32
++extern "C" {
++__declspec(dllimport) void* __stdcall VirtualAlloc(void*, unsigned long long, unsigned long, unsigned long);
++__declspec(dllimport) int __stdcall VirtualFree(void*, unsigned long long, unsigned long);
++}
++#endif
++
+ namespace Memory {
+ 
+ void PageTable::Clear() {
+@@ -102,7 +113,29 @@ class MemorySystem::Impl {
+ public:
+     // Visual Studio would try to allocate these on compile time
+     // if they are std::array which would exceed the memory limit.
+-    std::unique_ptr<u8[]> fcram = std::make_unique<u8[]>(Memory::FCRAM_N3DS_SIZE);
++    // PORTE (23/12): zeroed by the system page by page, when first touched (calloc), not all at once here: what the game never uses (most
++    // of the New 3DS's half) never takes the computer's RAM
++    struct PorteFree {
++        void operator()(u8* p) const {
++#ifdef _WIN32
++            VirtualFree(p, 0, 0x8000 /* MEM_RELEASE */);
++#else
++            std::free(p);
++#endif
++        }
++    };
++    static u8* PorteNova() {
++#ifdef _WIN32
++        void* p = VirtualAlloc(nullptr, Memory::FCRAM_N3DS_SIZE, 0x3000 /* MEM_COMMIT | MEM_RESERVE */, 4 /* PAGE_READWRITE */);
++#else
++        void* p = std::calloc(Memory::FCRAM_N3DS_SIZE, 1);
++#endif
++        if (!p) {
++            throw std::bad_alloc();
++        }
++        return static_cast<u8*>(p);
++    }
++    std::unique_ptr<u8[], PorteFree> fcram{PorteNova()};
+     std::unique_ptr<u8[]> vram = std::make_unique<u8[]>(Memory::VRAM_SIZE);
+     std::unique_ptr<u8[]> n3ds_extra_ram = std::make_unique<u8[]>(Memory::N3DS_EXTRA_RAM_SIZE);
+     std::unique_ptr<u8[]> dsp_ram = std::make_unique<u8[]>(Memory::DSP_RAM_SIZE);
+@@ -567,6 +600,18 @@ void MemorySystem::UnregisterPageTable(std::shared_ptr<PageTable> page_table) {
  
  template <typename T>
  void MemorySystem::UnmappedAccess(const VAddr vaddr, const T value, bool read) {
@@ -1080,6 +1131,62 @@ index b5eb9b8..612d220 100644
      const std::string mode = (read ? "Read" : "Write");
      const std::string value_str = read ? std::string("") : fmt::format(" 0x{:08X}", value);
      const std::string message = fmt::format("unmapped {}{}{} @ 0x{:08X} at PC 0x{:08X}", mode,
+@@ -1267,6 +1312,40 @@ void MemorySystem::CopyBlock(const Kernel::Process& dest_process,
+     }
+ }
+ 
++void MemorySystem::PorteApara() const {
++#ifdef _WIN32
++    // OFF (23/12): with a big pack of custom textures the video driver was lost right after it, 6 times out of 6, and not once without
++    // it; why is not known yet. PORTE_FCRAM_APARA=1 (test) turns it on. DO NOT test it on a computer in use: the screen freezes
++    static const bool ligado = std::getenv("PORTE_FCRAM_APARA") != nullptr;
++    if (!ligado) {
++        return;
++    }
++    constexpr std::size_t BLOCO = 64 * 1024;
++    u8* const base = impl->fcram.get();
++    std::size_t inicio = 0, livres = 0;
++    const auto solta = [&](std::size_t fim) { // [inicio, fim) holds only zeros
++        if (fim - inicio < 4 * BLOCO) {
++            return;
++        }
++        if (VirtualFree(base + inicio, fim - inicio, 0x4000 /* MEM_DECOMMIT */)) {
++            if (!VirtualAlloc(base + inicio, fim - inicio, 0x1000 /* MEM_COMMIT */, 4 /* PAGE_READWRITE */)) {
++                throw std::bad_alloc();
++            }
++            livres += fim - inicio;
++        }
++    };
++    for (std::size_t p = 0; p < Memory::FCRAM_N3DS_SIZE; p += BLOCO) {
++        const bool vazio = base[p] == 0 && std::memcmp(base + p, base + p + 1, BLOCO - 1) == 0;
++        if (!vazio) {
++            solta(p);
++            inicio = p + BLOCO;
++        }
++    }
++    solta(Memory::FCRAM_N3DS_SIZE);
++    std::fprintf(stderr, "memória: %zu MB sem uso do 3DS devolvidos ao Windows\n", livres >> 20);
++#endif
++}
++
+ u32 MemorySystem::GetFCRAMOffset(const u8* pointer) const {
+     ASSERT(pointer >= impl->fcram.get() && pointer <= impl->fcram.get() + Memory::FCRAM_N3DS_SIZE);
+     return static_cast<u32>(pointer - impl->fcram.get());
+diff --git a/src/core/memory.h b/src/core/memory.h
+index f7045c1..efdfe16 100644
+--- a/src/core/memory.h
++++ b/src/core/memory.h
+@@ -678,6 +678,10 @@ public:
+     /// Gets offset in FCRAM from a pointer inside FCRAM range
+     u32 GetFCRAMOffset(const u8* pointer) const;
+ 
++    /// PORTE (23/12): gives back to the system the pages of the FCRAM that hold only zeros (a state being loaded or saved touches all
++    /// 256 MB; the game uses about 80). They come back, zeroed, when touched. Only from the emulation thread
++    void PorteApara() const;
++
+     /// Gets pointer in FCRAM with given offset
+     u8* GetFCRAMPointer(std::size_t offset);
+ 
 diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
 index 9cfca48..3eb53c5 100644
 --- a/src/core/perf_stats.cpp
@@ -1130,10 +1237,24 @@ index 9cfca48..3eb53c5 100644
          std::chrono::duration<double, std::chrono::microseconds::period>(
              (current_system_time_us - previous_system_time_us) / sleep_scale));
 diff --git a/src/core/savestate.cpp b/src/core/savestate.cpp
-index 16c3db6..6d81967 100644
+index 16c3db6..dcb6054 100644
 --- a/src/core/savestate.cpp
 +++ b/src/core/savestate.cpp
-@@ -167,9 +167,12 @@ void System::SaveState(u32 slot) const {
+@@ -157,9 +157,12 @@ void System::SaveState(u32 slot) const {
+     oarchive oa{sstream};
+     oa&* this;
+ 
+-    const std::string& str{sstream.str()};
++    // (porte, 23/12) read where it is: str() made a second copy of ~300 MB
++    const std::string_view str = sstream.view();
+     const auto data = std::span<const u8>{reinterpret_cast<const u8*>(str.data()), str.size()};
+     auto buffer = Common::Compression::CompressDataZSTDDefault(data);
++    std::ostringstream{std::ios_base::binary}.swap(sstream);
++    memory->PorteApara();
+ 
+     const u64 movie_id = movie.GetCurrentMovieID();
+     const auto path = GetSaveStatePath(title_id, movie_id, slot);
+@@ -167,9 +170,12 @@ void System::SaveState(u32 slot) const {
          throw std::runtime_error("Could not create path " + path);
      }
  
@@ -1148,7 +1269,7 @@ index 16c3db6..6d81967 100644
      }
  
      CSTHeader header{};
-@@ -188,8 +191,15 @@ void System::SaveState(u32 slot) const {
+@@ -188,8 +194,15 @@ void System::SaveState(u32 slot) const {
                  std::min(build_fullname.length(), sizeof(header.build_name) - 1));
  
      if (file.WriteBytes(&header, sizeof(header)) != sizeof(header) ||
@@ -1166,15 +1287,37 @@ index 16c3db6..6d81967 100644
      }
  }
  
-@@ -240,6 +250,7 @@ void System::LoadState(u32 slot) {
-     // Deserialize
-     iarchive ia{sstream};
-     ia&* this;
+@@ -232,14 +245,22 @@ void System::LoadState(u32 slot) {
+         }
+         decompressed = Common::Compression::DecompressDataZSTD(buffer);
+     }
+-    std::istringstream sstream{
+-        std::string{reinterpret_cast<char*>(decompressed.data()), decompressed.size()},
+-        std::ios_base::binary};
+-    decompressed.clear();
++    // (porte, 23/12) read where it is: the string was a second copy of ~300 MB (and clear() kept the first one)
++    struct Leitor : std::streambuf {
++        Leitor(char* p, std::size_t n) {
++            setg(p, p, p + n);
++        }
++    };
++    {
++        Leitor leitor{reinterpret_cast<char*>(decompressed.data()), decompressed.size()};
+ 
+-    // Deserialize
+-    iarchive ia{sstream};
+-    ia&* this;
++        // Deserialize
++        iarchive ia{leitor};
++        ia&* this;
++    }
++    std::vector<u8>{}.swap(decompressed);
++    memory->PorteApara();
 +    ++g_porte_load_gen;   // (porte)
  }
  
  std::vector<u8> System::SaveStateBuffer() const {
-@@ -278,6 +289,63 @@ std::vector<u8> System::SaveStateBuffer() const {
+@@ -278,6 +299,63 @@ std::vector<u8> System::SaveStateBuffer() const {
      return result;
  }
  
@@ -1238,7 +1381,7 @@ index 16c3db6..6d81967 100644
  bool System::LoadStateBuffer(std::vector<u8> buffer) {
      CSTHeader header;
  
-@@ -316,6 +384,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
+@@ -316,6 +394,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
      // Deserialize
      iarchive ia{sstream};
      ia&* this;
@@ -1247,10 +1390,25 @@ index 16c3db6..6d81967 100644
      return true;
  }
 diff --git a/src/video_core/custom_textures/custom_tex_manager.cpp b/src/video_core/custom_textures/custom_tex_manager.cpp
-index 93a4ecf..728ace3 100644
+index 93a4ecf..7e6903e 100644
 --- a/src/video_core/custom_textures/custom_tex_manager.cpp
 +++ b/src/video_core/custom_textures/custom_tex_manager.cpp
-@@ -61,8 +61,35 @@ CustomTexManager::CustomTexManager(Core::System& system_)
+@@ -2,10 +2,14 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the license.txt file included.
+ 
++#include <cstdlib>
++#include <cstdio>
++#include <algorithm>
+ #include <json.hpp>
+ #include "common/file_util.h"
+ #include "common/literals.h"
+ #include "common/memory_detect.h"
++#include "common/porte_counters.h"
+ #include "common/microprofile.h"
+ #include "common/settings.h"
+ #include "common/string_util.h"
+@@ -61,15 +65,48 @@ CustomTexManager::CustomTexManager(Core::System& system_)
  CustomTexManager::~CustomTexManager() = default;
  
  void CustomTexManager::TickFrame() {
@@ -1286,8 +1444,11 @@ index 93a4ecf..728ace3 100644
 +    if (!textures_loaded && porte_map.empty() && async_uploads.empty()) {   // (porte: the controller icons upload too)
          return;
      }
++    if (++porte_relogio % 60 == 0) {
++        PorteLimpa();
++    }
      std::size_t num_uploads = 0;
-@@ -70,6 +97,9 @@ void CustomTexManager::TickFrame() {
+     for (auto it = async_uploads.begin(); it != async_uploads.end();) {
          if (num_uploads >= MAX_UPLOADS_PER_TICK) {
              return;
          }
@@ -1297,7 +1458,70 @@ index 93a4ecf..728ace3 100644
          switch (it->material->state) {
          case DecodeState::Decoded:
              it->func();
-@@ -287,10 +317,24 @@ void CustomTexManager::DumpTexture(const SurfaceParams& params, u32 level, std::
+@@ -204,6 +241,62 @@ void CustomTexManager::PrepareDumping(u64 title_id) {
+     file.WriteString(output);
+ }
+ 
++void CustomTexManager::PorteLimpa() {
++    // only with nothing being decoded or waiting to be sent (nobody else looks at the pictures then); the "load everything
++    // before" option of the player is respected
++    // OFF (23/12, the owner's rule: with custom textures, everything as it always was). PORTE_PACOTE_MB=<limit> (test) turns it on
++    static const bool ligada = std::getenv("PORTE_PACOTE_MB") != nullptr;
++    if (!ligada || !async_custom_loading || !async_uploads.empty() || material_map.empty()) {
++        return;
++    }
++    static const u64 fixo = std::getenv("PORTE_PACOTE_MB") ? std::strtoull(std::getenv("PORTE_PACOTE_MB"), nullptr, 10) : 0;
++    u64 total = 0;
++    for (const auto& texture : custom_textures) {
++        total += texture->data.size();
++    }
++    u64 limite = fixo;
++    if (!limite) {
++        const u64 fisica = Common::GetMemInfo().total_physical_memory;
++        limite = fisica <= 8_GiB ? 64 : fisica <= 16_GiB ? 128 : 256; // MB
++    }
++    if (Common::g_porte_ram_aperto) {
++        limite = std::min<u64>(limite, 32);
++    }
++    limite <<= 20;
++    if (total <= limite) {
++        return;
++    }
++    std::vector<Material*> velhos;
++    for (const auto& [hash, material] : material_map) {
++        if (material->IsDecoded() && material->porte_uso + 120 < porte_relogio) {
++            velhos.push_back(material.get());
++        }
++    }
++    std::sort(velhos.begin(), velhos.end(),
++              [](const Material* a, const Material* b) { return a->porte_uso < b->porte_uso; });
++    const u64 antes = total;
++    std::size_t quantas = 0;
++    for (Material* const material : velhos) {
++        if (total <= limite * 3 / 4) {
++            break;
++        }
++        for (CustomTexture* const texture : material->textures) {
++            if (texture && texture->IsLoaded()) {
++                total -= texture->data.size();
++                std::vector<u8>{}.swap(texture->data);
++                quantas++;
++            }
++        }
++        material->size = 0;
++        material->state = DecodeState::None;
++    }
++    if (quantas) {
++        std::fprintf(stderr, "memória: %zu texturas do pacote saíram da RAM (%llu -> %llu MB, limite %llu)\n", quantas,
++                     static_cast<unsigned long long>(antes >> 20), static_cast<unsigned long long>(total >> 20),
++                     static_cast<unsigned long long>(limite >> 20));
++    }
++}
++
+ void CustomTexManager::PreloadTextures(const std::atomic_bool& stop_run,
+                                        const VideoCore::DiskResourceLoadCallback& callback) {
+     u64 size_sum = 0;
+@@ -287,20 +380,45 @@ void CustomTexManager::DumpTexture(const SurfaceParams& params, u32 level, std::
      dumped_textures.insert(data_hash);
  }
  
@@ -1323,8 +1547,29 @@ index 93a4ecf..728ace3 100644
          return nullptr;
      }
      return it->second.get();
+ }
+ 
+ bool CustomTexManager::Decode(Material* material, std::function<bool()>&& upload) {
++    material->porte_uso = porte_relogio;
+     if (!async_custom_loading) {
+         material->LoadFromDisk(flip_png_files);
+         return upload();
+     }
++    // (PORTE 23/12: its picture left the RAM together with another material that uses the same file)
++    if (material->IsDecoded()) {
++        for (const CustomTexture* const texture : material->textures) {
++            if (texture && !texture->IsLoaded()) {
++                material->size = 0;
++                material->state = DecodeState::None;
++                break;
++            }
++        }
++    }
+     if (material->IsUnloaded()) {
+         material->state = DecodeState::Pending;
+         workers->QueueWork([material, this] { material->LoadFromDisk(flip_png_files); });
 diff --git a/src/video_core/custom_textures/custom_tex_manager.h b/src/video_core/custom_textures/custom_tex_manager.h
-index ba8a6b5..1b01990 100644
+index ba8a6b5..f6f9061 100644
 --- a/src/video_core/custom_textures/custom_tex_manager.h
 +++ b/src/video_core/custom_textures/custom_tex_manager.h
 @@ -4,6 +4,7 @@
@@ -1335,7 +1580,7 @@ index ba8a6b5..1b01990 100644
  #include <list>
  #include <span>
  #include <unordered_map>
-@@ -69,6 +70,25 @@ public:
+@@ -69,7 +70,31 @@ public:
          return use_new_hash;
      }
  
@@ -1359,9 +1604,15 @@ index ba8a6b5..1b01990 100644
 +    }
 +
  private:
++    /// PORTE (23/12): the pictures of the pack are already in the video card: over a limit, the ones not asked for the longest leave the
++    /// computer's RAM (read from the disk again if they come back)
++    void PorteLimpa();
++    u64 porte_relogio{};
++
      /// Parses the custom texture filename (hash, material type, etc).
      bool ParseFilename(const FileUtil::FSTEntry& file, CustomTexture* texture);
-@@ -93,6 +113,14 @@ private:
+ 
+@@ -93,6 +118,14 @@ private:
      bool skip_mipmap{false};
      bool flip_png_files{true};
      bool use_new_hash{true};
@@ -1376,6 +1627,18 @@ index ba8a6b5..1b01990 100644
  };
  
  } // namespace VideoCore
+diff --git a/src/video_core/custom_textures/material.h b/src/video_core/custom_textures/material.h
+index 69d6a83..56d8142 100644
+--- a/src/video_core/custom_textures/material.h
++++ b/src/video_core/custom_textures/material.h
+@@ -73,6 +73,7 @@ struct Material {
+     CustomPixelFormat format;
+     std::array<CustomTexture*, MAX_MAPS> textures;
+     std::atomic<DecodeState> state{};
++    u64 porte_uso{}; ///< PORTE (23/12): when it was last asked for (CustomTexManager::porte_relogio)
+ 
+     void LoadFromDisk(bool flip_png) noexcept;
+ 
 diff --git a/src/video_core/gpu.cpp b/src/video_core/gpu.cpp
 index 40f29fe..aa4e7b5 100644
 --- a/src/video_core/gpu.cpp
@@ -1605,7 +1868,7 @@ index 3cead5b..4e058b7 100644
 +    color.rgb = min(color.rgb * porte_brightness, vec3(1.0));
  }
 diff --git a/src/video_core/rasterizer_cache/rasterizer_cache.h b/src/video_core/rasterizer_cache/rasterizer_cache.h
-index d90c638..5cdb44c 100644
+index d90c638..d318d7e 100644
 --- a/src/video_core/rasterizer_cache/rasterizer_cache.h
 +++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
 @@ -3,6 +3,8 @@
@@ -1631,8 +1894,16 @@ index d90c638..5cdb44c 100644
  MICROPROFILE_DECLARE(RasterizerCache_CopySurface);
  MICROPROFILE_DECLARE(RasterizerCache_UploadSurface);
  MICROPROFILE_DECLARE(RasterizerCache_DownloadSurface);
-@@ -106,7 +115,11 @@ void RasterizerCache<T>::TickFrame() {
+@@ -104,9 +113,19 @@ template <class T>
+ void RasterizerCache<T>::TickFrame() {
+     custom_tex_manager.TickFrame();
      RunGarbageCollector();
++    if constexpr (requires { runtime.PorteTick(); }) {
++        static u32 porte_vez = 0; // (PORTE 23/12: about once a second)
++        if (++porte_vez % 30 == 0) {
++            runtime.PorteTick();
++        }
++    }
  
      const auto new_filter = Settings::values.texture_filter.GetValue();
 -    if (filter != new_filter) [[unlikely]] {
@@ -1644,7 +1915,7 @@ index d90c638..5cdb44c 100644
          filter = new_filter;
          UnregisterAll();
      }
-@@ -116,7 +129,9 @@ void RasterizerCache<T>::TickFrame() {
+@@ -116,7 +135,9 @@ void RasterizerCache<T>::TickFrame() {
      const bool use_custom_texture_changed =
          Settings::values.custom_textures.GetValue() != use_custom_textures;
  
@@ -1655,7 +1926,7 @@ index d90c638..5cdb44c 100644
          resolution_scale_factor = scale_factor;
          use_custom_textures = Settings::values.custom_textures.GetValue();
          if (use_custom_textures) {
-@@ -126,10 +141,48 @@ void RasterizerCache<T>::TickFrame() {
+@@ -126,10 +147,48 @@ void RasterizerCache<T>::TickFrame() {
      }
  }
  
@@ -1705,7 +1976,7 @@ index d90c638..5cdb44c 100644
          const auto [surface_id, resource_last_used_tick] = *it;
          // Tick-values less than or equal to the current resource-tick are possibly still in-use.
          // Tick-values larger than the current resource-tick are not being utilized anymore and can
-@@ -142,6 +195,7 @@ void RasterizerCache<T>::RunGarbageCollector() {
+@@ -142,6 +201,7 @@ void RasterizerCache<T>::RunGarbageCollector() {
          RemoveFramebuffers(surface_id);
          slot_surfaces.erase(surface_id);
          it = sentenced.erase(it);
@@ -1713,7 +1984,7 @@ index d90c638..5cdb44c 100644
      }
  }
  
-@@ -454,6 +508,7 @@ void RasterizerCache<T>::CopySurface(Surface& src_surface, Surface& dst_surface,
+@@ -454,6 +514,7 @@ void RasterizerCache<T>::CopySurface(Surface& src_surface, Surface& dst_surface,
      const u32 dst_scale = dst_surface.res_scale;
      if (src_scale > dst_scale) {
          dst_surface.ScaleUp(src_scale);
@@ -1721,7 +1992,7 @@ index d90c638..5cdb44c 100644
      }
  
      const auto src_rect = src_surface.GetScaledSubRect(subrect_params);
-@@ -557,6 +612,7 @@ typename T::Surface& RasterizerCache<T>::GetTextureSurface(
+@@ -557,6 +618,7 @@ typename T::Surface& RasterizerCache<T>::GetTextureSurface(
      const auto info = Pica::Texture::TextureInfo::FromPicaRegister(config.config, config.format);
      const u32 max_level = MipLevels(info.width, info.height, config.config.lod.max_level) - 1;
      const SurfaceId surface_id = GetTextureSurface(info, max_level);
@@ -1729,7 +2000,7 @@ index d90c638..5cdb44c 100644
      return slot_surfaces[surface_id];
  }
  
-@@ -1023,7 +1079,7 @@ void RasterizerCache<T>::ValidateSurface(SurfaceId surface_id, PAddr addr, u32 s
+@@ -1023,7 +1085,7 @@ void RasterizerCache<T>::ValidateSurface(SurfaceId surface_id, PAddr addr, u32 s
          }
  
          FlushRegion(params.addr, params.size);
@@ -1738,7 +2009,7 @@ index d90c638..5cdb44c 100644
              UploadSurface(surface, interval);
          }
          notify_validated(params.GetInterval());
-@@ -1050,6 +1106,16 @@ void RasterizerCache<T>::UploadSurface(Surface& surface, SurfaceInterval interva
+@@ -1050,6 +1112,16 @@ void RasterizerCache<T>::UploadSurface(Surface& surface, SurfaceInterval interva
      if (!source_ptr) [[unlikely]] {
          return;
      }
@@ -1755,7 +2026,7 @@ index d90c638..5cdb44c 100644
  
      const auto upload_data = source_ptr.GetWriteBytes(load_info.end - load_info.addr);
      DecodeTexture(load_info, load_info.addr, load_info.end, upload_data, staging.mapped,
-@@ -1101,10 +1167,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
+@@ -1101,10 +1173,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
      }
  
      const auto upload_data = source_ptr.GetWriteBytes(load_info.end - load_info.addr);
@@ -1783,7 +2054,7 @@ index d90c638..5cdb44c 100644
  
      if (!material) {
          return surface.IsCustom();
-@@ -1115,9 +1196,25 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
+@@ -1115,9 +1202,34 @@ bool RasterizerCache<T>::UploadCustomSurface(SurfaceId surface_id, SurfaceInterv
  
      surface.flags |= SurfaceFlagBits::Custom;
  
@@ -1809,10 +2080,19 @@ index d90c638..5cdb44c 100644
 +            LOG_DEBUG(Render, "custom upload skipped: surface changed meanwhile");
 +            return false;
 +        }
++        // PORTE (23/12, Astra V2): asked BEFORE the game's texture is replaced: a picture that does not fit left an empty one in its place
++        if constexpr (requires { runtime.PorteCabe(u64{}); }) {
++            for (const auto* t : material->textures) {
++                if (t && !runtime.PorteCabe(t->data.size())) {
++                    std::fprintf(stderr, "memória: textura HD de %zu MB não coube: fica a do jogo\n", t->data.size() >> 20);
++                    return false;
++                }
++            }
++        }
          if (!slot_surfaces[surface_id].IsCustom()) {
              const SurfaceBase old_surface{slot_surfaces[surface_id]};
              const SurfaceId old_id =
-@@ -1211,6 +1308,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
+@@ -1211,6 +1323,7 @@ bool RasterizerCache<T>::ValidateByReinterpretation(Surface& surface, SurfacePar
          const u32 res_scale = src_surface.res_scale;
          if (res_scale > surface.res_scale) {
              surface.ScaleUp(res_scale);
@@ -1820,7 +2100,7 @@ index d90c638..5cdb44c 100644
          }
          const PAddr addr = boost::icl::lower(interval);
          const SurfaceParams copy_params = surface.FromInterval(copy_interval);
-@@ -1372,16 +1470,27 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
+@@ -1372,16 +1485,27 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
              return (slot_surfaces[pair.first] == params) &&
                     // Only recycle the texture if its resolution scale is equal or less than the
                     // incoming texture
@@ -1849,7 +2129,7 @@ index d90c638..5cdb44c 100644
          return slot_surfaces.insert(runtime, params, initial_flags);
      }();
      Surface& surface = slot_surfaces[surface_id];
-@@ -1436,6 +1545,7 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
+@@ -1436,6 +1560,7 @@ void RasterizerCache<T>::UnregisterSurface(SurfaceId surface_id) {
          return;
      }
  
@@ -1857,7 +2137,7 @@ index d90c638..5cdb44c 100644
      slot_surfaces.erase(surface_id);
  }
  
-@@ -1448,7 +1558,9 @@ void RasterizerCache<T>::UnregisterAll() {
+@@ -1448,7 +1573,9 @@ void RasterizerCache<T>::UnregisterAll() {
          }
      }
      runtime.Finish();
@@ -3397,23 +3677,107 @@ index 6922317..ddd9fc4 100644
                  AppendGSSPIRV(gs_cache, spirv, gs_config_hash);
                  GSConfigEntry entry{
 diff --git a/src/video_core/renderer_vulkan/vk_stream_buffer.cpp b/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
-index 99daad6..9f6d22c 100644
+index 99daad6..c206303 100644
 --- a/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
 +++ b/src/video_core/renderer_vulkan/vk_stream_buffer.cpp
-@@ -7,10 +7,12 @@
+@@ -7,10 +7,15 @@
  // Refer to the license.txt file included.
  
  #include <algorithm>
++#include <chrono>
++#include <cstdio>
 +#include <cstdlib>
  #include <limits>
  #include "common/alignment.h"
  #include "common/assert.h"
  #include "common/literals.h"
++#include "common/settings.h"
 +#include "common/porte_counters.h"
  #include "video_core/renderer_vulkan/vk_instance.h"
  #include "video_core/renderer_vulkan/vk_memory_util.h"
  #include "video_core/renderer_vulkan/vk_scheduler.h"
-@@ -127,6 +129,7 @@ std::tuple<u8*, u32, bool> StreamBuffer::Map(u32 size, u64 alignment) {
+@@ -111,6 +116,80 @@ StreamBuffer::~StreamBuffer() {
+     device.freeMemory(memory);
+ }
+ 
++// PORTE (23/12): the size follows the need. It starts small (porte_base) and doubles, up to 512 MB, when one piece would take more than a
++// quarter of it (the big pictures of a texture pack) or when the game keeps waiting for the GPU to free room (3 seconds, each with more
++// than 8 ms of waiting). After a minute without needing the size it has, it goes back one step. Before each write, on the thread that
++// writes: nobody holds a pointer into it then
++void StreamBuffer::PorteAjusta(u64 pedido) {
++    constexpr u64 MAIOR = 512_MiB;
++    const auto agora = std::chrono::steady_clock::now();
++    if (porte_base == 0) {
++        porte_base = std::min<u64>(stream_buffer_size, 64_MiB);
++        porte_precisou = porte_segundo = agora;
++    }
++    // custom textures on: 512 MB, fixed, as it always was (turned on in the middle of the game: changed here, before the first of them)
++    if (Settings::values.custom_textures.GetValue()) {
++        porte_precisou = agora;
++        porte_lentos = 0;
++        if (stream_buffer_size < MAIOR && !porte_fixo) {
++            porte_fixo = true;
++            PorteTroca(MAIOR, "texturas personalizadas ligadas");
++        }
++        return;
++    }
++    porte_fixo = false;
++    if (agora - porte_segundo >= std::chrono::seconds(1)) {
++        porte_lentos = porte_wait_seg > 8.0 ? porte_lentos + 1 : 0;
++        porte_wait_seg = 0;
++        porte_segundo = agora;
++    }
++    u64 alvo = porte_base;
++    while (alvo < pedido * 4 && alvo < MAIOR) {
++        alvo *= 2;
++    }
++    while (alvo < pedido) {
++        alvo *= 2;
++    }
++    const char* motivo = "textura grande";
++    if (porte_lentos >= 3) {
++        porte_lentos = 0;
++        porte_precisou = agora;
++        if (stream_buffer_size < MAIOR && alvo < stream_buffer_size * 2) {
++            alvo = stream_buffer_size * 2;
++            motivo = "placa de vídeo ocupada";
++        }
++    }
++    if (alvo >= stream_buffer_size) {
++        porte_precisou = agora;
++    }
++    if (alvo > stream_buffer_size) {
++        PorteTroca(alvo, motivo);
++    } else if (stream_buffer_size > porte_base &&
++               agora - porte_precisou >
++                   std::chrono::seconds(Common::g_porte_ram_aperto ? std::min(porte_calma, 5) : porte_calma)) {
++        porte_precisou = agora;
++        PorteTroca(std::max(porte_base, stream_buffer_size / 2), "sem uso");
++    }
++}
++
++void StreamBuffer::PorteTroca(u64 size, const char* motivo) {
++    const u64 antes = stream_buffer_size;
++    scheduler.Finish();
++    device.unmapMemory(memory);
++    device.destroyBuffer(buffer);
++    device.freeMemory(memory);
++    offset = 0;
++    mapped_size = 0;
++    current_watch_cursor = 0;
++    invalidation_mark = std::nullopt;
++    wait_cursor = 0;
++    wait_bound = 0;
++    CreateBuffers(size);
++    std::fprintf(stderr, "memória: espaço de envio de texturas %llu -> %llu MB (%s)\n",
++                 static_cast<unsigned long long>(antes >> 20),
++                 static_cast<unsigned long long>(stream_buffer_size >> 20), motivo);
++}
++
+ std::tuple<u8*, u32, bool> StreamBuffer::Map(u32 size, u64 alignment) {
+     if (!is_coherent && type == BufferType::Stream) {
+         size = Common::AlignUp(size, instance.NonCoherentAtomSize());
+@@ -127,6 +206,7 @@ std::tuple<u8*, u32, bool> StreamBuffer::Map(u32 size, u64 alignment) {
      if (offset + size > stream_buffer_size) {
          // The buffer would overflow, save the amount of used watches and reset the state.
          invalidate = true;
@@ -3421,7 +3785,81 @@ index 99daad6..9f6d22c 100644
          invalidation_mark = current_watch_cursor;
          current_watch_cursor = 0;
          offset = 0;
-@@ -268,6 +271,50 @@ void StreamBuffer::ReserveWatches(std::vector<Watch>& watches, std::size_t grow_
+@@ -164,6 +244,19 @@ void StreamBuffer::Commit(u32 size) {
+     }
+ 
+     offset += size;
++    // PORTE (test) PORTE_DIAGENVIO=1: once a second, how much went through each buffer, the times around and the ms waited
++    if (static const bool diag = std::getenv("PORTE_DIAGENVIO") != nullptr; diag) {
++        porte_bytes += size;
++        const auto agora = std::chrono::steady_clock::now();
++        if (agora - porte_diag >= std::chrono::seconds(1)) {
++            std::fprintf(stderr, "ENVIO %s %llu MB: %.2f MB/s voltas %llu espera %.2f ms\n", BufferTypeName(type).data(),
++                         static_cast<unsigned long long>(stream_buffer_size >> 20), porte_bytes / 1048576.0,
++                         static_cast<unsigned long long>(porte_wraps), porte_wait_ms);
++            porte_diag = agora;
++            porte_bytes = 0;
++            porte_wait_ms = 0;
++        }
++    }
+ 
+     if (current_watch_cursor + 1 >= current_watches.size()) {
+         // Ensure that there are enough watches.
+@@ -193,7 +286,12 @@ void StreamBuffer::CreateBuffers(u64 preferred_size) {
+     // Retry allocation until we reach minimum 8 KiB allocation size
+     const vk::DeviceSize min_buffer_size = std::min<vk::DeviceSize>(8_KiB, attempt_size);
+ 
++    // PORTE (23/12, Astra V1): the memory of a try that failed after the allocation (bind, map) was never given back - lost
++    // exactly when there is little. It only becomes "memory" when everything worked
++    static int porte_teste_falhas =
++        std::getenv("PORTE_TESTE_ENVIO_FALHA") ? std::atoi(std::getenv("PORTE_TESTE_ENVIO_FALHA")) : 0;
+     while (attempt_size >= min_buffer_size) {
++        vk::DeviceMemory nova{};
+         try {
+             // Create buffer with current attempt size
+             buffer = device.createBuffer({
+@@ -219,19 +317,24 @@ void StreamBuffer::CreateBuffers(u64 preferred_size) {
+                 auto& dedicated_alloc_info = alloc_chain.get<vk::MemoryDedicatedAllocateInfo>();
+                 dedicated_alloc_info.buffer = buffer;
+ 
+-                memory = device.allocateMemory(alloc_chain.get());
++                nova = device.allocateMemory(alloc_chain.get());
+             } else {
+-                memory = device.allocateMemory({
++                nova = device.allocateMemory({
+                     .allocationSize = requirements.memoryRequirements.size,
+                     .memoryTypeIndex = preferred_type,
+                 });
+             }
+ 
+             // Allocation succeeded, bind and map
+-            device.bindBufferMemory(buffer, memory, 0);
++            device.bindBufferMemory(buffer, nova, 0);
++            if (porte_teste_falhas > 0 && type == BufferType::Upload) {
++                porte_teste_falhas--;
++                throw vk::OutOfHostMemoryError("teste");
++            }
+ 
+             mapped = reinterpret_cast<u8*>(
+-                device.mapMemory(memory, 0, requirements.memoryRequirements.size));
++                device.mapMemory(nova, 0, requirements.memoryRequirements.size));
++            memory = nova;
+ 
+             stream_buffer_size = static_cast<u64>(attempt_size);
+ 
+@@ -254,6 +357,11 @@ void StreamBuffer::CreateBuffers(u64 preferred_size) {
+                 device.destroyBuffer(buffer);
+                 buffer = VK_NULL_HANDLE;
+             }
++            if (nova) {
++                device.freeMemory(nova);
++            }
++            std::fprintf(stderr, "memória: tentativa de %llu MB para enviar texturas falhou (%s); tentando a metade\n",
++                         static_cast<unsigned long long>(attempt_size >> 20), err.what());
+ 
+             attempt_size /= 2;
+         }
+@@ -268,6 +376,50 @@ void StreamBuffer::ReserveWatches(std::vector<Watch>& watches, std::size_t grow_
      watches.resize(watches.size() + grow_size);
  }
  
@@ -3472,11 +3910,32 @@ index 99daad6..9f6d22c 100644
  void StreamBuffer::WaitPendingOperations(u64 requested_upper_bound) {
      if (!invalidation_mark) {
          return;
+@@ -275,7 +427,11 @@ void StreamBuffer::WaitPendingOperations(u64 requested_upper_bound) {
+     while (requested_upper_bound > wait_bound && wait_cursor < *invalidation_mark) {
+         auto& watch = previous_watches[wait_cursor];
+         wait_bound = watch.upper_bound;
++        const auto t0 = std::chrono::steady_clock::now();
+         scheduler.Wait(watch.tick);
++        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++        porte_wait_ms += ms;
++        porte_wait_seg += ms;
+         ++wait_cursor;
+     }
+ }
 diff --git a/src/video_core/renderer_vulkan/vk_stream_buffer.h b/src/video_core/renderer_vulkan/vk_stream_buffer.h
-index 01747a3..afaaa98 100644
+index 01747a3..61cc6d5 100644
 --- a/src/video_core/renderer_vulkan/vk_stream_buffer.h
 +++ b/src/video_core/renderer_vulkan/vk_stream_buffer.h
-@@ -44,6 +44,17 @@ public:
+@@ -4,6 +4,8 @@
+ 
+ #pragma once
+ 
++#include <chrono>
++#include <cstdlib>
+ #include <optional>
+ #include <span>
+ #include <tuple>
+@@ -44,6 +46,25 @@ public:
          return buffer;
      }
  
@@ -3487,6 +3946,14 @@ index 01747a3..afaaa98 100644
 +    u64 PorteWraps() const noexcept {
 +        return porte_wraps;
 +    }
++
++    /// PORTE (23/12): the size it really has
++    u64 PorteSize() const noexcept {
++        return stream_buffer_size;
++    }
++
++    /// PORTE (23/12): before writing "pedido" bytes: the buffer grows or shrinks to what is needed (see the .cpp)
++    void PorteAjusta(u64 pedido);
 +    /// PORTE: the region [lo, hi) is used again by commands recorded now: it is not reused before the GPU
 +    /// passes the current tick (raises the tick of the watches over it, in both cycles)
 +    void PorteTouch(u32 lo, u32 hi);
@@ -3494,11 +3961,30 @@ index 01747a3..afaaa98 100644
  private:
      struct Watch {
          u64 tick{};
-@@ -81,6 +92,7 @@ private:
+@@ -58,6 +79,9 @@ private:
+ 
+     void WaitPendingOperations(u64 requested_upper_bound);
+ 
++    /// PORTE (23/12): another buffer in the place of this one (waits for the GPU to be done with it)
++    void PorteTroca(u64 size, const char* motivo);
++
+ private:
+     const Instance& instance; ///< Vulkan instance.
+     Scheduler& scheduler;     ///< Command scheduler.
+@@ -81,6 +105,16 @@ private:
      std::vector<Watch> previous_watches; ///< Watches used in the previous iteration.
      std::size_t wait_cursor{};           ///< Last watch being waited for completion.
      u64 wait_bound{};                    ///< Highest offset being watched for completion.
 +    u64 porte_wraps{};                   ///< PORTE: times the buffer went back to the start
++    u64 porte_base{};                    ///< PORTE: the size it starts with and goes back to
++    double porte_wait_seg{};             ///< PORTE: ms waited for the GPU in this second
++    bool porte_fixo{};                   ///< PORTE: the 512 MB of the custom textures were asked for
++    int porte_lentos{};                  ///< PORTE: seconds in a row with too much waiting
++    int porte_calma = std::getenv("PORTE_UPLOAD_CALMA") ? std::atoi(std::getenv("PORTE_UPLOAD_CALMA")) : 60; ///< PORTE: s without need before shrinking
++    std::chrono::steady_clock::time_point porte_segundo{}, porte_precisou{};
++    u64 porte_bytes{};                   ///< PORTE (test)
++    double porte_wait_ms{};              ///< PORTE (test)
++    std::chrono::steady_clock::time_point porte_diag{};
  };
  
  } // namespace Vulkan
@@ -3616,10 +4102,51 @@ index 14b9a57..46ddd83 100644
      image_acquired.clear();
      present_ready.clear();
 diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
-index de747c2..10da748 100644
+index de747c2..466f1d6 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
 +++ b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
-@@ -297,6 +297,9 @@ TextureRuntime::TextureRuntime(const Instance& instance, Scheduler& scheduler,
+@@ -2,6 +2,7 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the license.txt file included.
+ 
++#include <cstdlib>
+ #include "video_core/renderer_vulkan/vk_texture_runtime.h"
+ 
+ #include <limits>
+@@ -18,6 +19,7 @@
+ #include "video_core/renderer_vulkan/vk_stream_buffer.h"
+ 
+ #include "common/literals.h"
++#include "common/settings.h"
+ #include "common/microprofile.h"
+ #include "common/scope_exit.h"
+ #include "video_core/custom_textures/material.h"
+@@ -158,7 +160,14 @@ vk::ImageSubresourceRange MakeSubresourceRange(vk::ImageAspectFlags aspect, u32
+     };
+ }
+ 
+-constexpr u64 UPLOAD_BUFFER_SIZE = 512_MiB;
++// PORTE (23/12): 512 MB, all of it in the computer's RAM from the start, 41% of what the game used. It sends a few MB a second. Only the
++// packs of custom textures may need more (one 8K picture alone passes 64 MB): it grows and shrinks by itself (StreamBuffer::PorteAjusta).
++// PORTE_UPLOAD_MB=<n> (test): 512 = as before
++static u64 PorteUploadSize() {
++    // (the owner's rule: with custom textures on, everything as it always was - a very heavy pack lost the video driver with the new way)
++    const char* e = std::getenv("PORTE_UPLOAD_MB");
++    return (e && std::atoi(e) > 0 ? static_cast<u64>(std::atoi(e)) : Settings::values.custom_textures.GetValue() ? 512 : 64) * 1_MiB;
++}
+ constexpr u64 DOWNLOAD_BUFFER_SIZE = 16_MiB;
+ 
+ } // Anonymous namespace
+@@ -286,7 +295,7 @@ TextureRuntime::TextureRuntime(const Instance& instance, Scheduler& scheduler,
+                                u32 num_swapchain_images_)
+     : instance{instance}, scheduler{scheduler}, renderpass_cache{renderpass_cache},
+       blit_helper{instance, scheduler, renderpass_cache, update_queue},
+-      upload_buffer{instance, scheduler, vk::BufferUsageFlagBits::eTransferSrc, UPLOAD_BUFFER_SIZE,
++      upload_buffer{instance, scheduler, vk::BufferUsageFlagBits::eTransferSrc, PorteUploadSize(),
+                     BufferType::Upload},
+       download_buffer{instance, scheduler,
+                       vk::BufferUsageFlagBits::eTransferDst |
+@@ -297,7 +306,13 @@ TextureRuntime::TextureRuntime(const Instance& instance, Scheduler& scheduler,
  TextureRuntime::~TextureRuntime() = default;
  
  VideoCore::StagingData TextureRuntime::FindStaging(u32 size, bool upload) {
@@ -3627,9 +4154,26 @@ index de747c2..10da748 100644
 +        g_porte_capturing->bad = true; // (its data would be gone when the commands are repeated)
 +    }
      StreamBuffer& buffer = upload ? upload_buffer : download_buffer;
++    if (upload) {
++        buffer.PorteAjusta(size);
++    }
      const auto [data, offset, invalidate] = buffer.Map(size, 16);
      return VideoCore::StagingData{
-@@ -1021,6 +1024,12 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
+         .size = size,
+@@ -968,6 +983,12 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
+             .src_image = Image(type),
+         };
+ 
++        runtime.upload_buffer.PorteAjusta(custom_size);
++        if (custom_size == 0 || custom_size > runtime.upload_buffer.PorteSize()) {
++            // (not even the biggest buffer could be made: the picture is left out, the game goes on)
++            std::fprintf(stderr, "memória: textura de %u MB não coube no espaço de envio\n", custom_size >> 20);
++            return;
++        }
+         const auto [data, offset, invalidate] = runtime.upload_buffer.Map(custom_size, 0);
+         std::memcpy(data, texture->data.data(), custom_size);
+         runtime.upload_buffer.Commit(custom_size);
+@@ -1021,6 +1042,12 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
      };
  
      upload(Type::Base, color);
@@ -3642,6 +4186,33 @@ index de747c2..10da748 100644
      if (auto* texture = material->textures[u32(MapType::Normal)]) {
          upload(Type::Custom, texture);
      }
+diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.h b/src/video_core/renderer_vulkan/vk_texture_runtime.h
+index 8ce827e..f655198 100644
+--- a/src/video_core/renderer_vulkan/vk_texture_runtime.h
++++ b/src/video_core/renderer_vulkan/vk_texture_runtime.h
+@@ -125,6 +125,22 @@ public:
+         return renderpass_cache;
+     }
+ 
++    /// PORTE (23/12): now and then, also with nothing being sent: the upload buffer goes back to its size
++    void PorteTick() {
++        upload_buffer.PorteAjusta(0);
++    }
++
++    /// PORTE (23/12, Astra V2): is there room to send a picture of this size? (makes it, if it can)
++    bool PorteCabe(u64 bytes) {
++        static const u64 teste =
++            std::getenv("PORTE_TESTE_CABE_MB") ? std::strtoull(std::getenv("PORTE_TESTE_CABE_MB"), nullptr, 10) << 20 : 0;
++        if (teste && bytes > teste) {
++            return false;
++        }
++        upload_buffer.PorteAjusta(bytes);
++        return bytes != 0 && bytes <= upload_buffer.PorteSize();
++    }
++
+     /// Gets an opaque tick-value used to indicate to the garbage collector when a surface was made.
+     u64 GetResourceTick();
+ 
 diff --git a/src/video_core/shader/generator/glsl_shader_gen.cpp b/src/video_core/shader/generator/glsl_shader_gen.cpp
 index 6de5f96..8d43e14 100644
 --- a/src/video_core/shader/generator/glsl_shader_gen.cpp

@@ -4,6 +4,8 @@
 // Azahar graphics settings, screen layout, sound, speed, controls, save states,
 // the game's own progress (Saves tab), themes and Portuguese / English.
 
+#include <typeinfo>
+#include <exception>
 #include <algorithm>
 #include <unordered_map>
 #include <atomic>
@@ -261,6 +263,7 @@ struct Config
     int sharpness = 0;           // picture sharpening, % (0..100)
     bool fxaa = false;           // FXAA on the game picture
     bool semBorrao = true;       // (04/12) Gráficos > Remover borrão (Ultra Sun / Ultra Moon)
+    bool viuControles = false;   // (23/12) the page with the controls, before the first game, was seen (aviso_controles.h)
     bool semContorno = false;    // (22/12) Gráficos > Remover contornos
     bool textosNitidos = true;   // (21/12, 0.9) Gráficos > Texturas > Textos nítidos: the filters skip the font sheet
     bool autoBudget = true;      // interpolation: lower the extra pictures when the game falls behind
@@ -563,6 +566,9 @@ static void LoadConfig()
     gCfg.fxaa = num("fxaa", gCfg.fxaa) != 0;
     gCfg.semBorrao = num("remover_borrao", gCfg.semBorrao) != 0;
     gCfg.semContorno = num("remover_contornos", gCfg.semContorno) != 0;
+    // (only the very first time the game is opened: a config.ini the GAME has written - turbo_alterna; the launcher and the installer only
+    // put the language and the card in it - without this key = somebody who already played an older version)
+    gCfg.viuControles = num("aviso_controles", kv.count("turbo_alterna") != 0) != 0;
     gCfg.textosNitidos = num("textos_nitidos", gCfg.textosNitidos) != 0;
     Common::g_porte_textos_nitidos = gCfg.textosNitidos;
     gCfg.autoBudget = num("orcamento_auto", gCfg.autoBudget) != 0;
@@ -627,6 +633,7 @@ static void LoadConfig()
     {
         const int c = num(("controle_" + std::to_string(i)).c_str(), gCfg.pad[i]);
         if (ValidPadCode(c)) gCfg.pad[i] = c;
+        if (gCfg.pad[i] == SDL_CONTROLLER_BUTTON_RIGHTSTICK || gCfg.pad[i] == SDL_CONTROLLER_BUTTON_GUIDE) gCfg.pad[i] = kDefaultPad[i];   // (23/12, Astra F2: these open the menu; saved by an older version)
     }
     gCfg.padNames = std::clamp(num("nomes_botoes", gCfg.padNames), 0, 3);
     for (auto& s : AzaharSettings())
@@ -661,7 +668,8 @@ static void SaveConfigFlush(bool sair = false)
 static void SaveConfigNow()
 {
     gCfgGravadoEm = CfgNow();
-    if (getenv("PORTE_HIDDEN")) return;   // background tests never write the settings (they mute the sound)
+    const char* avisoTeste = getenv("PORTE_AVISO_CONTROLES");   // (=4: the test of the page with the controls, which is about what gets written)
+    if (getenv("PORTE_HIDDEN") && !(avisoTeste && atoi(avisoTeste) == 4)) return;   // background tests never write the settings (they mute the sound)
     // (v0.7, Astra L05) the launcher (kept open) may have changed the language in the file since it was read: when the
     // game itself did not change it, the file's choice is kept (before: any save of the game put the old one back)
     {
@@ -688,7 +696,7 @@ static void SaveConfigNow()
       << "mudo_ao_acelerar=" << gCfg.muteTurbo << "\n" << "modo_tela_cheia=" << gCfg.fsMode << "\n"
       << "zona_morta=" << gCfg.deadzone << "\n" << "prioridade=" << gCfg.priority << "\n"
       << "brilho=" << gCfg.brightness << "\n" << "gama=" << gCfg.gamma << "\n"
-      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n" << "remover_borrao=" << gCfg.semBorrao << "\n" << "remover_contornos=" << gCfg.semContorno << "\n" << "textos_nitidos=" << gCfg.textosNitidos << "\n"
+      << "saturacao=" << gCfg.saturation << "\n" << "nitidez=" << gCfg.sharpness << "\n" << "fxaa=" << gCfg.fxaa << "\n" << "remover_borrao=" << gCfg.semBorrao << "\n" << "remover_contornos=" << gCfg.semContorno << "\n" << "aviso_controles=" << gCfg.viuControles << "\n" << "textos_nitidos=" << gCfg.textosNitidos << "\n"
       << "orcamento_auto=" << gCfg.autoBudget << "\n" << "salvar_ao_sair=" << gCfg.autoSaveExit << "\n"
       << "continuar_ao_abrir=" << gCfg.autoLoadStart << "\n" << "backup_save=" << gCfg.saveBackup << "\n"
       << "escala_menu=" << gCfg.uiScale << "\n" << "cor_destaque=" << gCfg.accent << "\n" << "animacoes_menu=" << gCfg.menuAnim << "\n"
@@ -1649,6 +1657,28 @@ static void ModReadme()
          "Code mods (exefs\\ folder or code.ips) do NOT work: the game's code is recompiled.\n";
 }
 // (0.9) builds the folder the emulator reads (before the ROM loads and before a restart)
+// (23/12, the owner) said where a texture mod is turned on: the mods page and the custom textures option
+static std::string AvisoModHD()
+{
+    return T("Mods de textura HD deixam o jogo um pouco mais pesado: usam mais memória RAM e mais da placa de vídeo.",
+             "HD texture mods make the game a little heavier: they use more RAM and more of the graphics card.");
+}
+// a mod that is probably HD textures: its name says so, or it is over 100 MB
+static bool ModPareceHD(const std::string& nome, const fs_m::path& dir)
+{
+    std::string n = nome;
+    for (char& c : n) c = (char)tolower((unsigned char)c);
+    for (const char* p : { "hd", "textur", "4k", "upscal" }) if (n.find(p) != std::string::npos) return true;
+    unsigned long long tam = 0;
+    std::error_code ec;
+    for (fs_m::recursive_directory_iterator it(dir, fs_m::directory_options::skip_permission_denied, ec), fim; !ec && it != fim; it.increment(ec))
+    {
+        std::error_code e2;
+        if (it->is_regular_file(e2)) tam += it->file_size(e2);
+        if (tam > 100ull << 20) return true;
+    }
+    return false;
+}
 static Mods::Relato ModMonta(u64 tid, const char* nomeJogo)
 {
     char b[32];
@@ -3266,8 +3296,16 @@ static bool PedeSalvar(int slot, bool aviso)
     return true;
 }
 // after each pass of the core loop: did the asked save finish? (a failure is said by the loop: ErrorSavestate)
+static int gCarregandoSlot = -1;                    // (23/12, Astra S1) the load that was asked: said only when the core did it
+static unsigned long long gCarregandoAntes = 0;
 static void ConfereSalvar()
 {
+    if (gCarregandoSlot >= 0 && Core::g_porte_load_gen != gCarregandoAntes)
+    {
+        ToastT(T("CARREGADO", "LOADED"), gCarregandoSlot == 11 ? T("Estado automático", "Automatic state") : T("Estado ", "State ") + std::to_string(gCarregandoSlot));
+        fprintf(stderr, "estado %d carregado\n", gCarregandoSlot);
+        gCarregandoSlot = -1;
+    }
     if (gSalvandoSlot < 0) return;
     auto& sys = Core::System::GetInstance();
     if (sys.porte_saves_done != gSalvandoAntes)
@@ -3331,7 +3369,8 @@ static void LoadState(int slot)
         Toast(T("Não foi possível carregar o estado agora", "Could not load the state now"));
         return;
     }
-    ToastT(T("CARREGADO", "LOADED"), slot == 11 ? T("Estado automático", "Automatic state") : T("Estado ", "State ") + std::to_string(slot));
+    gCarregandoSlot = slot;   // (23/12, Astra S1: "loaded" is said when it was, see ConfereSalvar)
+    gCarregandoAntes = Core::g_porte_load_gen;
 }
 static std::string SlotTextDisco(int slot);
 static std::string SlotText(int slot)
@@ -4140,7 +4179,11 @@ static std::string ShotPath()
     std::string game = Jogos::gAtual ? std::string(Jogos::gAtual->nome) : std::string("alola");
     std::string slug;
     for (char c : game) if (c != ' ') slug += (char)tolower((unsigned char)c);
-    return dir + "pokemon_" + slug + b;
+    // (23/12, Astra F1) two in the same second had the same name and the second one took the place of the first: _2, _3...
+    const std::string base = dir + "pokemon_" + slug + b;
+    std::string nome = base;
+    for (int n = 2; n < 1000 && GetFileAttributesW(Widen(nome).c_str()) != INVALID_FILE_ATTRIBUTES; n++) nome = base.substr(0, base.size() - 4) + "_" + std::to_string(n) + ".bmp";
+    return nome;
 }
 
 // ---------------------------------------------------------------------------
@@ -4180,6 +4223,8 @@ static void TentaReiniciar()
 //   bottom screen large     - the party, Poké Pelago, Festival Plaza (the game is on the bottom screen)
 // Holding the peek shortcut shows the panel anywhere. The player's own layout is kept and put back when it is off.
 static bool gEspiar = false;
+static bool gEspiarTecla = false, gPeekLt = false;   // (23/12, Astra F4) who holds it: the key, the controller's LT. It ends when both let go
+static void EspiarAtualiza();
 // (16/12 noite 6) the battle panel shows only the buttons (Layout::g_porte_forma_baixo): 1 = the choice, 2 = the move
 // list (3 = with the Z move chosen); set by the detector from the views on screen (the last one stays through the game's slides), 0 out of battle
 static int gFormaBatalha = 0;
@@ -4607,6 +4652,7 @@ static std::vector<MenuItem> BuildItems(int page)
             if (!ativos.empty())
                 it.push_back({ T("Desligar todos", "Turn all off"), "", nullptr, [] { if (ModSet("")) Toast(T("Sem mods: reinicie o jogo (Início > Reiniciar)", "No mods: restart the game (Home > Restart)")); }, false,
                                T("Volta ao jogo original no próximo reinício.", "Back to the original game at the next restart.") });
+            it.push_back(Paragrafo(AvisoModHD()));   // (23/12, the owner)
             // the ones on first (in their order), then the rest of the library
             std::vector<std::string> ordem = ativos;
             for (const std::string& m : mods) if (std::find(ordem.begin(), ordem.end(), m) == ordem.end()) ordem.push_back(m);
@@ -4620,7 +4666,8 @@ static std::vector<MenuItem> BuildItems(int page)
                                          : code ? T("tem código: não funciona", "has code: will not work") : semRomfs ? T("falta a pasta romfs", "romfs folder missing") : T("Desligado", "Off");
                 it.push_back({ m, val,
                                ligado ? std::function<void(int)>([m](int d) { ModMove(m, d); }) : std::function<void(int)>(),
-                               [m] { if (ModAlterna(m)) Toast(T("Mods mudaram: reinicie o jogo (Início > Reiniciar)", "Mods changed: restart the game (Home > Restart)"));
+                               [m, ligado, dir] { if (ModAlterna(m)) Toast(T("Mods mudaram: reinicie o jogo (Início > Reiniciar)", "Mods changed: restart the game (Home > Restart)") +
+                                                                        (!ligado && ModPareceHD(m, dir) ? "\n" + AvisoModHD() : std::string()), !ligado ? 6000 : 2500);
                                      else if (!gModErro.empty()) Toast(gModErro, 6000); }, false,
                                semRomfs ? T("O jogo só lê o mod pela pasta romfs: NomeDoMod\\romfs\\...", "The game only reads the mod through its romfs folder: ModName\\romfs\\...")
                                         : ligado ? T("Enter desliga. Setas: sobe ou desce na lista (o de cima ganha nos conflitos).", "Enter turns it off. Arrows: up or down the list (the one above wins conflicts).")
@@ -4927,10 +4974,9 @@ static std::vector<MenuItem> BuildItems(int page)
         static const char* tsEn[] = { "Game controlled", "Nearest", "Linear" };
         it.push_back({ T("Amostragem de texturas", "Texture sampling"), Tr((EN() ? tsEn : ts)[(int)v.texture_sampling.GetValue()]), Cycle(v.texture_sampling, 3) }); OptsArr(it.back(), EN() ? tsEn : ts, 3, (int)v.texture_sampling.GetValue());
         it.push_back({ T("Texturas personalizadas", "Custom textures"), OnOff(v.custom_textures.GetValue()),
-                       Toggle([&] { return v.custom_textures.GetValue(); }, [&](bool b) { v.custom_textures.SetValue(b); }), nullptr, true,
-                       T("Pacotes de texturas na pasta load\\textures", "Texture packs in the load\\textures folder") });
-        it.push_back({ T("Pré-carregar texturas", "Preload textures"), OnOff(v.preload_textures.GetValue()),
-                       Toggle([&] { return v.preload_textures.GetValue(); }, [&](bool b) { v.preload_textures.SetValue(b); }), nullptr, true });
+                       Toggle([&] { return v.custom_textures.GetValue(); }, [&](bool b) { v.custom_textures.SetValue(b); if (b) Toast(AvisoModHD(), 6000); }), nullptr, true,
+                       T("Pacotes de texturas na pasta load\\textures", "Texture packs in the load\\textures folder") + ". " + AvisoModHD() });
+        // (23/12, Astra T1) "Pré-carregar texturas" left the menu: only the Azahar's own window ever did it, here it did nothing
 
         // --- stereoscopic 3D ---
         it.push_back(Header(T("3D e shaders", "3D and shaders")));
@@ -7450,13 +7496,19 @@ static void PhotoPad(float dt, float speed, float turn, float mv[3])
     if (a && !aWas) RequestShot(ShotPath());
     yWas = y; bWas = b; aWas = a;
 }
+static void EspiarAtualiza() { const bool q = gEspiarTecla || gPeekLt; if (q != gEspiar) { gEspiar = q; TelaUnicaAplica(); } }
+#include "entrada_log.h"   // (23/12) what the player tries, for the advanced log
+// (23/12, Astra F3) the controller and the keyboard press the same keys of the game: a key is only let go when neither holds it
+static bool gTeclaHeld[SDL_NUM_SCANCODES] = {};   // held on the real keyboard, and given to the game
+static bool PadSegura(int sc) { for (int b = 0; b < B_Count; b++) if (gPadHeld[b] && gCfg.keys[b] == sc) return true; return false; }
 static void PadSet(int b, bool down)
 {
     if (gMenu.open && down) return;   // (0.5, Astra F3) not marked as held: the stick still held presses once the menu closes
     if (gPadHeld[b] == down) return;
     gPadHeld[b] = down;
+    if (down) EntradaLog::Botao(b, true);
     if (down) InputCommon::GetKeyboard()->PressKey(gCfg.keys[b]);
-    else InputCommon::GetKeyboard()->ReleaseKey(gCfg.keys[b]);
+    else if (const int sc = gCfg.keys[b]; !PadSegura(sc) && !(sc >= 0 && sc < SDL_NUM_SCANCODES && gTeclaHeld[sc])) InputCommon::GetKeyboard()->ReleaseKey(sc);
 }
 // remapping: the controller button 'code' goes to the 3DS button waiting for it
 // (a 3DS button that had it before gets the old one, so no two share a button)
@@ -7476,7 +7528,6 @@ static void PadAssign(int code)
 // controle de PlayStation nem mouse à mão. LT / RT só fazem isso se não estiverem mapeados para outro botão do 3DS
 // além de ZL / ZR (que estes jogos não usam); com o giroscópio no analógico direito, o cursor fica desligado
 static bool CursorPadTick(bool ltNow, bool rtNow, bool rtNew, float dz);   // (after the touch functions; true = RT is the touch)
-static bool gPeekLt = false;
 static void PollPadSticks()
 {
     if (!gPad) return;
@@ -7494,6 +7545,7 @@ static void PollPadSticks()
         if (gMenu.waitPad >= 0 && (ltNew || rtNew)) PadAssign(ltNew ? kPadLT : kPadRT);
         return;
     }
+    EntradaLog::Analogico(lx, ly);
     const float dz = gCfg.deadzone / 100.f;   // Controles > Zona morta
     PadSet(B_CLeft, lx < -dz);
     PadSet(B_CRight, lx > dz);
@@ -7504,9 +7556,9 @@ static void PollPadSticks()
     const bool ltPeek = gCfg.telaUnica && !outro(kPadLT, B_ZL);
     if (ltPeek)
     {
-        if (ltNow && !gPeekLt) { gPeekLt = true; if (!gEspiar) { gEspiar = true; TelaUnicaAplica(); } }
-        else if (!ltNow && gPeekLt) { gPeekLt = false; if (gEspiar) { gEspiar = false; TelaUnicaAplica(); } }
+        if (ltNow != gPeekLt) { gPeekLt = ltNow; EspiarAtualiza(); }
     }
+    else if (gPeekLt) { gPeekLt = false; EspiarAtualiza(); }   // (LT was given to another button, or the single screen turned off, while held)
     const bool rtTouch = !outro(kPadRT, B_ZR) && CursorPadTick(ltNow, rtNow, rtNew, dz);
     for (int b = 0; b < kPadBtns; b++)
     {
@@ -7535,6 +7587,7 @@ static void ToqueNoRecorte(unsigned& x, unsigned& y)
 }
 template <class W> static bool ToqueDesce(W& win, int k, unsigned x, unsigned y)
 {
+    EntradaLog::gToque++;
     if (k == 0) ToqueNoRecorte(x, y);
     if (gToqueBloqueado && k == 0) return false;   // (v0.8: the minimap is not touchable)
     const bool ok = win.TouchPressed(x, y);
@@ -7615,6 +7668,7 @@ static void SoltaTudo()
     if (Window2Shown()) gWindow2.TouchReleased();
     gToque[0] = gToque[1] = ToqueMin {};
     std::fill(std::begin(gPadHeld), std::end(gPadHeld), false);
+    std::fill(std::begin(gTeclaHeld), std::end(gTeclaHeld), false);
 }
 // controller button pressed / released in the game: every 3DS button on it
 static void PadButton(int code, bool down)
@@ -7674,7 +7728,7 @@ static bool HotKey(SDL_Scancode sc, bool repeat)
     case SDL_SCANCODE_BACKSPACE: if (!PORTE_REWIND_HABILITADO) return false; RewindPress(repeat); return true;   // (Voltar no tempo; configurable)
     case SDL_SCANCODE_F5: if (!repeat) SaveState(gCfg.stateSlot); return true;
     case SDL_SCANCODE_F8: if (!repeat) LoadState(gCfg.stateSlot); return true;
-    case SDL_SCANCODE_E: if (!repeat && gCfg.telaUnica) { gEspiar = true; TelaUnicaAplica(); } return gCfg.telaUnica;   // (v0.8: peek, held)
+    case SDL_SCANCODE_E: if (!repeat && gCfg.telaUnica) { gEspiarTecla = true; EspiarAtualiza(); } return gCfg.telaUnica;   // (v0.8: peek, held)
     case SDL_SCANCODE_F6:
         if (!repeat && gCfg.telaUnica) { Toast(T("A Tela única escolhe a disposição: desligue em Tela > Tela única", "Single screen picks the layout: turn it off in Screen > Single screen")); return true; }
         if (!repeat && gCfg.dualWindow) Toast(T("Com duas janelas cada tela fica na sua", "With two windows each screen has its own"));
@@ -7975,14 +8029,21 @@ static void LimiterWait(std::chrono::steady_clock::time_point deadline)
     }
 }
 
+#include "ram_vigia.h"   // (23/12) a ceiling for the RAM, against leaks
+#include "aviso_controles.h"   // (23/12) the page with the controls before the first game
+
 // Presenter thread: the menu / overlay of one frame.
 static void BuildUi(int w, int h, std::vector<Porte::UiVert>& out)
 {
     gPresentThreadId = GetCurrentThreadId();
     std::lock_guard<std::recursive_mutex> lk(gUiMutex);
     BeginUi(w, h, out);
-    if (gMenu.open) DrawMenu(w, h);
-    DrawOverlay(w, h);
+    if (gAvisoCtl) DrawAvisoCtl(w, h);
+    else
+    {
+        if (gMenu.open) DrawMenu(w, h);
+        DrawOverlay(w, h);
+    }
     gUi.out = nullptr;
 }
 static void OnPresented(bool generated, bool fresh)
@@ -8061,11 +8122,11 @@ static void SyncPresenter()
 #endif
     Porte::gRate = FgRate();
     Porte::gVsync = gCfg.vsync;
-    Porte::gMenuOpen = gMenu.open;
+    Porte::gMenuOpen = gMenu.open || gAvisoCtl;
     // (0.5) the menu moves at the player's frame rate: their smoothness (Gráficos > Fluidez), else the monitor's
     // (it was 60 with the game paused behind it)
     Porte::gMenuHz = std::clamp(gCfg.interpFps > 0 ? std::min(gCfg.interpFps, std::max(60, MonitorHz())) : std::max(60, MonitorHz()), 30, 400);
-    Porte::gHold = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause;
+    Porte::gHold = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause || AvisoCtlSegura();
     PorteLog::holdFlag = Porte::gHold || gPhoto.on;
 }
 
@@ -8105,9 +8166,11 @@ static LONG WINAPI CrashLog(EXCEPTION_POINTERS* e)
     wchar_t name[MAX_PATH] = L"?";
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)at, &mod))
         GetModuleFileNameW(mod, name, MAX_PATH);
+    // (23/12) only the file name: the full path took the Windows user name into the report (no allocation here: it is crashing)
+    const wchar_t* barra = wcsrchr(name, L'\\');
     const DWORD tid = GetCurrentThreadId();
     const char* who = tid == gMainThreadId ? "principal" : tid == gPresentThreadId ? "apresentacao" : "outra";
-    fprintf(stderr, "FALHA: codigo %08lX em %ls +0x%llx (thread %s)\n", e->ExceptionRecord->ExceptionCode, name,
+    fprintf(stderr, "FALHA: codigo %08lX em %ls +0x%llx (thread %s)\n", e->ExceptionRecord->ExceptionCode, barra ? barra + 1 : name,
             (unsigned long long)(at - (uintptr_t)mod), who);
     static int stacks = 0;
     if (PorteLog::on && stacks++ < 4) PorteLog::CrashStack(e);
@@ -8325,6 +8388,18 @@ int main(int argc, char** argv)
     FileUtil::SetUserPath(gDataDir);
     Common::Log::Initialize();
     Common::Log::Start();
+    // (23/12) an error nobody caught ends the game: its text goes to the log first (it was only "código 20474343")
+    std::set_terminate([] {
+        try { if (const auto e = std::current_exception()) std::rethrow_exception(e); }
+        catch (const std::exception& e) { fprintf(stderr, "ERRO SEM TRATAMENTO: %s: %s\n", typeid(e).name(), e.what()); }
+        catch (...) { fprintf(stderr, "ERRO SEM TRATAMENTO: tipo desconhecido\n"); }
+        fflush(stderr);
+        // (23/12) std::abort just ended the program: no crash window, no report ("it closes by itself and nothing shows"). It happens when an
+        // error leaves a function that promised not to fail. An exception of Windows goes through CrashFinal like the other crashes
+        // (E0A1C0DE = nobody caught it; what it was is in the line above)
+        RaiseException(0xE0A1C0DE, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+        std::abort();
+    });
     LoadConfig();
     // (v0.7; 05/12 study) --instalar-cia <file.cia> (the installer) / PORTE_INSTALAR_CIA (test aid): install it (the 1.2
     // update) into THIS data folder - the same NAND/SD the game reads (RECOMPLAUNCHER_DATA / PORTE_DATA when given) - and
@@ -8548,6 +8623,7 @@ int main(int argc, char** argv)
     Porte::gHooks.buildUi = BuildUi;
     Porte::gHooks.onPresented = OnPresented;
     Porte::gHooks.shotWanted = ShotWanted;
+    AvisoCtlInicia();
     SyncPresenter();
     if (gCfg.maximizada && !hidden) SDL_MaximizeWindow(gWindow.win);
     if (gCfg.fullscreen && !hidden) SetFullscreen(true);
@@ -8730,6 +8806,9 @@ int main(int argc, char** argv)
             gEmuParou = -1;   // (the session ends as "erro": the launcher offers the report)
             gRunning = false;
         }
+        RamVigia();   // (23/12) the ceiling for the RAM
+        if (const int c = InterpRec::CoopNovidade())   // (23/12, test: PORTE_COOP=lan)
+            Toast(c == 1 ? T("Procurando o amigo na rede local...", "Looking for your friend on the local network...") : c == 2 ? T("Amigo conectado!", "Friend connected!") : T("O amigo saiu.", "Your friend left."), 5000);
         SaveConfigFlush();   // (12/12) a gravação do config.ini adiada por uma rajada (no máximo a cada 0,5 s)
         AvisosPlacaVideo();  // (21/12) integrated card / low VRAM notices
         SDL_Event e;
@@ -8751,6 +8830,7 @@ int main(int argc, char** argv)
                         PorteLog::Line("janela: %s %d %d", we < 18 ? wn[we] : "?", e.window.data1, e.window.data2);
                 }
             }
+            if (AvisoCtlEvento(e)) continue;   // (23/12, the page with the controls)
             if (!gMenu.open && LayoutEditEvent(e)) continue;   // (Personalizar posição das telas)
             if (!gMenu.open && PhotoEvent(e)) continue;   // (modo foto: its keys and mouse)
             // Controles > Touchpad como toque: the controller's touchpad (0..1 on both axes) is the bottom screen
@@ -8818,12 +8898,17 @@ int main(int argc, char** argv)
                     if (!(e.key.repeat && (ativa || gMenu.waitKey >= 0 || gMenu.waitHot >= 0 || gMenu.waitTecla >= 0))) MenuKey(sc);
                 }
                 else if (!HotKey(e.key.keysym.scancode, e.key.repeat) && !e.key.repeat)
+                {
+                    EntradaLog::Tecla(e.key.keysym.scancode);
+                    gTeclaHeld[e.key.keysym.scancode] = true;
                     InputCommon::GetKeyboard()->PressKey(e.key.keysym.scancode);
+                }
                 break;
             case SDL_KEYUP:
                 if (e.key.keysym.scancode == gCfg.hot[H_Turbo] && !gCfg.turboToggle) { gTurbo = false; ApplyTurbo(); }
-                if (e.key.keysym.scancode == gCfg.hot[H_Espiar] && gEspiar) { gEspiar = false; TelaUnicaAplica(); }
-                InputCommon::GetKeyboard()->ReleaseKey(e.key.keysym.scancode);
+                if (e.key.keysym.scancode == gCfg.hot[H_Espiar] && gEspiarTecla) { gEspiarTecla = false; EspiarAtualiza(); }
+                gTeclaHeld[e.key.keysym.scancode] = false;
+                if (!PadSegura(e.key.keysym.scancode)) InputCommon::GetKeyboard()->ReleaseKey(e.key.keysym.scancode);
                 break;
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEMOTION:
@@ -8889,7 +8974,7 @@ int main(int argc, char** argv)
                     gPadType = (int)SDL_CONTROLLER_TYPE_UNKNOWN;
                     for (int b = 0; b < B_Count; b++) PadSet(b, false);
                     // (22/12) LT / RT held when it went away: the bottom screen was left on view, the touch down
-                    if (gPeekLt) { gPeekLt = false; if (gEspiar) { gEspiar = false; TelaUnicaAplica(); } }
+                    if (gPeekLt) { gPeekLt = false; EspiarAtualiza(); }
                     if (gCursorPad.down) ToqueSobe(gWindow, 0);
                     gCursorPad.on = gCursorPad.down = false;
                 }
@@ -8898,6 +8983,8 @@ int main(int argc, char** argv)
                 if (gMenu.open && gMenu.waitPad >= 0)
                 {
                     if (e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) gMenu.waitPad = -1;   // cancels
+                    // (23/12, Astra F2) the right stick's click always opens the menu: it was taken here and then never worked in the game
+                    else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) Toast(T("Esse botão abre o menu: escolha outro", "That button opens the menu: choose another one"), 4000);
                     else PadAssign(e.cbutton.button);
                 }
                 else if (gMenu.open) PadMenuButton(e.cbutton.button);
@@ -9207,6 +9294,12 @@ int main(int argc, char** argv)
                 fflush(stderr);
                 *(volatile int*)nullptr = 0;
             }
+            // PORTE_TESTE_EXCECAO=<s>: an error nobody catches, in a thread of its own (it ends in std::terminate, not in an access violation)
+            if (const char* tx = GETENV_ONCE("PORTE_TESTE_EXCECAO"); tx && el >= (Uint64)(atof(tx) * 1000))
+            {
+                static bool feito = false;
+                if (!feito) { feito = true; std::thread([]() noexcept { throw std::runtime_error("teste: exceção de propósito"); }).detach(); }   // (noexcept: straight to std::terminate)
+            }
             if (const char* te = GETENV_ONCE("PORTE_TESTE_ERRO"); te && el >= (Uint64)(atof(te) * 1000) && !gEmuParou)
             {
                 ErroFatal(T("A emulação parou (erro 99): teste", "Emulation stopped (error 99): test"));
@@ -9220,6 +9313,32 @@ int main(int argc, char** argv)
                 static int passo = 0;
                 if (passo == 0 && el >= (Uint64)(atof(et) * 1000)) { passo = 1; std::lock_guard<std::recursive_mutex> lk(gUiMutex); StartLayoutEdit(); }
                 else if (passo == 1 && el >= (Uint64)(atof(et) * 1000 + 1000)) { passo = 2; std::lock_guard<std::recursive_mutex> lk(gUiMutex); StopLayoutEdit(false); fprintf(stderr, "teste: editor fechado (Esc)\n"); }
+            }
+            // (23/12, testing aid, Astra F1-F4) PORTE_TESTE_ENTRADA="<s>:<what>,...": B<n> / b<n> controller button down / up, K<n> / k<n> key (scancode)
+            // down / up, C1 / C0 left stick to the right, L1 / L0 the LT that peeks, W<n> the menu waits for the button of 3DS button n, M0 menu
+            // closed, P<n> n names of screenshots in the same second (made as empty files), E0 says how things are
+            if (const char* te2 = GETENV_ONCE("PORTE_TESTE_ENTRADA"))
+            {
+                static size_t feito = 0;
+                std::istringstream lst(te2);
+                std::string it2;
+                for (size_t k = 0; std::getline(lst, it2, ','); k++)
+                {
+                    double q = 0; char o = 0; int n = 0;
+                    if (k < feito || sscanf(it2.c_str(), "%lf:%c%d", &q, &o, &n) != 3) continue;
+                    if (el < (Uint64)(q * 1000)) break;
+                    feito = k + 1;
+                    SDL_Event ev{};
+                    if (o == 'B' || o == 'b') { ev.type = o == 'B' ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP; ev.cbutton.button = (Uint8)n; SDL_PushEvent(&ev); }
+                    else if (o == 'K' || o == 'k') { ev.type = o == 'K' ? SDL_KEYDOWN : SDL_KEYUP; ev.key.keysym.scancode = (SDL_Scancode)n; SDL_PushEvent(&ev); }
+                    else if (o == 'C') PadSet(B_CRight, n != 0);
+                    else if (o == 'L') { gPeekLt = n != 0; EspiarAtualiza(); }
+                    else if (o == 'W') { std::lock_guard<std::recursive_mutex> lk(gUiMutex); OpenMenu(); gMenu.waitPad = n; }
+                    else if (o == 'M') { std::lock_guard<std::recursive_mutex> lk(gUiMutex); gMenu.open = false; gMenu.waitPad = -1; }
+                    else if (o == 'P') for (int i = 0; i < n; i++) { const std::string c = ShotPath(); if (FILE* f = _wfopen(Widen(c).c_str(), L"wb")) fclose(f); fprintf(stderr, "entrada: captura %s\n", c.substr(c.find_last_of('\\') + 1).c_str()); }
+                    fprintf(stderr, "entrada: %s | A do 3DS = botão %d, esperando %d, menu %d, espiar %d (tecla %d, LT %d), direita: controle %d teclado %d\n", it2.c_str(), gCfg.pad[B_A], gMenu.waitPad, (int)gMenu.open,
+                            (int)gEspiar, (int)gEspiarTecla, (int)gPeekLt, (int)gPadHeld[B_CRight], (int)gTeclaHeld[gCfg.keys[B_CRight]]);
+                }
             }
             // (22/12, testing aid) PORTE_TOUCHPAD=<s>:<x>:<y> : a touch of 200 ms on the controller's touchpad (0..1)
             if (const char* tp = GETENV_ONCE("PORTE_TOUCHPAD"))
@@ -9867,7 +9986,7 @@ int main(int argc, char** argv)
         }
 
         // the game runs only while the menu is closed
-        if ((!menuOpen || !gCfg.pauseInMenu) && !gUnfocusedPause && !gPhoto.on)
+        if ((!menuOpen || !gCfg.pauseInMenu) && !gUnfocusedPause && !gPhoto.on && !AvisoCtlSegura())
         {
             const double r0 = NowSec();
             TentaReiniciar();
@@ -9886,6 +10005,7 @@ int main(int argc, char** argv)
             gProfRun += NowSec() - r0;
             PorteLog::CoreSlow((NowSec() - r0) * 1000.0);
             if (status == Core::System::ResultStatus::ShutdownRequested) break;
+            if (status != Core::System::ResultStatus::Success) gCarregandoSlot = -1;   // (its error is said below)
             if (status == Core::System::ResultStatus::ErrorSavestate)
                 Toast(T("Não foi possível usar o estado salvo", "Could not use the save state"));
             else if (status == Core::System::ResultStatus::ErrorSavestateBuildMismatch)   // (0.8.1, Astra S14)
@@ -10052,6 +10172,7 @@ int main(int argc, char** argv)
                          Settings::values.resolution_factor.GetValue(), gCfg.interpFps, gCfg.winW, gCfg.winH,
                          (SDL_GetWindowFlags(gWindow.win) & SDL_WINDOW_FULLSCREEN) ? " tela cheia" : "",
                          swn[0], swu[0] / 1000.0, swn[1], swu[1] / 1000.0, swn[2], swu[2] / 1000.0, swn[3], swu[3] / 1000.0, Common::g_porte_compilando.load());
+                EntradaLog::Segundo();
                 PorteLog::Second(shown, fps, speed, ex, pb - pb0, (pu - pu0) / 1000.0, sn - sn0, sr - sr0, sb - sb0);
                 pb0 = pb; pu0 = pu; sn0 = sn; sr0 = sr; sb0 = sb;
                 // (04/12, v0.3, Astra 7ª #04/#05) sound queue: frames thrown away (full) / missing (empty) this second

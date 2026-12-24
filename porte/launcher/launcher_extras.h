@@ -157,6 +157,11 @@ inline void PaginaMods(float px, float pw, float y, float H)
     y += 44;   // (the buttons on their own row: the long game names reached them)
     Botao(px, y, 160, 32, T(L"Pasta de mods", L"Mods folder"), false, 240, 0xE838);
     Botao(px + 168, y, 142, 32, T(L"Ler de novo", L"Read again"), false, 241, 0xE72C);
+    // (23/12, the owner) texture mods are heavier: said here, before one is put in
+    Icone(0xE946, px + 324, y, 14, TxSec(), 20, 34);
+    Txt(T(L"Mods de textura HD deixam o jogo um pouco mais pesado: usam mais memória RAM e mais da placa de vídeo.",
+          L"HD texture mods make the game a little heavier: they use more RAM and more of the graphics card."),
+        px + 350, y - 2, pw - 350, 38, 12, Fluent::NORMAL, TxSec(), DWRITE_TEXT_ALIGNMENT_LEADING, nullptr, true);
     y += 46;
     if (gMods.empty())
     {

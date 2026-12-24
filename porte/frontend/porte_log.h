@@ -341,6 +341,6 @@ inline void CrashDump(EXCEPTION_POINTERS* e)
     MINIDUMP_EXCEPTION_INFORMATION mei{ GetCurrentThreadId(), e, FALSE };
     const BOOL ok = f(GetCurrentProcess(), GetCurrentProcessId(), h, (MINIDUMP_TYPE)(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory), &mei, nullptr, nullptr);
     CloseHandle(h);
-    fprintf(stderr, "    minidump: %s (%s)\n", Narrow(file).c_str(), ok ? "gravado" : "falhou");
+    fprintf(stderr, "    minidump: %s (%s)\n", Narrow(nb).c_str(), ok ? "gravado" : "falhou");
 }
 }

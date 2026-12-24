@@ -1153,3 +1153,15 @@ m68|Brak uprawnień do użycia "{1}". Jeśli gra lub launcher są otwarte, zamkn
 m69|Błąd odczytu lub zapisu plików:
 1104|Usuń kontury
 1105|Usuwa ciemne linie, które gra rysuje wokół postaci i Pokémonów
+1106|ZANIM ZAGRASZ: STEROWANIE
+1107|Wszystkie przyciski możesz zmienić później w menu (Esc lub F1) > Sterowanie.
+1108|CHODZENIE
+1109|Strzałki i krzyżak nie służą do chodzenia w tej grze.
+1110|Kontroler
+1111|Dolny ekran: klikaj myszą.
+1112|Rozumiem, graj
+1113|Zmień teraz
+1114|Krzyżak
+1115|Lewa gałka
+1116|Mody z teksturami HD sprawiają, że gra jest trochę cięższa: zużywają więcej pamięci RAM i karty graficznej.
+1117|Ten przycisk otwiera menu: wybierz inny

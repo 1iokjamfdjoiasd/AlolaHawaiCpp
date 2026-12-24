@@ -19,7 +19,7 @@ set_source_files_properties("${UM_RES}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATE
 set(UM_COPY "${CMAKE_CURRENT_BINARY_DIR}/porte_um")
 # the Ultra Moon has its own copy of the frontend (porte_recomp/frontend): nothing of the X / Y port
 # folder is used or changed
-foreach(f main.cpp geocap.cpp geocap.h interp_rec.cpp interp_rec.h framegen_vk.cpp framegen_vk.h vk_present_window.cpp porte_bridge.h porte_log.h discord_rpc.h tela_unica.h relatorio_queda.h conquista_som.h fonte_sistema.h mods_multi.h placas_video.h novidades_jogo.h)
+foreach(f main.cpp geocap.cpp geocap.h interp_rec.cpp interp_rec.h framegen_vk.cpp framegen_vk.h vk_present_window.cpp porte_bridge.h porte_log.h discord_rpc.h tela_unica.h relatorio_queda.h conquista_som.h fonte_sistema.h mods_multi.h placas_video.h novidades_jogo.h aviso_controles.h entrada_log.h ram_vigia.h coop_fantasma.h)
     configure_file("${PORTE_UM_DIR}/frontend/${f}" "${UM_COPY}/frontend/${f}" COPYONLY)
 endforeach()
 foreach(f arm_dynarmic_recomp.cpp arm_dyncom_recomp.cpp arm_dyncom_interpreter_recomp.cpp ldr_ro_recomp.cpp recomp_host.cpp recomp_host.h jogos.h versao.h atualiza.h launcher/json_texto.h idiomas/idiomas.h idiomas/idiomas_textos.h)
@@ -49,5 +49,5 @@ target_link_libraries(PokemonUltraMoonRecomp PRIVATE citra_common citra_core vid
 target_compile_definitions(PokemonUltraMoonRecomp PRIVATE SDL_MAIN_HANDLED UNICODE _UNICODE PORTE_GAME_UM PORTE_RECOMP_ON)
 get_directory_property(UM_SRC_DEFS DIRECTORY "${CMAKE_SOURCE_DIR}/src" COMPILE_DEFINITIONS)
 target_compile_definitions(PokemonUltraMoonRecomp PRIVATE ${UM_SRC_DEFS})
-target_link_libraries(PokemonUltraMoonRecomp PRIVATE comdlg32 shell32 ole32 crypt32 winmm winhttp)
+target_link_libraries(PokemonUltraMoonRecomp PRIVATE comdlg32 shell32 ole32 crypt32 winmm winhttp ws2_32)
 target_link_options(PokemonUltraMoonRecomp PRIVATE -static-libgcc -static-libstdc++ -s -mwindows)

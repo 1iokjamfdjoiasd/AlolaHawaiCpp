@@ -1137,3 +1137,15 @@ m68|Geen toestemming om "{1}" te gebruiken. Als het spel of de launcher open is,
 m69|Fout bij het lezen of schrijven van bestanden:
 1104|Contouren verwijderen
 1105|Verwijdert de donkere lijnen die het spel rond personages en Pokémon tekent
+1106|VOOR JE SPEELT: DE BEDIENING
+1107|Je kunt alle knoppen later wijzigen in het menu (Esc of F1) > Bediening.
+1108|LOPEN
+1109|Met de pijltjestoetsen en het D-pad loop je niet in dit spel.
+1110|Controller
+1111|Onderste scherm: klik met de muis.
+1112|Begrepen, spelen
+1113|Nu wijzigen
+1114|D-pad
+1115|Linkerstick
+1116|HD-textuurmods maken het spel iets zwaarder: ze gebruiken meer RAM en meer van de videokaart.
+1117|Die knop opent het menu: kies een andere

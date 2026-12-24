@@ -1146,3 +1146,15 @@ m68|Không có quyền dùng "{1}". Nếu game hoặc launcher đang mở, hãy 
 m69|Lỗi khi đọc hoặc ghi tệp:
 1104|Xóa đường viền
 1105|Xóa các đường tối mà trò chơi vẽ quanh nhân vật và Pokémon
+1106|TRƯỚC KHI CHƠI: CÁCH ĐIỀU KHIỂN
+1107|Bạn có thể đổi mọi nút sau này trong menu (Esc hoặc F1) > Điều khiển.
+1108|ĐI BỘ
+1109|Phím mũi tên và D-pad không dùng để đi bộ trong trò chơi này.
+1110|Tay cầm
+1111|Màn hình dưới: nhấp bằng chuột.
+1112|Đã hiểu, chơi
+1113|Đổi ngay
+1114|D-pad
+1115|Cần trái
+1116|Mod kết cấu HD làm trò chơi nặng hơn một chút: dùng nhiều RAM và card đồ họa hơn.
+1117|Nút đó mở menu: hãy chọn nút khác

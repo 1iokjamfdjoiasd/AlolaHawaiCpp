@@ -1151,3 +1151,15 @@ m68|"{1}" kullanılamıyor: izin yok. Oyun veya başlatıcı açıksa kapatıp y
 m69|Dosyalar okunurken veya yazılırken hata oluştu:
 1104|Dış çizgileri kaldır
 1105|Oyunun karakterlerin ve Pokémon'ların çevresine çizdiği koyu çizgileri kaldırır
+1106|OYNAMADAN ÖNCE: KONTROLLER
+1107|Tüm tuşları daha sonra menüden (Esc veya F1) > Kontroller değiştirebilirsin.
+1108|YÜRÜME
+1109|Bu oyunda ok tuşları ve yön tuşları karakteri yürütmez.
+1110|Oyun kolu
+1111|Alt ekran: fareyle tıkla.
+1112|Anladım, oyna
+1113|Şimdi değiştir
+1114|Yön tuşları
+1115|Sol çubuk
+1116|HD doku modları oyunu biraz ağırlaştırır: daha fazla RAM ve ekran kartı kullanırlar.
+1117|Bu düğme menüyü açar: başka bir düğme seçin

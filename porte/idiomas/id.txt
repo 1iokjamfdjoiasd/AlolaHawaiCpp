@@ -1145,3 +1145,15 @@ m68|Tidak ada izin untuk memakai "{1}". Jika game atau launcher terbuka, tutup l
 m69|Kesalahan saat membaca atau menulis file:
 1104|Hapus garis tepi
 1105|Menghapus garis gelap yang digambar game di sekeliling karakter dan Pokémon
+1106|SEBELUM BERMAIN: KONTROL
+1107|Semua tombol bisa diubah nanti di menu (Esc atau F1) > Kontrol.
+1108|BERJALAN
+1109|Tombol panah dan D-pad tidak dipakai untuk berjalan di game ini.
+1110|Kontroler
+1111|Layar bawah: klik dengan mouse.
+1112|Mengerti, main
+1113|Ubah sekarang
+1114|D-pad
+1115|Stik kiri
+1116|Mod tekstur HD membuat game sedikit lebih berat: memakai lebih banyak RAM dan kartu grafis.
+1117|Tombol itu membuka menu: pilih yang lain
