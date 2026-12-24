@@ -1185,7 +1185,7 @@ m69|Błąd odczytu lub zapisu plików:
 1198|Ten przycisk sam nie działa już w grze: teraz służy tylko skrótowi
 1199|Skróty na kontrolerze
 1200|naciśnij przyciski…
-1201|Wybierz, naciśnij jeden przycisk lub do 4 naraz i puść. Naciśnięty jako pierwszy nadal działa w grze; dobre do przytrzymania, bo gra ich nie używa: 
+1201|Wybierz, naciśnij jeden przycisk lub do 4 naraz i puść. Przycisk użyty do skrótu nie działa w grze. W skrócie te przyciski nie pokazują ani nie dotykają już dolnego ekranu: 
 1202|. Aby zostawić puste: Delete lub 
 1203|Wyczyść skróty kontrolera
 1204|Wyczyszczono skróty kontrolera

@@ -1183,7 +1183,7 @@ m69|Dosyalar okunurken veya yazılırken hata oluştu:
 1198|O düğme tek başına artık oyuna gitmiyor: yalnızca kısayolun
 1199|Kontrolcü kısayolları
 1200|düğmelere bas…
-1201|Seç, bir düğmeye ya da en fazla 4 düğmeye birlikte bas ve bırak. İlk bastığın oyunda yine çalışır; oyun kullanmadığı için basılı tutmaya uygun olanlar: 
+1201|Seç, bir düğmeye ya da en fazla 4 düğmeye birlikte bas ve bırak. Kısayol için kullanılan düğme oyunda çalışmaz. Bir kısayolda bunlar artık alt ekranı göstermez ve ona dokunmaz: 
 1202|. Boş bırakmak için: Delete veya 
 1203|Kontrolcü kısayollarını temizle
 1204|Kontrolcü kısayolları temizlendi

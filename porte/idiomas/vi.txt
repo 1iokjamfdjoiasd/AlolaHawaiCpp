@@ -1178,7 +1178,7 @@ m69|Lỗi khi đọc hoặc ghi tệp:
 1198|Nút đó khi bấm riêng không còn vào game: giờ chỉ dùng cho phím tắt
 1199|Phím tắt trên tay cầm
 1200|bấm các nút…
-1201|Chọn, bấm một nút hoặc tối đa 4 nút cùng lúc, rồi thả ra. Nút bấm đầu tiên vẫn có tác dụng trong game; nên giữ các nút này vì game không dùng: 
+1201|Chọn, bấm một nút hoặc tối đa 4 nút cùng lúc, rồi thả ra. Nút dùng cho phím tắt không có tác dụng trong game. Khi nằm trong phím tắt, các nút này không còn hiện hay chạm màn hình dưới: 
 1202|. Để trống: Delete hoặc 
 1203|Xóa phím tắt tay cầm
 1204|Đã xóa phím tắt tay cầm

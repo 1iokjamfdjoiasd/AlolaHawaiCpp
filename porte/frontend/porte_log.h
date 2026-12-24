@@ -12,6 +12,7 @@
 //  - queda: código, módulo+deslocamento, pilha de chamadas e um minidump (log\queda_*.dmp) para abrir no Visual Studio/WinDbg
 #include <windows.h>
 #include <psapi.h>
+#include <share.h>
 #include <tlhelp32.h>
 #include <dbghelp.h>
 #include <intrin.h>
@@ -19,6 +20,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <deque>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -59,14 +61,75 @@ inline Ring<512> replayRing;    // 'R': a = t, b = ms, c = mixed draws, d = jump
 struct PresStats { std::mutex m; int n = 0, gen = 0, o20 = 0, o33 = 0, o50 = 0, o100 = 0; double sum = 0, mn = 1e9, mx = 0; std::vector<float> all; };
 inline PresStats ps;
 inline double lastPresent = 0;
+// (24/12/2026) log\alola_pc.log: o registro CURTO, para ler. O RecompLauncher manda com o relatório o .log mais novo da pasta log; sem nenhum
+// .log nosso, chegava só o azahar_log.txt (o do motor), que não diz quase nada. Aqui: o PC, as opções que importam, um resumo a cada 30 s de jogo,
+// o que aconteceu (controle, avisos, foco, engasgos grandes) e, numa queda, a pilha e os últimos instantes. Gravado na hora: vale também se cair
+inline FILE* rel = nullptr;
+inline std::recursive_mutex& relM = *new std::recursive_mutex;   // (nunca destruídos: uma queda ao fechar ainda escreve)
+inline std::deque<std::string>& relUlt = *new std::deque<std::string>;   // the last lines of the long log
+inline std::string RelHora() { char b[24]; const double t = T(); snprintf(b, sizeof(b), "[%02d:%04.1f]", (int)(t / 60), t - 60 * (int)(t / 60)); return b; }
+inline void Rel(const char* fmt, ...)
+{
+    std::unique_lock<std::recursive_mutex> l(relM, std::try_to_lock);   // (never waits: a crash may come from anywhere)
+    if (!l || !rel) return;
+    static int linhas = 0;
+    if (++linhas > 6000) return;
+    char b[2048];
+    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
+    fprintf(rel, "%s\n", Anon(b).c_str());
+    fflush(rel);
+}
+struct RelConta { int n = 0, velMin = 999, telaMin = 9999, lentos = 0, eng = 0; double vel = 0, tela = 0, cpu = 0, engMax = 0; size_t ram = 0; };
+inline RelConta relC;
+inline void RelLinha(const std::string& s)   // every line of the long log: which ones go to the short one
+{
+    std::unique_lock<std::recursive_mutex> l(relM, std::try_to_lock);
+    if (!l || !rel || s.rfind("seg:", 0) == 0 || s.rfind("módulos", 0) == 0) return;
+    relUlt.push_back(RelHora() + " " + s.substr(0, 200));
+    if (relUlt.size() > 50) relUlt.pop_front();
+    if (s.rfind("ENGASGO", 0) == 0)
+    {
+        double ms = 0;
+        for (size_t i = 0; i < s.size(); i++) if (isdigit((unsigned char)s[i])) { ms = atof(s.c_str() + i); break; }
+        relC.eng++;
+        relC.engMax = std::max(relC.engMax, ms);
+        if (ms >= 500) Rel("%s %s", RelHora().c_str(), s.c_str());
+        return;
+    }
+    for (const char* k : { "controle conectado", "controle desconectado", "atalho pelo controle", "opções trocadas", "AVISO", "MARCA", "janela: perdeu foco", "janela: ganhou foco",
+                           "janela: minimizada", "janela: fechar" })
+        if (s.rfind(k, 0) == 0) { Rel("%s %s", RelHora().c_str(), s.substr(0, 400).c_str()); return; }
+}
+// one second of the game: each 30 of them (playing, not in the menu) make a line
+inline void RelSegundo(int tela, int vel, double cpu, size_t ram, const std::string& extra)
+{
+    if (!rel || T() < 12) return;
+    for (const char* k : { " menu", "pausado", "ACELERANDO", "modo-foto" }) if (extra.find(k) != std::string::npos) return;
+    RelConta c;
+    {
+        std::lock_guard<std::recursive_mutex> l(relM);
+        relC.n++; relC.vel += vel; relC.tela += tela; relC.cpu += cpu; relC.ram = std::max(relC.ram, ram); relC.lentos += vel < 95;
+        relC.velMin = std::min(relC.velMin, vel); relC.telaMin = std::min(relC.telaMin, tela);
+        if (relC.n < 30) return;
+        c = relC;
+        relC = RelConta {};
+    }
+    char e[64] = "nenhum engasgo";
+    if (c.eng) snprintf(e, sizeof(e), "%d engasgos (maior %.0f ms)", c.eng, c.engMax);
+    Rel("%s 30 s de %s: velocidade %.0f%% (pior %d%%), tela %.0f FPS (pior %d), %s, CPU %.0f%%, RAM %zu MB%s", RelHora().c_str(), extra.substr(0, extra.find_first_of(" |")).c_str(),
+        c.vel / c.n, c.velMin, c.tela / c.n, c.telaMin, e, c.cpu / c.n, c.ram, c.lentos >= 5 ? "  <<< LENTO" : "");
+}
+inline std::atomic<double> holdT{0};   // the last moment the game was paused
 inline std::atomic<bool> holdFlag{false};   // game paused (menu / no focus / photo): a long gap is no hitch
 
-inline void Line(const char* fmt, ...)
+inline void Line(const char* fmt, ...)   // (Rel, above, is the short log)
 {
     if (!on) return;
     char b[2048];
     va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
-    fprintf(stderr, "[%9.3f] %s\n", T(), Anon(b).c_str());
+    const std::string s = Anon(b);
+    fprintf(stderr, "[%9.3f] %s\n", T(), s.c_str());
+    RelLinha(s);
 }
 
 inline void Present(bool generated)
@@ -165,6 +228,7 @@ inline void Second(int shown, int fps, int speed, const std::string& extra, unsi
          "CPU %.0f%% | RAM %zu MB (privada %zu) sistema %lu%% | pipelines %llu (%.0f ms) | superfícies novas %llu recicladas %llu (maiores %llu) | %s",
          shown, gen, fps, speed, avg, mn, mx, p99, o20, o33, o50, o100, cpu, (size_t)(pm.WorkingSetSize >> 20), (size_t)(pm.PrivateUsage >> 20),
          ms.dwMemoryLoad, pipes, pipeMs, surfNew, surfRec, surfRecBig, extra.c_str());
+    RelSegundo(shown, speed, cpu, (size_t)(pm.WorkingSetSize >> 20), extra);
 }
 
 // programs that put their code inside the game (overlays, recorders, injectors)
@@ -305,17 +369,17 @@ inline bool Start(const std::wstring& dataDirW)
 }
 
 // a crash: the call stack (x64 unwind from the faulting context) and a minidump
-inline void CrashStack(EXCEPTION_POINTERS* e)
+inline void CrashStack(EXCEPTION_POINTERS* e, FILE* out = stderr)
 {
     CONTEXT ctx = *e->ContextRecord;
-    fprintf(stderr, "    pilha:\n");
+    fprintf(out, "    pilha:\n");
     for (int i = 0; i < 32 && ctx.Rip; i++)
     {
         HMODULE mod = nullptr; wchar_t name[MAX_PATH] = L"?";
         if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)ctx.Rip, &mod))
             GetModuleFileNameW(mod, name, MAX_PATH);
         const wchar_t* base = wcsrchr(name, L'\\');
-        fprintf(stderr, "      #%02d %s +0x%llx\n", i, Narrow(base ? base + 1 : name).c_str(), (unsigned long long)(ctx.Rip - (DWORD64)mod));
+        fprintf(out, "      #%02d %s +0x%llx\n", i, Narrow(base ? base + 1 : name).c_str(), (unsigned long long)(ctx.Rip - (DWORD64)mod));
         DWORD64 imageBase = 0;
         PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
         if (!fe)
@@ -343,5 +407,107 @@ inline void CrashDump(EXCEPTION_POINTERS* e)
     const BOOL ok = f(GetCurrentProcess(), GetCurrentProcessId(), h, (MINIDUMP_TYPE)(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory), &mei, nullptr, nullptr);
     CloseHandle(h);
     fprintf(stderr, "    minidump: %s (%s)\n", Narrow(nb).c_str(), ok ? "gravado" : "falhou");
+}
+
+// ---- the short log (Rel): how it starts and how it ends
+inline void RelInicio(const std::wstring& dataDirW, const char* version, const std::wstring& cfgPath)
+{
+    if (wdir.empty()) { wdir = dataDirW + L"log\\"; CreateDirectoryW(wdir.c_str(), nullptr); dir = Narrow(wdir); }
+    if (t0 == 0) t0 = Now();
+    const std::wstring arq = wdir + L"alola_pc.log", ant = wdir + L"alola_pc_anterior.txt";
+    // the session before ended badly and nobody sent it yet: its end comes along (the report takes only the newest .log)
+    std::vector<std::string> velho;
+    {
+        std::ifstream f{ std::filesystem::path(arq) };
+        for (std::string l; std::getline(f, l);) { velho.push_back(l.substr(0, 400)); if (velho.size() > 7000) break; }
+    }
+    MoveFileExW(arq.c_str(), ant.c_str(), MOVEFILE_REPLACE_EXISTING);
+    FILE* f = _wfsopen(arq.c_str(), L"wb", _SH_DENYWR);   // (a second copy of the game never writes over the first one's)
+    if (!f) return;
+    { std::lock_guard<std::recursive_mutex> l(relM); rel = f; }
+    time_t tt = time(nullptr); char tb[64]; strftime(tb, sizeof(tb), "%d/%m/%Y %H:%M:%S", localtime(&tt));
+    Rel("ALOLA PC - REGISTRO CURTO (o completo e o porte_*.txt, na mesma pasta)\n%s | %s%s", version, tb, on ? "" : " | log avançado DESLIGADO pelo jogador: sem detalhes");
+    int r[4]; char brand[49] = {};
+    __cpuid(r, 0x80000000);
+    if ((unsigned)r[0] >= 0x80000004) for (int i = 0; i < 3; i++) { __cpuid(r, 0x80000002 + i); memcpy(brand + i * 16, r, 16); }
+    std::string cpu = brand;
+    while (!cpu.empty() && cpu.back() == ' ') cpu.pop_back();
+    MEMORYSTATUSEX ms{}; ms.dwLength = sizeof(ms); GlobalMemoryStatusEx(&ms);
+    RTL_OSVERSIONINFOW v{}; v.dwOSVersionInfoSize = sizeof(v);
+    typedef LONG(WINAPI * RGV)(PRTL_OSVERSIONINFOW);
+    if (auto g = (RGV)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) g(&v);
+    Rel("PC: %s | RAM %llu MB (livre %llu) | Windows build %lu%s", cpu.c_str(), ms.ullTotalPhys >> 20, ms.ullAvailPhys >> 20, v.dwBuildNumber, _wgetenv(L"RECOMPLAUNCHER_DATA") ? " | pelo RecompLauncher" : "");
+    std::string op;
+    {
+        std::ifstream c{ std::filesystem::path(cfgPath) };
+        static const char* const kOp[] = { "idioma", "resolucao", "interpolacao_fps", "gerar_quadros", "tela_16_9", "vsync", "tela_cheia", "modo_tela_cheia", "tela_unica", "duas_janelas", "filtro_texturas",
+                                           "texturas_custom", "fxaa", "remover_borrao", "remover_contornos", "limite_velocidade", "velocidade_turbo", "clock_cpu", "acelerar_batalhas", "pausar_sem_foco",
+                                           "continuar_ao_abrir", "salvar_ao_sair", "prioridade", "touchpad_toque", "giroscopio", "zona_morta" };
+        for (std::string l; std::getline(c, l);)
+        {
+            while (!l.empty() && l.back() == '\r') l.pop_back();
+            const std::string k = l.substr(0, l.find('='));
+            bool quer = k.rfind("atalho_controle_", 0) == 0 && l.size() > k.size() + 1 && l.substr(k.size()) != "=0";
+            for (const char* x : kOp) quer |= k == x;
+            if (quer) op += " " + l;
+        }
+    }
+    Rel("Opções:%s", op.empty() ? " (primeira vez: as de fábrica)" : op.c_str());
+    bool bem = velho.empty();
+    for (const std::string& l : velho) bem |= l.rfind("FIM: fechou normalmente", 0) == 0;
+    if (!bem)
+    {
+        Rel("\n--- A SESSÃO ANTERIOR TERMINOU MAL (caiu, travou ou foi fechada à força). O começo e o fim dela:");
+        for (size_t i = 0; i < velho.size(); i++) if ((i > 0 && i < 4) || i + 70 >= velho.size()) Rel("  | %s", velho[i].c_str());
+    }
+    Rel("\n--- O QUE ACONTECEU (minuto:segundo)");
+}
+inline void RelMotor()   // the serious lines of the core's own log
+{
+    if (!rel) return;
+    FILE* f = _wfsopen((wdir + L"azahar_log.txt").c_str(), L"rb", _SH_DENYNO);
+    if (!f) return;
+    std::deque<std::string> g;
+    char b[1024];
+    while (fgets(b, sizeof(b), f))
+        if (strstr(b, "<Critical>") || strstr(b, "ErrorOutOf") || strstr(b, "DeviceLost"))
+        {
+            std::string l = b;
+            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+            g.push_back(l.substr(0, 300));
+            if (g.size() > 12) g.pop_front();
+        }
+    fclose(f);
+    if (!g.empty()) Rel("\n--- ERROS GRAVES DO MOTOR");
+    for (const std::string& l : g) Rel("%s", l.c_str());
+}
+inline void RelUltimos()
+{
+    std::unique_lock<std::recursive_mutex> l(relM, std::try_to_lock);
+    if (!l || !rel) return;
+    Rel("\n--- ÚLTIMOS INSTANTES (botões, avisos, engasgos)");
+    for (const std::string& s : relUlt) Rel("%s", s.c_str());
+}
+inline void RelFim(const char* como)   // "fechou normalmente" / the error
+{
+    if (!rel) return;
+    if (strcmp(como, "fechou normalmente") != 0) RelUltimos();
+    RelMotor();
+    Rel("\nFIM: %s (%s de jogo)", como, RelHora().c_str());
+}
+inline void RelQueda(EXCEPTION_POINTERS* e, const char* thread)
+{
+    if (!rel) return;
+    HMODULE mod = nullptr; wchar_t name[MAX_PATH] = L"?";
+    const auto at = (uintptr_t)e->ExceptionRecord->ExceptionAddress;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)at, &mod)) GetModuleFileNameW(mod, name, MAX_PATH);
+    const wchar_t* b = wcsrchr(name, L'\\');
+    Rel("\n*** QUEDA aos %s: código %08lX em %s +0x%llx (thread %s)", RelHora().c_str(), e->ExceptionRecord->ExceptionCode, Narrow(b ? b + 1 : name).c_str(),
+        (unsigned long long)(at - (uintptr_t)mod), thread);
+    CrashStack(e, rel);
+    fflush(rel);
+    RelUltimos();
+    RelMotor();
+    Rel("\nFIM: QUEDA");
 }
 }

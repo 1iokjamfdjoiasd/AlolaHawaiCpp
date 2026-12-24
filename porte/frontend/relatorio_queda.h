@@ -561,6 +561,7 @@ inline int Relator(const std::wstring& resumo)
 
     std::vector<std::wstring> arqs;
     auto add = [&](const std::wstring& p) { if (!p.empty() && Existe(p)) arqs.push_back(p); };
+    add(PastaLog() + L"alola_pc.log");   // (24/12) the short one, first
     add(logPorte);
     add(logAz);
     {   // (Azahar's previous log too, when written in this session)

@@ -1625,6 +1625,7 @@ static bool ModSet(const std::string& name)
     }
     const bool ok = Mods::GravaAtivos(ModLibDir(), name.empty() ? std::vector<std::string>() : std::vector<std::string> { name });
     fprintf(stderr, "mods: ligados agora = %s\n", name.empty() ? "(nenhum)" : name.c_str());
+    PorteLog::Rel("%s mods ligados: %s", PorteLog::RelHora().c_str(), name.empty() ? "nenhum" : name.c_str());
     return ok;
 }
 // (0.9) turns one mod on (at the end of the list: the ones already on keep winning) or off; true when it changed
@@ -1862,6 +1863,7 @@ static void ToastT(const std::string& titulo, const std::string& s, Uint64 ms = 
 static void Toast(const std::string& s, Uint64 ms)
 {
     std::lock_guard<std::recursive_mutex> lk(gUiMutex);
+    if (s != gToast) PorteLog::Rel("%s aviso na tela: %s", PorteLog::RelHora().c_str(), s.c_str());
     if (s != gToast) fprintf(stderr, "aviso na tela: %s\n", s.c_str());   // (20/12: in the log too, for tests and bug reports)
     gToast = s;
     gToastTitulo.clear();
@@ -1901,13 +1903,14 @@ static void EscolhePlacaVideo()
     std::string porque = achou ? "escolhida pelo jogador"
                        : gCfg.placaUuid.empty() && gCfg.placaNome.empty() ? "automática" : "a escolhida não está mais no PC: automática";
     if (const char* e = getenv("PORTE_GPU")) { i = atoi(e); porque = "PORTE_GPU"; }
-    if (gPlacas.empty()) { fprintf(stderr, "placa de vídeo usada: ? (nenhuma placa Vulkan encontrada)\n"); return; }
+    if (gPlacas.empty()) { fprintf(stderr, "placa de vídeo usada: ? (nenhuma placa Vulkan encontrada)\n"); PorteLog::Rel("Vídeo: NENHUMA placa com Vulkan encontrada"); return; }
     if (i < 0 || i >= (int)gPlacas.size()) i = 0;
     gPlacaUsada = i;
     Settings::values.physical_device.SetValue((u32)i);   // (read when the renderer is made, inside system.Load)
     const auto& p = gPlacas[i];
     fprintf(stderr, "placa de vídeo usada: %s (driver %s, %s) [%d de %zu, %s]\n", p.nome.c_str(), p.Driver().c_str(), p.TipoPt(), i,
             gPlacas.size(), porque.c_str());
+    PorteLog::Rel("Vídeo: %s (driver %s, %s)", p.nome.c_str(), p.Driver().c_str(), p.TipoPt());
     LOG_INFO(Frontend, "porte: placa de vídeo usada: {} (driver {}, {}) [{} de {}, {}]", p.nome, p.Driver(), p.TipoPt(), i, gPlacas.size(), porque);
     // (test) PORTE_TESTE_PLACA=duas: a second, fake card AFTER the choice - only the menu shows it (never drawn with)
     if (const char* t = getenv("PORTE_TESTE_PLACA"); t && !strcmp(t, "duas") && PlacasVideo::Reais(gPlacas) < 2)
@@ -5448,7 +5451,7 @@ static std::vector<MenuItem> BuildItems(int page)
                        [](int) { gCfg.logAdv = !gCfg.logAdv; Toast(T("Vale ao abrir o jogo de novo", "Takes effect the next time the game opens")); }, nullptr, false,
                        T("Grava tudo num arquivo da pasta log: FPS e engasgos segundo a segundo, quedas (com minidump), programas que entram no jogo, teclas e opções trocadas. F12 marca o momento. Vale ao reabrir",
                          "Writes everything to a file in the log folder: FPS and hitches every second, crashes (with a minidump), programs that hook into the game, keys and changed options. F12 marks the moment. Takes effect on reopening") });
-        it.back().def = T("Desligado", "Off");
+        it.back().def = T("Ligado", "On");
         it.push_back({ T("Abrir a pasta de logs", "Open the logs folder"), "", nullptr, [] {
             CreateDirectoryW(Widen(gDataDir + "log").c_str(), nullptr); OpenPath(gDataDir + "log"); } });
         it.push_back({ T("Modo New 3DS", "New 3DS mode"), OnOff(v.is_new_3ds.GetValue()),
@@ -5660,8 +5663,8 @@ static std::vector<MenuItem> BuildItems(int page)
             {
                 it.push_back({ HotNome(h), gMenu.waitCombo != h ? ComboLabel(gCfg.hotPad[h]) : gMenu.combo ? ComboLabel(gMenu.combo) : T("aperte os botões…", "press the buttons…"),
                                nullptr, [h] { gMenu.waitCombo = h; gMenu.combo = 0; }, false,
-                               T("Escolha e aperte um botão, ou até 4 juntos, e solte. O que você aperta primeiro ainda age no jogo; bons para segurar, porque o jogo não usa: ",
-                                 "Choose it, press one button, or up to 4 together, and let go. The one you press first still acts in the game; good ones to hold, as the game does not use them: ") +
+                               T("Escolha e aperte um botão, ou até 4 juntos, e solte. Usado num atalho, o botão não age no jogo. Num atalho, estes deixam de mostrar e tocar a tela de baixo: ",
+                                 "Choose it, press one button, or up to 4 together, and let go. A button used for a shortcut does not act in the game. In a shortcut, these no longer show or touch the bottom screen: ") +
                                    PadIcon(kPadLT) + " " + PadIcon(kPadRT) + T(". Para deixar sem atalho: Delete ou ", ". To leave it with none: Delete or ") + PadIcon(SDL_CONTROLLER_BUTTON_Y) });
                 it.back().limpa = [h] { gCfg.hotPad[h] = 0; SaveConfig(); };
             }
@@ -7592,11 +7595,17 @@ static void PadAssign(int code)
     SaveConfig();
 }
 // (24/12, discussion #39) the shortcuts on the controller: any button or buttons pressed together, in any order. When the last one
-// goes down the shortcut runs and none of them is the game's until let go; the ones pressed before it did reach the game
-// (delaying every button to know would be felt), so LT / RT, which these games do not use, are the good ones to hold
+// goes down the shortcut runs and none of them is the game's until let go. (24/12, the owner: a shortcut's button must not act in the
+// game) a button of a combination waits a moment (gEspera): the other one comes = only the shortcut; let go = the game gets a tap; still
+// alone after kEsperaMs = it is the game's (B held to run). LT / RT in any shortcut are only the shortcuts' (no peek, no touch)
 static bool HotAcao(SDL_Scancode sc, bool repeat);
+static const char* const kHotLog[H_Count] = { "salvar estado", "carregar estado", "disposição", "inverter telas", "FPS", "tela cheia", "captura", "acelerar", "modo foto", "voltar no tempo", "espiar" };
 static u32 gPadReal = 0, gComboSegura = 0;   // held now; the ones that keep gComboHot on (gComboMudo: taken by a shortcut)
 static int gComboHot = -1;   // the shortcut that lasts while held (fast-forward, peek)
+constexpr Uint64 kEsperaMs = 300;
+static u32 gEspera = 0, gToqueBt = 0;               // waiting for the rest of a combination; tapped, let go when gEsperaT comes
+static Uint64 gEsperaT[SDL_CONTROLLER_BUTTON_MAX] = {}, gToqueBtT[SDL_CONTROLLER_BUTTON_MAX] = {};
+static void PadButton(int code, bool down);
 static bool ComboUsa(int code) { for (int h = 0; h < H_Count; h++) if (gCfg.hotPad[h] & PadBit(code)) return true; return false; }
 static void ComboFim(u32 soltos)
 {
@@ -7617,19 +7626,52 @@ static bool ComboDesce(int code)   // true = it completed a shortcut: not for th
     const u32 m = gCfg.hotPad[h];
     ComboFim(~0u);
     gComboMudo |= m;
+    gEspera &= ~m;
     for (int b = 0; b < kPadBtns; b++) if (PadBit(gCfg.pad[b]) & m) PadSet(b, false);
     if (h == H_Turbo || h == H_Espiar) { gComboHot = h; gComboSegura = m; }
-    PorteLog::Line("atalho pelo controle: %d", h);
+    PorteLog::Line("atalho pelo controle: %s", kHotLog[h]);
     HotAcao((SDL_Scancode)kDefaultHot[h], false);
     return true;
 }
+// a button of a combination with more than one goes down alone: true = it waits (ComboTick / ComboSoltou decide)
+static bool ComboEspera(int code)
+{
+    if (code < 0 || code >= SDL_CONTROLLER_BUTTON_MAX || gPhoto.on) return false;
+    bool usa = false;
+    for (int h = 0; h < H_Count; h++) usa |= (gCfg.hotPad[h] & PadBit(code)) && __builtin_popcount(gCfg.hotPad[h]) > 1;
+    if (!usa) return false;
+    gEspera |= PadBit(code);
+    gEsperaT[code] = SDL_GetTicks64();
+    return true;
+}
+static bool ComboSoltou(int code)   // let go while it waited: a tap for the game (long enough for it to see)
+{
+    if (!(gEspera & PadBit(code))) return false;
+    gEspera &= ~PadBit(code);
+    PadButton(code, true);
+    gToqueBt |= PadBit(code);
+    gToqueBtT[code] = SDL_GetTicks64() + 80;
+    return true;
+}
+static void ComboTick()   // every pass of the main loop
+{
+    if (!(gEspera | gToqueBt)) return;
+    if (gMenu.open) gEspera = 0;
+    const Uint64 now = SDL_GetTicks64();
+    for (int c = 0; c < SDL_CONTROLLER_BUTTON_MAX; c++)
+    {
+        if ((gToqueBt & PadBit(c)) && now >= gToqueBtT[c]) { gToqueBt &= ~PadBit(c); PadButton(c, false); }
+        if ((gEspera & PadBit(c)) && now - gEsperaT[c] >= kEsperaMs) { gEspera &= ~PadBit(c); gToqueBt &= ~PadBit(c); PadButton(c, true); }
+    }
+}
 static void ComboSobe(int code)
 {
+    gEspera &= ~PadBit(code);
     gPadReal &= ~PadBit(code);
     gComboMudo &= ~PadBit(code);
     ComboFim(PadBit(code));
 }
-static void ComboZera() { ComboFim(~0u); gPadReal = gComboMudo = 0; }
+static void ComboZera() { ComboFim(~0u); gPadReal = gComboMudo = gEspera = gToqueBt = 0; }
 // the menu waits for the buttons of a shortcut: all the ones pressed until the first of them is let go
 static void ComboCaptura(int code, bool down)
 {
@@ -7672,19 +7714,17 @@ static void PollPadSticks()
     rtWas = rtNow;
     for (int c = 0; c < SDL_CONTROLLER_BUTTON_MAX; c++)   // (let go while another page had the events)
         if ((gPadReal & PadBit(c)) && !SDL_GameControllerGetButton(gPad, (SDL_GameControllerButton)c)) ComboSobe(c);
-    static Uint64 desde[2] = {};
     bool jogo[2], novo[2];   // LT / RT as the game (and the single screen) see them: not while a shortcut has them
     static bool jogoWas[2] = {};
     for (int k = 0; k < 2; k++)
     {
         const int c = k ? kPadRT : kPadLT;
         const bool agora = k ? rtNow : ltNow, desceu = k ? rtNew : ltNew;
-        if (desceu) desde[k] = SDL_GetTicks64();
         if (gMenu.open && gMenu.waitCombo >= 0) { if (desceu || !agora) ComboCaptura(c, desceu); }
         else if (desceu) ComboDesce(c);
-        if (!agora && (gPadReal & PadBit(c))) ComboSobe(c);
-        // (the first button of a shortcut too: a moment to see if the other one comes, or the peek / the touch blinked)
-        jogo[k] = agora && !(gComboMudo & PadBit(c)) && (!ComboUsa(c) || SDL_GetTicks64() - desde[k] >= 250);
+        if (desceu) PorteLog::Line("controle: %s", k ? "RT" : "LT");
+        if (!agora && (gPadReal & PadBit(c))) { ComboSobe(c); PorteLog::Line("controle: %s solto", k ? "RT" : "LT"); }
+        jogo[k] = agora && !ComboUsa(c);
         novo[k] = jogo[k] && !jogoWas[k];
         jogoWas[k] = jogo[k];
     }
@@ -7712,7 +7752,7 @@ static void PollPadSticks()
     {
         if (gCfg.pad[b] == kPadLT && ltPeek) { PadSet(b, false); continue; }
         if (gCfg.pad[b] == kPadRT && rtTouch) { PadSet(b, false); continue; }
-        if (gCfg.pad[b] == kPadLT || gCfg.pad[b] == kPadRT) PadSet(b, gCfg.pad[b] == kPadLT ? ltNow && !(gComboMudo & PadBit(kPadLT)) : rtNow && !(gComboMudo & PadBit(kPadRT)));
+        if (gCfg.pad[b] == kPadLT || gCfg.pad[b] == kPadRT) PadSet(b, jogo[gCfg.pad[b] == kPadLT ? 0 : 1]);
     }
 }
 // (0.5) a touch on the bottom screen lasts at least kToqueMinMs. The mouse events are handled between two emulated
@@ -8243,7 +8283,7 @@ static void OnPresented(bool generated, bool fresh)
         const int pics = gameCount - gameLast;
         static int perSec = 0; static double secStart = 0;
         if (now - secStart > 1) { secStart = now; perSec = 0; }
-        if (ms >= 50 && PorteLog::T() > 8 && !PorteLog::holdFlag && !PorteLog::Turbo() && perSec < 10)
+        if (ms >= 50 && PorteLog::T() > 8 && !PorteLog::holdFlag && lastFresh > PorteLog::holdT && !PorteLog::Turbo() && perSec < 10)   // (24/12: leaving the menu or coming back to the window is no hitch)
         {
             // (12/12, Astra) o contador só anda com a interpolação ligada (gancho BeforeSwap): desligada, todo engasgo virava
             // "o jogo parou" sem prova. Sem a fonte, a causa fica desconhecida
@@ -8295,6 +8335,7 @@ static void SyncPresenter()
     Porte::gMenuHz = std::clamp(gCfg.interpFps > 0 ? std::min(gCfg.interpFps, std::max(60, MonitorHz())) : std::max(60, MonitorHz()), 30, 400);
     Porte::gHold = (gMenu.open && gCfg.pauseInMenu) || gUnfocusedPause || AvisoCtlSegura();
     PorteLog::holdFlag = Porte::gHold || gPhoto.on;
+    if (PorteLog::holdFlag) PorteLog::holdT = PorteLog::Now();
 }
 
 // ---------------------------------------------------------------------------
@@ -8415,6 +8456,7 @@ static const bool gJogoConfirmado = true;
 #endif
 static void Sessao(const char* estado, unsigned long codigo = 0)
 {
+    if (strcmp(estado, "fechada") == 0) PorteLog::RelFim("fechou normalmente");
     if (FILE* f = _wfopen(Widen(gDataDir + "sessao.txt").c_str(), L"w"))
     {
         char quando[32];
@@ -8433,6 +8475,7 @@ static std::string gErroFatal;
 static void ErroFatal(const std::string& msg)
 {
     fprintf(stderr, "ERRO: %s\n", msg.c_str());
+    PorteLog::Rel("%s ERRO: %s", PorteLog::RelHora().c_str(), msg.c_str());
     gErroFatal = msg;
 }
 
@@ -8444,7 +8487,9 @@ static LONG WINAPI CrashFinal(EXCEPTION_POINTERS* e)
     PorteLog::CrashDump(e);
     // (0.8.1) the crash window, in a process of its own (after the minidump: it offers to send it)
     const DWORD tid = GetCurrentThreadId();
-    Queda::NaQueda(e, tid == gMainThreadId ? "principal" : tid == gPresentThreadId ? "apresentacao" : "outra", gJogoConfirmado);
+    const char* quem = tid == gMainThreadId ? "principal" : tid == gPresentThreadId ? "apresentacao" : "outra";
+    PorteLog::RelQueda(e, quem);
+    Queda::NaQueda(e, quem, gJogoConfirmado);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -8593,6 +8638,7 @@ int main(int argc, char** argv)
     // (22/11) Sistema > Log avançado (or PORTE_LOG=1): stderr and everything else to <dados>\log\porte_*.txt
     if ((gCfg.logAdv && !hidden) || getenv("PORTE_LOG"))
         if (PorteLog::Start(Widen(gDataDir))) PorteLog::Header(kVersion, kGameName, Widen(ConfigPath()));
+    if (!hidden || getenv("PORTE_LOG")) PorteLog::RelInicio(Widen(gDataDir), kVersion, Widen(ConfigPath()));   // (24/12) the short one, always
     // (23/11) English by default; (21/12) Japanese, Korean, Chinese, Spanish, French, German and Italian follow Windows the first time
     if (gCfg.lang < 0) gCfg.lang = Idiomas::DoSistema();
     gCfg.lang = Idiomas::Valido(gCfg.lang);
@@ -8823,6 +8869,7 @@ int main(int argc, char** argv)
                                     "Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" + sub;
             if (FileUtil::Exists(upd))
             {
+                PorteLog::Rel("%s atualização 1.2 do jogo instalada", PorteLog::RelHora().c_str());
                 std::wstring v12 = Jogos::gAtual->dll;
                 v12 = v12.substr(0, v12.size() - 4) + L"_v12.dll";
                 const bool temV12 = GetFileAttributesW((Jogos::PastaMontada(dir) + v12).c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -8915,6 +8962,7 @@ int main(int argc, char** argv)
     if (!gModNoBoot.empty())
         fprintf(stderr, "mods: no início = %s (%s)\n", gModNoBoot.c_str(),
                 ModTemRomfs(ModActiveDir()) ? "com romfs" : "SEM romfs: o jogo não vai mudar");
+    PorteLog::Rel("%s mods: %s", PorteLog::RelHora().c_str(), gModNoBoot.empty() ? "nenhum" : gModNoBoot.c_str());
 #ifdef PORTE_GAME_UM
     // the four Alola games: the window says which one is running
     if (const Jogos::Jogo* j = Jogos::Por(gProgramId))
@@ -8927,6 +8975,7 @@ int main(int argc, char** argv)
         SDL_SetWindowTitle(gWindow.win, kGameName);
         if (gCfg.saveBackup && (!getenv("PORTE_HIDDEN") || getenv("PORTE_AUTOLOAD_TESTE"))) BackupGameSave();   // Saves > Backup automático
         fprintf(stderr, "jogo: %s\n", kGameName);
+        PorteLog::Rel("%s jogo: %s", PorteLog::RelHora().c_str(), kGameName);
         if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TELE_URL")) ContagemAnonima(j->nome, AtualizacaoInstalada() ? "1.2" : "1.0");   // (v0.6) moved from the launcher; (0.8.1) + 1.0 / 1.2
     }
     else
@@ -9008,7 +9057,8 @@ int main(int argc, char** argv)
                 if (e.type == SDL_KEYDOWN && !e.key.repeat) PorteLog::Line("tecla: %s%s", SDL_GetScancodeName(e.key.keysym.scancode), gMenu.open ? " (menu)" : "");
                 else if (e.type == SDL_CONTROLLERDEVICEADDED) PorteLog::Line("controle conectado: %s", SDL_GameControllerNameForIndex(e.cdevice.which) ? SDL_GameControllerNameForIndex(e.cdevice.which) : "?");
                 else if (e.type == SDL_CONTROLLERDEVICEREMOVED) PorteLog::Line("controle desconectado");
-                else if (e.type == SDL_CONTROLLERBUTTONDOWN) PorteLog::Line("controle: %s", SDL_GameControllerGetStringForButton((SDL_GameControllerButton)e.cbutton.button));
+                else if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP)
+                    PorteLog::Line("controle: %s%s", SDL_GameControllerGetStringForButton((SDL_GameControllerButton)e.cbutton.button), e.type == SDL_CONTROLLERBUTTONUP ? " solto" : "");
                 else if (e.type == SDL_RENDER_DEVICE_RESET) PorteLog::Line("AVISO: dispositivo de vídeo reiniciado");
                 else if (e.type == SDL_WINDOWEVENT)
                 {
@@ -9180,16 +9230,20 @@ int main(int argc, char** argv)
                 }
                 else if (gMenu.open) PadMenuButton(e.cbutton.button);
                 else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE || e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) OpenMenu();
-                else PadButton(e.cbutton.button, true);
+                else if (!ComboEspera(e.cbutton.button)) PadButton(e.cbutton.button, true);
                 break;
             case SDL_CONTROLLERBUTTONUP:
                 if (gMenu.open && gMenu.waitCombo >= 0) ComboCaptura(e.cbutton.button, false);
-                ComboSobe(e.cbutton.button);
-                PadButton(e.cbutton.button, false);
+                {
+                    const bool toque = ComboSoltou(e.cbutton.button);   // (its release comes a moment later, ComboTick)
+                    ComboSobe(e.cbutton.button);
+                    if (!toque) PadButton(e.cbutton.button, false);
+                }
                 break;
             }
         }
         PollPadSticks();
+        ComboTick();
         AchTick(system);
         RewindTick(system, !gPhoto.on && !(gMenu.open && gCfg.pauseInMenu) && !gUnfocusedPause);
         if (gTelaAnimando) TelaUnicaAplica();   // (v0.8: the slide between two layouts, every frame)
@@ -10465,6 +10519,7 @@ int main(int argc, char** argv)
     // stop the core's log thread now; left to the exit-time destructors it throws
     // (the thread is already gone by then) and the program ends with an error
     Common::Log::Stop();
+    if (gEmuParou) PorteLog::RelFim(("parou com erro: " + gErroFatal).c_str());
     if (!gHiddenRun || getenv("PORTE_TESTE_SESSAO")) Sessao(gEmuParou ? "erro" : "fechada", (unsigned long)gEmuParou);   // (03/12) a normal exit
     if (gEmuParou) Queda::NoErro(gErroFatal, gEmuParou, gJogoConfirmado);   // (0.8.1) the crash window, with the error
     if (gAbrirLauncher)   // (03/12) Sistema > Atualizar: the launcher (next to this exe) shows the update button

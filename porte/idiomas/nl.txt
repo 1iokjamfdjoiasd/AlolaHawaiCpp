@@ -1169,7 +1169,7 @@ m69|Fout bij het lezen of schrijven van bestanden:
 1198|Die knop gaat alleen niet meer naar het spel: hij is nu alleen van de sneltoets
 1199|Sneltoetsen op de controller
 1200|druk op de knoppen…
-1201|Kies hem, druk op één knop, of tot 4 tegelijk, en laat los. De eerst ingedrukte werkt nog in het spel; goed om vast te houden, want het spel gebruikt ze niet: 
+1201|Kies hem, druk op één knop, of tot 4 tegelijk, en laat los. Een knop die je voor een sneltoets gebruikt, werkt niet in het spel. In een sneltoets tonen of raken deze het onderste scherm niet meer aan: 
 1202|. Om hem leeg te laten: Delete of 
 1203|Sneltoetsen op de controller wissen
 1204|Sneltoetsen op de controller gewist

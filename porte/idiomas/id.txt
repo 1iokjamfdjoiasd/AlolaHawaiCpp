@@ -1177,7 +1177,7 @@ m69|Kesalahan saat membaca atau menulis file:
 1198|Tombol itu sendirian tidak lagi masuk ke game: sekarang hanya untuk pintasan
 1199|Pintasan di kontroler
 1200|tekan tombolnya…
-1201|Pilih, tekan satu tombol, atau hingga 4 bersamaan, lalu lepas. Tombol yang ditekan pertama tetap berfungsi di game; cocok untuk ditahan, karena tidak dipakai game: 
+1201|Pilih, tekan satu tombol, atau hingga 4 bersamaan, lalu lepas. Tombol yang dipakai untuk pintasan tidak berfungsi di game. Di dalam pintasan, tombol ini tidak lagi menampilkan atau menyentuh layar bawah: 
 1202|. Untuk mengosongkan: Delete atau 
 1203|Hapus pintasan kontroler
 1204|Pintasan kontroler dihapus
