@@ -381,6 +381,125 @@ inline int Janela(const std::wstring& titulo, const std::wstring& texto, const s
     return escolha;
 }
 
+// (24/12, issue #47: a report with nothing written and no file) before GitHub: what the player was doing. The button to go on works only
+// with something written; giving up keeps the report on the PC. 'onde' = 0 yes, 1 no, 2 not sure (always in the same place?)
+struct Pergunta
+{
+    enum { TEXTO = 10, SIM, NAO, TALVEZ, IR = 20, SO_SALVAR };
+    std::wstring texto;
+    int onde = 2;
+    bool foi = false, fim = false;
+    HWND edit = nullptr;
+    static bool Basta(const std::wstring& t)   // (10 letters or numbers: "dkfj" or "..." do not tell anything)
+    {
+        int n = 0;
+        for (wchar_t c : t) n += IsCharAlphaNumericW(c) || c > 0x2E7F;   // (Chinese, Japanese, Korean: one is worth more)
+        for (wchar_t c : t) n += c > 0x2E7F ? 2 : 0;
+        return n >= 10;
+    }
+    std::wstring Le() const
+    {
+        std::wstring t(GetWindowTextLengthW(edit) + 1, L'\0');
+        t.resize(GetWindowTextW(edit, t.data(), (int)t.size()));
+        return t;
+    }
+    static LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+    {
+        auto* e = (Pergunta*)GetWindowLongPtrW(w, GWLP_USERDATA);
+        if (m == WM_CTLCOLORSTATIC) { SetBkMode((HDC)wp, TRANSPARENT); return (LRESULT)GetSysColorBrush(COLOR_WINDOW); }
+        if (m == WM_COMMAND && e)
+        {
+            const int id = LOWORD(wp);
+            if (id == TEXTO && HIWORD(wp) == EN_CHANGE) EnableWindow(GetDlgItem(w, IR), Basta(e->Le()));
+            else if (id == IR && Basta(e->Le()))
+            {
+                e->texto = e->Le();
+                e->onde = IsDlgButtonChecked(w, SIM) ? 0 : IsDlgButtonChecked(w, NAO) ? 1 : 2;
+                e->foi = true;
+                DestroyWindow(w);
+            }
+            else if (id == SO_SALVAR || id == IDCANCEL) DestroyWindow(w);
+            return 0;
+        }
+        if (m == WM_CLOSE) { DestroyWindow(w); return 0; }
+        if (m == WM_DESTROY) { if (e) e->fim = true; return 0; }
+        return DefWindowProcW(w, m, wp, lp);
+    }
+    bool Abre()
+    {
+        if (const char* t = getenv("PORTE_RELATORIO_TEXTO")) { texto = Widen(t); return foi = Basta(texto); }   // (test aid)
+        wchar_t self[MAX_PATH * 2] = L"";
+        GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+        ACTCTXW ac { sizeof(ac) };   // (the modern look of the controls, as in Janela)
+        ac.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
+        ac.hModule = GetModuleHandleW(nullptr);
+        ac.lpResourceName = MAKEINTRESOURCEW(2);
+        ac.lpSource = self;
+        HANDLE ctx = CreateActCtxW(&ac);
+        ULONG_PTR cookie = 0;
+        const bool ativo = ctx != INVALID_HANDLE_VALUE && ActivateActCtx(ctx, &cookie);
+        LoadLibraryW(L"comctl32.dll");
+        HINSTANCE inst = GetModuleHandleW(nullptr);
+        WNDCLASSW wc {};
+        wc.lpfnWndProc = Proc;
+        wc.hInstance = inst;
+        wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+        wc.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW);
+        wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+        wc.lpszClassName = L"AlolaPCPergunta";
+        RegisterClassW(&wc);
+        const int d = (int)GetDpiForSystem();
+        auto px = [d](int v) { return MulDiv(v, d, 96); };
+        NONCLIENTMETRICSW nm { sizeof(nm) };
+        SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(nm), &nm, 0);
+        HFONT f = CreateFontIndirectW(&nm.lfMessageFont);
+        nm.lfMessageFont.lfHeight = nm.lfMessageFont.lfHeight * 4 / 3;
+        HFONT grande = CreateFontIndirectW(&nm.lfMessageFont);
+        RECT r { 0, 0, px(560), px(392) };
+        AdjustWindowRectEx(&r, WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_CONTROLPARENT);
+        const int W = r.right - r.left, H = r.bottom - r.top;
+        HWND w = CreateWindowExW(WS_EX_CONTROLPARENT, wc.lpszClassName, L"Alola PC", WS_CAPTION | WS_SYSMENU, (GetSystemMetrics(SM_CXSCREEN) - W) / 2,
+                                 (GetSystemMetrics(SM_CYSCREEN) - H) / 2, W, H, nullptr, nullptr, inst, nullptr);
+        if (w)
+        {
+            SetWindowLongPtrW(w, GWLP_USERDATA, (LONG_PTR)this);
+            auto poe = [&](const wchar_t* classe, const std::string& t, DWORD st, int x, int y, int l, int a, int id, HFONT fo) {
+                HWND c = CreateWindowExW(st & ES_MULTILINE && classe[0] == L'E' ? WS_EX_CLIENTEDGE : 0, classe, Widen(t).c_str(), WS_CHILD | WS_VISIBLE | st, px(x), px(y), px(l), px(a), w,
+                                         (HMENU)(INT_PTR)id, inst, nullptr);
+                SendMessageW(c, WM_SETFONT, (WPARAM)fo, TRUE);
+                return c;
+            };
+            poe(L"STATIC", T("O que você estava fazendo quando o jogo crashou?", "What were you doing when the game crashed?"), SS_NOPREFIX, 20, 16, 520, 26, 0, grande);
+            poe(L"STATIC", T("Escreva com as suas palavras: andando, em batalha, num menu, depois de quanto tempo... Sem isso, quase nunca dá para achar o erro.",
+                             "In your own words: walking, in a battle, in a menu, after how long... Without it, the error can almost never be found."), SS_NOPREFIX, 20, 46, 520, 36, 0, f);
+            edit = poe(L"EDIT", "", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN, 20, 88, 520, 110, TEXTO, f);
+            SendMessageW(edit, EM_SETLIMITTEXT, 1200, 0);
+            poe(L"STATIC", T("Acontece sempre no mesmo lugar?", "Does it always happen in the same place?"), SS_NOPREFIX, 20, 212, 520, 20, 0, f);
+            poe(L"BUTTON", T("Sim", "Yes"), WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, 20, 234, 110, 22, SIM, f);
+            poe(L"BUTTON", T("Não", "No"), BS_AUTORADIOBUTTON, 140, 234, 110, 22, NAO, f);
+            poe(L"BUTTON", T("Não sei", "Not sure"), BS_AUTORADIOBUTTON, 260, 234, 200, 22, TALVEZ, f);
+            CheckRadioButton(w, SIM, TALVEZ, TALVEZ);
+            poe(L"STATIC", T("Depois, na página do GitHub: arraste para o texto o arquivo .zip que vai abrir numa pasta ao lado, e só então clique em enviar. O erro está dentro dele.",
+                             "Then, on the GitHub page: drag into the text the .zip file that opens in a folder next to it, and only then click submit. The error is inside it."),
+                SS_NOPREFIX, 20, 272, 520, 54, 0, f);
+            HWND ir = poe(L"BUTTON", T("Continuar para o GitHub", "Go on to GitHub"), WS_TABSTOP | WS_GROUP | BS_DEFPUSHBUTTON, 336, 342, 204, 32, IR, f);
+            EnableWindow(ir, FALSE);
+            poe(L"BUTTON", T("Só salvar o relatório", "Only save the report"), WS_TABSTOP | BS_PUSHBUTTON, 120, 342, 204, 32, SO_SALVAR, f);
+            ShowWindow(w, SW_SHOW);
+            SetForegroundWindow(w);
+            SetFocus(edit);
+            MSG msg;
+            while (!fim && GetMessageW(&msg, nullptr, 0, 0) > 0)
+                if (!IsDialogMessageW(w, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        }
+        DeleteObject(f);
+        DeleteObject(grande);
+        if (ativo) DeactivateActCtx(0, cookie);
+        if (ctx != INVALID_HANDLE_VALUE) ReleaseActCtx(ctx);
+        return foi;
+    }
+};
+
 // "--relatorio-queda <summary>"
 inline int Relator(const std::wstring& resumo)
 {
@@ -434,6 +553,8 @@ inline int Relator(const std::wstring& resumo)
     const char* autoEsc = getenv("PORTE_RELATORIO_AUTO");
     if (autoEsc) escolha = strcmp(autoEsc, "github") == 0 ? 1 : strcmp(autoEsc, "pasta") == 0 ? 2 : 0;
     else escolha = Janela(titulo, Widen(texto), Widen(detalhes), !dmpArq.empty(), dmp);
+    Pergunta perg;
+    if (escolha == 1 && !perg.Abre()) escolha = 2;   // (nothing written: the report is made, GitHub does not open)
     MarcaSessaoVista();
     fprintf(stderr, "relatorio-queda: %s | escolha %d | dmp %d\n", oque.c_str(), escolha, dmp && !dmpArq.empty());
     if (escolha == 0) return 0;
@@ -465,10 +586,9 @@ inline int Relator(const std::wstring& resumo)
         while (curto.size() < oque.size() && !curto.empty() && ((unsigned char)oque[curto.size()] & 0xC0) == 0x80) curto.pop_back();
         const std::string tituloIssue = (erro ? "[Erro] " : "[Crash] ") + jogo + " " + versao + ": " +
                                         (erro ? curto : kv["codigo"] + (EN() ? " in " : " em ") + kv["modulo"]);
-        std::string corpo = T("**O que você estava fazendo quando o jogo crashou?**\n(escreva aqui: andando, em batalha, num menu, depois de quanto tempo...)\n\n"
-                              "**Acontece sempre no mesmo lugar?**\n(sim / não / não sei)\n\n",
-                              "**What were you doing when the game crashed?**\n(write here: walking, in a battle, in a menu, after how long...)\n\n"
-                              "**Does it always happen in the same place?**\n(yes / no / not sure)\n\n");
+        std::string corpo = "**" + std::string(T("O que você estava fazendo quando o jogo crashou?", "What were you doing when the game crashed?")) + "**\n" + Narrow(perg.texto) +
+                            "\n\n**" + T("Acontece sempre no mesmo lugar?", "Does it always happen in the same place?") + "**\n" +
+                            (perg.onde == 0 ? T("Sim", "Yes") : perg.onde == 1 ? T("Não", "No") : T("Não sei", "Not sure")) + "\n\n";
         // (21/12) the technical part is for the developer: Portuguese or English, never the other languages of the menu
         const auto Dev = [](const char* pt, const char* en) { return std::string(EN() ? en : pt); };
         corpo += Dev("---\n**Relatório automático do Alola PC**\n", "---\n**Automatic Alola PC report**\n");

@@ -8619,7 +8619,28 @@ int main(int argc, char** argv)
         return 7;
     }
     EscolhePlacaVideo();   // (21/12) Settings::physical_device before the renderer is made (inside system.Load)
-    const auto result = system.Load(gWindow, rom, &gWindow2);
+    // (23/12, issue #47) a PC with no Vulkan at all (old graphics card, or its driver missing): the renderer throws, and that was a crash
+    // window with nothing the player could use. Only when no card was found: any other error keeps the crash report
+    const auto result = [&] {
+        try { return system.Load(gWindow, rom, &gWindow2); }
+        catch (const std::exception& e)
+        {
+            if (!gPlacas.empty()) throw;
+            fprintf(stderr, "vídeo: %s\n", e.what());
+        }
+        std::string placa;
+        DISPLAY_DEVICEW d { sizeof(d) };
+        for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &d, 0); i++)
+            if (d.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) placa = Narrow(d.DeviceString);
+        Error(T("O jogo precisa de uma placa de vídeo com Vulkan, e não encontrei nenhuma neste PC.", "The game needs a graphics card with Vulkan, and none was found on this PC.") +
+              (placa.empty() ? std::string() : "\n\n" + std::string(T("Placa do Windows: ", "Card seen by Windows: ")) + placa) +
+              T("\n\n1. Instale o driver mais novo da placa, pelo site da NVIDIA, AMD ou Intel, e reinicie o PC.\n2. Se continuar assim, a placa é antiga demais e não tem Vulkan: infelizmente o jogo não roda nela.",
+                "\n\n1. Install the newest driver for the card, from the NVIDIA, AMD or Intel website, and restart the PC.\n2. If this message comes back, the card is too old to have Vulkan: unfortunately the game cannot run on it."));
+        if (!hidden || getenv("PORTE_TESTE_SESSAO")) Sessao("fechada");
+        fflush(stderr);
+        TerminateProcess(GetCurrentProcess(), 5);   // (the half-made system cannot be taken apart: that was a second crash)
+        return Core::System::ResultStatus::ErrorUnknown;
+    }();
     if (result != Core::System::ResultStatus::Success)
     {
         if (result == Core::System::ResultStatus::ErrorLoader_ErrorEncrypted)
