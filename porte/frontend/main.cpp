@@ -2136,6 +2136,12 @@ static void ChecaAtualizacaoJogo()
 }
 
 static SDL_GameController* gPad = nullptr;
+// (test aid: with a virtual controller in PORTE_TESTE_ENTRADA, a real one plugged in here stays out of it)
+static bool PadServe(int i)
+{
+    static const bool soVirtual = getenv("PORTE_TESTE_ENTRADA") && strstr(getenv("PORTE_TESTE_ENTRADA"), ":V1");
+    return SDL_IsGameController(i) && (!soVirtual || SDL_JoystickIsVirtual(i));
+}
 
 // (03/12) the 3DS's motion sensor (the game parts that use it: the Poké Finder...) from the controller's own gyro /
 // accelerometer (PS4 / PS5 / Switch) - Controles > Giroscópio. Right stick mode: the stick tilts the 3DS (for
@@ -7796,6 +7802,20 @@ static bool CursorPadTick(bool, bool rtNow, bool rtNew, float dz)
     else if (!rtNow && gCursorPad.down) { ToqueSobe(gWindow, 0); gCursorPad.down = false; gCursorPad.lastMove = agora; }
     return true;
 }
+// the controller went away (unplugged, battery, out of range): everything it held is let go; the search opens it again when it is back
+static void PadSaiu()
+{
+    SDL_GameControllerClose(gPad);
+    gPad = nullptr;
+    PorteMotion::temSensor = false;
+    gPadType = (int)SDL_CONTROLLER_TYPE_UNKNOWN;
+    for (int b = 0; b < B_Count; b++) PadSet(b, false);
+    ComboZera();
+    // (22/12) LT / RT held when it went away: the bottom screen was left on view, the touch down
+    if (gPeekLt) { gPeekLt = false; EspiarAtualiza(); }
+    if (gCursorPad.down) ToqueSobe(gWindow, 0);
+    gCursorPad.on = gCursorPad.down = false;
+}
 // every pass of the main loop: the touches that waited for their minimum length end now
 static void ToquesPendentes()
 {
@@ -8953,11 +8973,12 @@ int main(int argc, char** argv)
         {
             static Uint64 lastPadScan = 0;
             const Uint64 nowPad = SDL_GetTicks64();
+            if (gPad && !SDL_GameControllerGetAttached(gPad)) PadSaiu();   // (24/12: whatever happened to its "removed" event)
             if (!gPad && nowPad - lastPadScan > 500)
             {
                 lastPadScan = nowPad;
                 for (int i = 0; i < SDL_NumJoysticks(); i++)
-                    if (SDL_IsGameController(i) && (gPad = SDL_GameControllerOpen(i)) != nullptr)
+                    if (PadServe(i) && (gPad = SDL_GameControllerOpen(i)) != nullptr)
                     {
                         gPadType = (int)SDL_GameControllerGetType(gPad);
                         PadSensores();
@@ -9138,26 +9159,14 @@ int main(int argc, char** argv)
                 break;
             }
             case SDL_CONTROLLERDEVICEADDED:
-                if (!gPad)
+                if (!gPad && PadServe(e.cdevice.which))
                 {
                     gPad = SDL_GameControllerOpen(e.cdevice.which);
                     if (gPad) { gPadType = (int)SDL_GameControllerGetType(gPad); PadSensores(); }
                 }
                 break;
             case SDL_CONTROLLERDEVICEREMOVED:
-                if (gPad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gPad)) == e.cdevice.which)
-                {
-                    SDL_GameControllerClose(gPad);
-                    gPad = nullptr;
-                    PorteMotion::temSensor = false;
-                    gPadType = (int)SDL_CONTROLLER_TYPE_UNKNOWN;
-                    for (int b = 0; b < B_Count; b++) PadSet(b, false);
-                    ComboZera();
-                    // (22/12) LT / RT held when it went away: the bottom screen was left on view, the touch down
-                    if (gPeekLt) { gPeekLt = false; EspiarAtualiza(); }
-                    if (gCursorPad.down) ToqueSobe(gWindow, 0);
-                    gCursorPad.on = gCursorPad.down = false;
-                }
+                if (gPad && !SDL_GameControllerGetAttached(gPad)) PadSaiu();
                 break;
             case SDL_CONTROLLERBUTTONDOWN:
                 if (gMenu.open && gMenu.waitCombo >= 0) ComboCaptura(e.cbutton.button, true);
@@ -9517,9 +9526,17 @@ int main(int argc, char** argv)
                     else if (o == 'K' || o == 'k') { ev.type = o == 'K' ? SDL_KEYDOWN : SDL_KEYUP; ev.key.keysym.scancode = (SDL_Scancode)n; SDL_PushEvent(&ev); }
                     else if (o == 'V')   // (24/12) V1: a virtual controller (the real path, with LT / RT); J<n> / j<n> its buttons, 64 / 65 = the triggers
                     {
-                        const int d = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
-                        fprintf(stderr, "entrada: controle virtual %d (%s)\n", d, d < 0 ? SDL_GetError() : "ok");
+                        // V0 = it goes away (its battery died), V1 again = it is back; H<n> = its left stick, n% to the right
+                        static SDL_JoystickID vid = -1;
+                        if (n == 0) { for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_JoystickGetDeviceInstanceID(i) == vid) { SDL_JoystickDetachVirtual(i); break; } }
+                        else
+                        {
+                            const int d = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+                            fprintf(stderr, "entrada: controle virtual %d (%s)\n", d, d < 0 ? SDL_GetError() : "ok");
+                            vid = d < 0 ? -1 : SDL_JoystickGetDeviceInstanceID(d);
+                        }
                     }
+                    else if (o == 'H' && gPad) SDL_JoystickSetVirtualAxis(SDL_GameControllerGetJoystick(gPad), SDL_CONTROLLER_AXIS_LEFTX, (Sint16)(n * 327));
                     else if ((o == 'J' || o == 'j') && gPad)
                     {
                         SDL_Joystick* js = SDL_GameControllerGetJoystick(gPad);
@@ -9534,6 +9551,7 @@ int main(int argc, char** argv)
                     else if (o == 'P') for (int i = 0; i < n; i++) { const std::string c = ShotPath(); if (FILE* f = _wfopen(Widen(c).c_str(), L"wb")) fclose(f); fprintf(stderr, "entrada: captura %s\n", c.substr(c.find_last_of('\\') + 1).c_str()); }
                     fprintf(stderr, "entrada: %s | A do 3DS = botão %d, esperando %d, menu %d, espiar %d (tecla %d, LT %d), direita: controle %d teclado %d\n", it2.c_str(), gCfg.pad[B_A], gMenu.waitPad, (int)gMenu.open,
                             (int)gEspiar, (int)gEspiarTecla, (int)gPeekLt, (int)gPadHeld[B_CRight], (int)gTeclaHeld[gCfg.keys[B_CRight]]);
+                    fprintf(stderr, "pad: %s, analógico %d\n", !gPad ? "nenhum" : SDL_GameControllerGetAttached(gPad) ? "ligado" : "PRESO NO ANTIGO", gPad ? SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_LEFTX) : 0);
                     std::string at;
                     for (int h = 0; h < H_Count; h++) if (gCfg.hotPad[h]) at += " " + std::to_string(h) + "=" + std::to_string(gCfg.hotPad[h]);
                     fprintf(stderr, "combo: turbo %d fps %d foto %d | jogo A %d B %d L %d ZL %d | reais %x mudos %x | atalhos%s\n", (int)gTurbo, (int)gCfg.showFps, (int)gPhoto.on, (int)gPadHeld[B_A], (int)gPadHeld[B_B],

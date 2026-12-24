@@ -1389,6 +1389,22 @@ index 16c3db6..dcb6054 100644
  
      return true;
  }
+diff --git a/src/input_common/sdl/sdl_impl.cpp b/src/input_common/sdl/sdl_impl.cpp
+index 4388fbe..5c34349 100644
+--- a/src/input_common/sdl/sdl_impl.cpp
++++ b/src/input_common/sdl/sdl_impl.cpp
+@@ -353,7 +353,10 @@ void SDLState::InitJoystick(int joystick_index) {
+     if (SDL_IsGameController(joystick_index)) {
+         sdl_gamecontroller = SDL_GameControllerOpen(joystick_index);
+         if (sdl_gamecontroller) {
+-            sdl_joystick = SDL_GameControllerGetJoystick(sdl_gamecontroller);
++            // PORTE (24/12): a reference of its own. SDLJoystick closes the controller AND the joystick; with the
++            // controller's own pointer the joystick was closed once too often, which killed the frontend's handle to
++            // the same controller when it was unplugged: after plugging it back in, the sticks were dead
++            sdl_joystick = SDL_JoystickOpen(joystick_index);
+         }
+     } else {
+         sdl_joystick = SDL_JoystickOpen(joystick_index);
 diff --git a/src/video_core/custom_textures/custom_tex_manager.cpp b/src/video_core/custom_textures/custom_tex_manager.cpp
 index 93a4ecf..7e6903e 100644
 --- a/src/video_core/custom_textures/custom_tex_manager.cpp
