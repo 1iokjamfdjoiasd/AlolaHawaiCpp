@@ -143,7 +143,19 @@ static std::wstring Widen(const std::string& s)
 // file streams need a path object for non-ASCII names on Windows
 static std::filesystem::path P(const std::string& s) { return std::filesystem::path(Widen(s)); }
 
-static std::string gDataDir;   // ends with a backslash
+// ends with a backslash. (23/12, found by Astra) never destroyed: a crash while the program closes still needs it for the report
+static std::string& gDataDir = *new std::string;
+// (23/12, testing aid) PORTE_TESTE_QUEDA_FIM: a crash at the very end, after the program's own variables are gone (made first = undone last)
+struct QuedaNoFim
+{
+    ~QuedaNoFim()
+    {
+        if (!getenv("PORTE_TESTE_QUEDA_FIM")) return;
+        for (int i = 0; i < 400000; i++) { const size_t n = 32 + i % 60 * 16; if (void* m = malloc(n)) memset(m, 'Z', n); }   // (the memory given back is used by others)
+        *(volatile int*)8 = 1;
+    }
+};
+static QuedaNoFim gQuedaNoFim __attribute__((init_priority(101)));
 static std::string DataDir()
 {
     // testing aid, and (0.9) the launcher's precompile: read as UTF-16 (a "C:\Users\João" stays right)
@@ -235,6 +247,7 @@ static const int kDefaultPad[kPadBtns] = {
     SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, kPadLT, kPadRT,
     SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_BACK, -1 };
 static std::string HotNome(int h);   // the shortcut's name, in the menu's language
+static u32 PadBit(int c) { return c == kPadLT ? 1u << 30 : c == kPadRT ? 1u << 31 : c >= 0 && c < 30 ? 1u << c : 0; }   // (24/12) a set of controller buttons
 static bool ValidPadCode(int c) { return c == -1 || c == kPadLT || c == kPadRT || (c >= 0 && c < SDL_CONTROLLER_BUTTON_MAX); }
 
 struct Config
@@ -296,6 +309,7 @@ struct Config
     bool turboBattle = false;    // battles fast-forwarded by themselves
     bool turboOnlyBattle = false;// Tab (fast-forward) only works in battles
     int hot[H_Count];            // shortcuts
+    u32 hotPad[H_Count] = {};    // (24/12) the same shortcuts on the controller: the buttons pressed together (PadBit), 0 = none
     int turboRes = 2;        // internal resolution while fast-forwarding (0 = unchanged): high resolutions cap the speed
     int stateSlot = 1;
     int winW = 800, winH = 960;
@@ -614,6 +628,9 @@ static void LoadConfig()
     Settings::values.input_type.SetValue((AudioCore::InputType)std::clamp(num("microfone", (int)Settings::values.input_type.GetValue()), 0, 4));
     if (auto it = kv.find("microfone_aparelho"); it != kv.end() && !it->second.empty()) Settings::values.input_device.SetValue(it->second);
     for (int i = 0; i < H_Count; i++) gCfg.hot[i] = num(("atalho_" + std::to_string(i)).c_str(), gCfg.hot[i]);
+    for (int i = 0; i < H_Count; i++)   // (24/12; not num(): LT / RT are the high bits)
+        if (const auto k = kv.find("atalho_controle_" + std::to_string(i)); k != kv.end())
+            gCfg.hotPad[i] = (u32)strtoul(k->second.c_str(), nullptr, 10) & (PadBit(kPadLT) | PadBit(kPadRT) | ((1u << SDL_CONTROLLER_BUTTON_MAX) - 1));
     for (int i = 0; i < T_Count; i++) gCfg.tecla[i] = num(("tecla_" + std::string(kTeclaId[i])).c_str(), gCfg.tecla[i]);   // (20/12)
     if (auto it = kv.find("saida_som"); it != kv.end() && !it->second.empty()) Settings::values.output_device.SetValue(it->second);   // Som > Saída de som
     gCfg.turboRes = std::clamp(num("resolucao_acelerar", gCfg.turboRes), 0, 4);
@@ -702,6 +719,7 @@ static void SaveConfigNow()
       << "escala_menu=" << gCfg.uiScale << "\n" << "cor_destaque=" << gCfg.accent << "\n" << "animacoes_menu=" << gCfg.menuAnim << "\n"
       << "captura_alta=" << gCfg.shotHiRes << "\n" << "shaders_padrao_v2=1\n" << "shaders_padrao_v3=1\n" << "log_padrao_v1=1\n";
     for (int i = 0; i < H_Count; i++) f << "atalho_" << i << "=" << gCfg.hot[i] << "\n";
+    for (int i = 0; i < H_Count; i++) f << "atalho_controle_" << i << "=" << gCfg.hotPad[i] << "\n";
     for (int i = 0; i < T_Count; i++) f << "tecla_" << kTeclaId[i] << "=" << gCfg.tecla[i] << "\n";   // (20/12)
     f << "saida_som=" << Settings::values.output_device.GetValue() << "\n";
     f << "log_avancado=" << gCfg.logAdv << "\n";
@@ -1133,6 +1151,18 @@ static std::string PadLabel(int c)
     if (c < 0) return PadName(c);
     const std::string name = PadName(c);
     return name == PadShort(c) ? PadIcon(c) : PadIcon(c) + " " + name;   // no "L1 L1"
+}
+
+// (24/12) the buttons of a shortcut, the ones held first: "LT + A"
+static std::string ComboLabel(u32 m)
+{
+    static const int ordem[] = { kPadLT, kPadRT, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START };
+    std::string r;
+    auto poe = [&](int c) { if (m & PadBit(c)) { r += (r.empty() ? "" : " + ") + PadIcon(c); m &= ~PadBit(c); } };
+    if (__builtin_popcount(m) == 1) for (int c = 0; c <= kPadRT; c++) if (m == PadBit(c)) return PadLabel(c);
+    for (const int c : ordem) poe(c);
+    for (int c = SDL_CONTROLLER_BUTTON_MAX - 1; c >= 0; c--) poe(c);
+    return r.empty() ? T("nenhum", "none") : r;
 }
 
 // Nintendo - and +: round buttons
@@ -1734,6 +1764,7 @@ struct MenuItem
     std::string secao;       // a title over it on the first view ("VELOCIDADE"...), shown when it changes
     int estilo = 0;          // buttons: 1 = main (accent), 2 = danger (red); cards: 1 = the chosen one
     int slot = -1;           // state cards: the slot; layout cards: the layout; presets: the preset
+    std::function<void()> limpa;   // (24/12) Delete / Y: nothing here any more
     int selo = 0;            // (16/12) a tag next to the name: S_Beta, S_Instavel... (0 = none)
 };
 // (16/12) the tags of features still being finished (drawn as a small pill next to the name, explained in the description)
@@ -1785,6 +1816,8 @@ struct Menu
     int waitKey = -1;   // remapping: which button waits for a key
     int waitPad = -1;   // remapping: which button waits for a controller button
     int waitHot = -1;   // remapping: which shortcut waits for a key
+    int waitCombo = -1;   // (24/12) which shortcut waits for controller buttons
+    u32 combo = 0;        // the ones pressed so far
     int waitTecla = -1; // (20/12) remapping: which editor / photo mode key waits for a key
     std::vector<Rect> tabRects, itemRects, valueRects;
     std::vector<Rect> leftRects, rightRects;   // the < > buttons of numeric settings
@@ -4575,6 +4608,8 @@ static std::string DataPost(const std::string& iso)   // "2026-12-21T..." -> 21/
 {
     return EN() ? iso.substr(0, 10) : iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4);
 }
+#include "camera_qr.h"   // (23/12) a picture for the game's QR Scanner
+
 static std::vector<MenuItem> BuildItems(int page)
 {
     using namespace Settings;
@@ -4602,6 +4637,10 @@ static std::vector<MenuItem> BuildItems(int page)
                "Pauses the game and frees the camera: WASD moves, arrows or the right mouse button turn, the wheel zooms, H shows the interface, F12 takes the picture. Needs the interpolation on"));
         acao(T("Captura de tela", "Screenshot"), H_Shot, [] { gMenu.open = false; RequestShot(ShotPath()); },
              T("Uma imagem da tela vai para a pasta capturas (Sobre > Abrir a pasta de dados).", "A picture of the screen goes to the capturas folder (About > Open the data folder)."));
+        if (CameraQr::Ativa())   // (only while the QR Scanner is open)
+            acao(T("Imagem para a câmera…", "Picture for the camera…"), -1, [] { gMenu.open = false; CameraQr::Escolhe(); },
+                 T("Escolhe a imagem de um QR code para o QR Scanner do jogo. Também dá para arrastar a imagem para a janela, ou copiar e apertar Ctrl+V",
+                   "Chooses the picture of a QR code for the game's QR Scanner. You can also drop the picture on the window, or copy it and press Ctrl+V"));
         acao(T("Reiniciar o jogo", "Restart the game"), -1, [] { gMenu.open = false; ReiniciaJogo(); Toast(T("Reiniciando…", "Restarting…")); },
              T("Volta para a tela de título. O que não foi salvo se perde.", "Back to the title screen. Anything not saved is lost."));
         acao(T("Sair", "Quit"), -1, [] { gRunning = false; },
@@ -5609,6 +5648,19 @@ static std::vector<MenuItem> BuildItems(int page)
                     if (HotNaTecla(gCfg.keys[b]) >= 0) { std::copy(std::begin(kDefaultKeys), std::end(kDefaultKeys), gCfg.keys); break; }
                 ApplyLive(); Toast(T("Atalhos restaurados", "Shortcuts restored")); } });
         }
+        it.push_back(Header(T("Atalhos no controle", "Controller shortcuts")));   // (24/12, discussion #39)
+        for (int h = 0; h < H_Count; h++)
+            if (h != H_Rewind || PORTE_REWIND_HABILITADO)
+            {
+                it.push_back({ HotNome(h), gMenu.waitCombo != h ? ComboLabel(gCfg.hotPad[h]) : gMenu.combo ? ComboLabel(gMenu.combo) : T("aperte os botões…", "press the buttons…"),
+                               nullptr, [h] { gMenu.waitCombo = h; gMenu.combo = 0; }, false,
+                               T("Escolha e aperte um botão, ou até 4 juntos, e solte. O que você aperta primeiro ainda age no jogo; bons para segurar, porque o jogo não usa: ",
+                                 "Choose it, press one button, or up to 4 together, and let go. The one you press first still acts in the game; good ones to hold, as the game does not use them: ") +
+                                   PadIcon(kPadLT) + " " + PadIcon(kPadRT) + T(". Para deixar sem atalho: Delete ou ", ". To leave it with none: Delete or ") + PadIcon(SDL_CONTROLLER_BUTTON_Y) });
+                it.back().limpa = [h] { gCfg.hotPad[h] = 0; SaveConfig(); };
+            }
+        it.push_back({ T("Limpar atalhos do controle", "Clear the controller shortcuts"), "", nullptr, [] {
+            std::fill(std::begin(gCfg.hotPad), std::end(gCfg.hotPad), 0u); SaveConfig(); Toast(T("Atalhos do controle limpos", "Controller shortcuts cleared")); } });
         // (20/12, issue #34) every key of the screen editor and of the photo mode (Esc is fixed: cancels / leaves)
         for (int grupo = 0; grupo < 2; grupo++)
         {
@@ -6207,7 +6259,8 @@ static void DrawMenu(int w, int h)
         for (int i = 0; i < n; i++) (items[i].kind == K_Action ? acoes : resto).push_back(i);
         const float colW = std::min(360 * s, V.w * 0.36f);
         float y = 0;
-        for (int i : acoes) { L[i] = { 0, y, colW, 50 * s }; y += 60 * s; }
+        const float passo = std::clamp((V.h + 10 * s) / std::max<size_t>(1, acoes.size()), 50 * s, 60 * s);   // (23/12: eight of them also fit, Quit in sight)
+        for (int i : acoes) { L[i] = { 0, y, colW, passo - 10 * s }; y += passo; }
         contentH = std::max(y, flow(resto, colW + 22 * s, V.w - colW - 22 * s, 0));
     }
     else
@@ -7127,6 +7180,7 @@ static void VoltaPadrao()
     auto items = VisibleItems(gMenu.page);
     if (gMenu.sel >= (int)items.size()) return;
     MenuItem m = items[gMenu.sel];
+    if (m.limpa) { m.limpa(); return; }
     if (!m.change || m.def.empty() || m.value == m.def) return;
     if (!m.opts.empty())
         for (int k = 0; k < (int)m.opts.size(); k++)
@@ -7154,6 +7208,7 @@ static void VoltaPadrao()
 static void MenuKey(SDL_Scancode sc)
 {
     auto items = VisibleItems(gMenu.page);
+    if (gMenu.waitCombo >= 0) { gMenu.waitCombo = -1; gMenu.combo = 0; return; }
     if (gMenu.waitPad >= 0) { gMenu.waitPad = -1; return; }   // waiting for a controller button: a key cancels
     if (gMenu.waitKey >= 0)
     {
@@ -7388,6 +7443,8 @@ static void OpenMenu()
     gMenu.waitHot = -1;
     gMenu.waitTecla = -1;
     gMenu.waitPad = -1;
+    gMenu.waitCombo = -1;
+    gMenu.combo = 0;
     gMenu.popup = -1;
     gMenu.openT = NowSec();
     gMenu.selInit = false;
@@ -7472,6 +7529,7 @@ static void MotionUpdate()
     PorteMotion::gyro = g;
 }
 static void StopPhoto();
+static u32 gComboMudo = 0;   // (24/12) the controller buttons held and taken by a shortcut (ComboDesce)
 // Modo foto with a controller: left stick moves, right stick looks, LT / RT down / up, LB / RB zoom, Y interface, B leaves
 // (the screenshot is the controller button mapped to it? no: F12 / the keyboard shortcut)
 static void PhotoPad(float dt, float speed, float turn, float mv[3])
@@ -7491,6 +7549,10 @@ static void PhotoPad(float dt, float speed, float turn, float mv[3])
     static bool yWas = false, bWas = false, aWas = true;
     const bool y = SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_Y), b = SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_B);
     const bool a = SDL_GameControllerGetButton(gPad, SDL_CONTROLLER_BUTTON_A);   // (0.5) the picture from the controller too
+    const auto livre = [](int c) { return !(gComboMudo & PadBit(c)); };   // (24/12: LT + B that opened it does not close it)
+    if (!livre(SDL_CONTROLLER_BUTTON_Y)) yWas = true;
+    if (!livre(SDL_CONTROLLER_BUTTON_B)) bWas = true;
+    if (!livre(SDL_CONTROLLER_BUTTON_A)) aWas = true;
     if (y && !yWas) gPhoto.hideHud = !gPhoto.hideHud;
     if (b && !bWas) StopPhoto();
     if (a && !aWas) RequestShot(ShotPath());
@@ -7523,6 +7585,68 @@ static void PadAssign(int code)
     gCfg.pad[b] = code;
     SaveConfig();
 }
+// (24/12, discussion #39) the shortcuts on the controller: any button or buttons pressed together, in any order. When the last one
+// goes down the shortcut runs and none of them is the game's until let go; the ones pressed before it did reach the game
+// (delaying every button to know would be felt), so LT / RT, which these games do not use, are the good ones to hold
+static bool HotAcao(SDL_Scancode sc, bool repeat);
+static u32 gPadReal = 0, gComboSegura = 0;   // held now; the ones that keep gComboHot on (gComboMudo: taken by a shortcut)
+static int gComboHot = -1;   // the shortcut that lasts while held (fast-forward, peek)
+static bool ComboUsa(int code) { for (int h = 0; h < H_Count; h++) if (gCfg.hotPad[h] & PadBit(code)) return true; return false; }
+static void ComboFim(u32 soltos)
+{
+    if (gComboHot < 0 || !(gComboSegura & soltos)) return;
+    if (gComboHot == H_Turbo && !gCfg.turboToggle) { gTurbo = false; ApplyTurbo(); }
+    if (gComboHot == H_Espiar && gEspiarTecla) { gEspiarTecla = false; EspiarAtualiza(); }
+    gComboHot = -1;
+}
+static bool ComboDesce(int code)   // true = it completed a shortcut: not for the game
+{
+    gPadReal |= PadBit(code);
+    if (gMenu.open) return false;
+    int h = -1, n = 0;   // (the one with more buttons wins: LT + A + B over LT + A)
+    for (int k = 0; k < H_Count; k++)
+        if (const u32 m = gCfg.hotPad[k]; (m & PadBit(code)) && (m & gPadReal) == m && __builtin_popcount(m) > n && (k != H_Rewind || PORTE_REWIND_HABILITADO))
+            { h = k; n = __builtin_popcount(m); }
+    if (h < 0 || (gPhoto.on && h != H_Photo && h != H_Shot)) return false;   // (the photo mode has its own buttons)
+    const u32 m = gCfg.hotPad[h];
+    ComboFim(~0u);
+    gComboMudo |= m;
+    for (int b = 0; b < kPadBtns; b++) if (PadBit(gCfg.pad[b]) & m) PadSet(b, false);
+    if (h == H_Turbo || h == H_Espiar) { gComboHot = h; gComboSegura = m; }
+    PorteLog::Line("atalho pelo controle: %d", h);
+    HotAcao((SDL_Scancode)kDefaultHot[h], false);
+    return true;
+}
+static void ComboSobe(int code)
+{
+    gPadReal &= ~PadBit(code);
+    gComboMudo &= ~PadBit(code);
+    ComboFim(PadBit(code));
+}
+static void ComboZera() { ComboFim(~0u); gPadReal = gComboMudo = 0; }
+// the menu waits for the buttons of a shortcut: all the ones pressed until the first of them is let go
+static void ComboCaptura(int code, bool down)
+{
+    const u32 bit = PadBit(code);
+    if (down)
+    {
+        if (!gMenu.combo && (code == SDL_CONTROLLER_BUTTON_GUIDE || code == SDL_CONTROLLER_BUTTON_RIGHTSTICK))   // (pressed first in the game, they open the menu)
+            Toast(T("Esse botão abre o menu: escolha outro", "That button opens the menu: choose another one"), 4000);
+        else if (__builtin_popcount(gMenu.combo) < 4) gMenu.combo |= bit;
+        return;
+    }
+    if (!(gMenu.combo & bit)) return;   // (the button that chose the line, let go now)
+    const int h = gMenu.waitCombo;
+    const u32 m = gMenu.combo;
+    gMenu.waitCombo = -1;
+    gMenu.combo = 0;
+    for (int o = 0; o < H_Count; o++) if (o != h && gCfg.hotPad[o] == m) gCfg.hotPad[o] = gCfg.hotPad[h];   // (swap)
+    gCfg.hotPad[h] = m;
+    SaveConfig();
+    for (int b = 0; b < kPadBtns; b++)
+        if (PadBit(gCfg.pad[b]) == m && b != B_ZL && b != B_ZR)
+            { Toast(T("Esse botão sozinho não vai mais para o jogo: agora é só do atalho", "That button alone no longer goes to the game: it is only the shortcut's now"), 6000); break; }
+}
 // (16/12, v0.8) Tela única pelo controle: segurar LT espia a tela de baixo; o analógico direito move um cursor sobre a
 // tela de baixo (quando ela está à vista) e RT encosta o "dedo" (segurar = arrastar). Para quem não tem o touchpad do
 // controle de PlayStation nem mouse à mão. LT / RT só fazem isso se não estiverem mapeados para outro botão do 3DS
@@ -7540,6 +7664,24 @@ static void PollPadSticks()
     const bool ltNew = ltNow && !ltWas, rtNew = rtNow && !rtWas;
     ltWas = ltNow;
     rtWas = rtNow;
+    for (int c = 0; c < SDL_CONTROLLER_BUTTON_MAX; c++)   // (let go while another page had the events)
+        if ((gPadReal & PadBit(c)) && !SDL_GameControllerGetButton(gPad, (SDL_GameControllerButton)c)) ComboSobe(c);
+    static Uint64 desde[2] = {};
+    bool jogo[2], novo[2];   // LT / RT as the game (and the single screen) see them: not while a shortcut has them
+    static bool jogoWas[2] = {};
+    for (int k = 0; k < 2; k++)
+    {
+        const int c = k ? kPadRT : kPadLT;
+        const bool agora = k ? rtNow : ltNow, desceu = k ? rtNew : ltNew;
+        if (desceu) desde[k] = SDL_GetTicks64();
+        if (gMenu.open && gMenu.waitCombo >= 0) { if (desceu || !agora) ComboCaptura(c, desceu); }
+        else if (desceu) ComboDesce(c);
+        if (!agora && (gPadReal & PadBit(c))) ComboSobe(c);
+        // (the first button of a shortcut too: a moment to see if the other one comes, or the peek / the touch blinked)
+        jogo[k] = agora && !(gComboMudo & PadBit(c)) && (!ComboUsa(c) || SDL_GetTicks64() - desde[k] >= 250);
+        novo[k] = jogo[k] && !jogoWas[k];
+        jogoWas[k] = jogo[k];
+    }
     if (gMenu.open)
     {
         if (gMenu.waitPad >= 0 && (ltNew || rtNew)) PadAssign(ltNew ? kPadLT : kPadRT);
@@ -7556,15 +7698,15 @@ static void PollPadSticks()
     const bool ltPeek = gCfg.telaUnica && !outro(kPadLT, B_ZL);
     if (ltPeek)
     {
-        if (ltNow != gPeekLt) { gPeekLt = ltNow; EspiarAtualiza(); }
+        if (jogo[0] != gPeekLt) { gPeekLt = jogo[0]; EspiarAtualiza(); }
     }
     else if (gPeekLt) { gPeekLt = false; EspiarAtualiza(); }   // (LT was given to another button, or the single screen turned off, while held)
-    const bool rtTouch = !outro(kPadRT, B_ZR) && CursorPadTick(ltNow, rtNow, rtNew, dz);
+    const bool rtTouch = !outro(kPadRT, B_ZR) && CursorPadTick(jogo[0], jogo[1], novo[1], dz);
     for (int b = 0; b < kPadBtns; b++)
     {
         if (gCfg.pad[b] == kPadLT && ltPeek) { PadSet(b, false); continue; }
         if (gCfg.pad[b] == kPadRT && rtTouch) { PadSet(b, false); continue; }
-        if (gCfg.pad[b] == kPadLT || gCfg.pad[b] == kPadRT) PadSet(b, gCfg.pad[b] == kPadLT ? ltNow : rtNow);
+        if (gCfg.pad[b] == kPadLT || gCfg.pad[b] == kPadRT) PadSet(b, gCfg.pad[b] == kPadLT ? ltNow && !(gComboMudo & PadBit(kPadLT)) : rtNow && !(gComboMudo & PadBit(kPadRT)));
     }
 }
 // (0.5) a touch on the bottom screen lasts at least kToqueMinMs. The mouse events are handled between two emulated
@@ -7697,7 +7839,6 @@ static void PadMenuButton(int b)
 // keys the game never sees
 static bool HotKey(SDL_Scancode sc, bool repeat)
 {
-    using namespace Settings;
     // configurable shortcuts: the key pressed becomes the default key of its action (the cases below); a default key
     // whose action moved to another key goes to the game
     {
@@ -7708,6 +7849,12 @@ static bool HotKey(SDL_Scancode sc, bool repeat)
             for (int h = 0; h < H_Count; h++)
                 if (kDefaultHot[h] == sc) return false;
     }
+    return HotAcao(sc, repeat);
+}
+// what a shortcut does; 'sc' = its default key (the keyboard's way, above, and the controller's, ComboDesce)
+static bool HotAcao(SDL_Scancode sc, bool repeat)
+{
+    using namespace Settings;
     switch (sc)
     {
     case SDL_SCANCODE_F1:
@@ -8624,6 +8771,7 @@ int main(int argc, char** argv)
     Porte::gHooks.onPresented = OnPresented;
     Porte::gHooks.shotWanted = ShotWanted;
     AvisoCtlInicia();
+    CameraQr::Prepara();
     SyncPresenter();
     if (gCfg.maximizada && !hidden) SDL_MaximizeWindow(gWindow.win);
     if (gCfg.fullscreen && !hidden) SetFullscreen(true);
@@ -8752,7 +8900,7 @@ int main(int argc, char** argv)
     if (const Jogos::Jogo* j = Jogos::Por(gProgramId))
     {
         Jogos::gAtual = j;
-        static const std::string name = std::string("Pokémon ") + j->nome;
+        static const std::string& name = *new std::string(std::string("Pokémon ") + j->nome);   // (never destroyed: the crash report uses it)
         kGameName = name.c_str();
         gJogoConfirmado = true;
         if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");   // (Astra L12) now with the real title
@@ -8828,8 +8976,7 @@ int main(int argc, char** argv)
             gRunning = false;
         }
         RamVigia();   // (23/12) the ceiling for the RAM
-        if (const int c = InterpRec::CoopNovidade())   // (23/12, test: PORTE_COOP=lan)
-            Toast(c == 1 ? T("Procurando o amigo na rede local...", "Looking for your friend on the local network...") : c == 2 ? T("Amigo conectado!", "Friend connected!") : T("O amigo saiu.", "Your friend left."), 5000);
+        CameraQr::Tick();
         SaveConfigFlush();   // (12/12) a gravação do config.ini adiada por uma rajada (no máximo a cada 0,5 s)
         AvisosPlacaVideo();  // (21/12) integrated card / low VRAM notices
         SDL_Event e;
@@ -8906,10 +9053,21 @@ int main(int argc, char** argv)
                 else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
                 {
                     SoltaTudo();
+                    ComboFim(~0u);
                     if (gTurbo && !gCfg.turboToggle) { gTurbo = false; ApplyTurbo(); }
                 }
                 break;
+            case SDL_DROPFILE:
+                if (CameraQr::Ativa()) CameraQr::Arquivo(Widen(e.drop.file));
+                else Toast(T("Para ler um QR: abra o QR Scanner do jogo (menu X) e solte a imagem de novo", "To read a QR code: open the game's QR Scanner (X menu) and drop the picture again"), 5000);
+                SDL_free(e.drop.file);
+                break;
             case SDL_KEYDOWN:
+                if (e.key.keysym.scancode == SDL_SCANCODE_V && (e.key.keysym.mod & KMOD_CTRL) && !gMenu.open && CameraQr::Ativa())
+                {
+                    if (!e.key.repeat) CameraQr::Cola();
+                    break;
+                }
                 if (gMenu.open)
                 {
                     // (10/12, v0.6.1, Astra S02/F08) a held Enter / Space repeats: those repeats never activate an item
@@ -8994,6 +9152,7 @@ int main(int argc, char** argv)
                     PorteMotion::temSensor = false;
                     gPadType = (int)SDL_CONTROLLER_TYPE_UNKNOWN;
                     for (int b = 0; b < B_Count; b++) PadSet(b, false);
+                    ComboZera();
                     // (22/12) LT / RT held when it went away: the bottom screen was left on view, the touch down
                     if (gPeekLt) { gPeekLt = false; EspiarAtualiza(); }
                     if (gCursorPad.down) ToqueSobe(gWindow, 0);
@@ -9001,7 +9160,9 @@ int main(int argc, char** argv)
                 }
                 break;
             case SDL_CONTROLLERBUTTONDOWN:
-                if (gMenu.open && gMenu.waitPad >= 0)
+                if (gMenu.open && gMenu.waitCombo >= 0) ComboCaptura(e.cbutton.button, true);
+                else if (ComboDesce(e.cbutton.button)) {}
+                else if (gMenu.open && gMenu.waitPad >= 0)
                 {
                     if (e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) gMenu.waitPad = -1;   // cancels
                     // (23/12, Astra F2) the right stick's click always opens the menu: it was taken here and then never worked in the game
@@ -9013,6 +9174,8 @@ int main(int argc, char** argv)
                 else PadButton(e.cbutton.button, true);
                 break;
             case SDL_CONTROLLERBUTTONUP:
+                if (gMenu.open && gMenu.waitCombo >= 0) ComboCaptura(e.cbutton.button, false);
+                ComboSobe(e.cbutton.button);
                 PadButton(e.cbutton.button, false);
                 break;
             }
@@ -9352,6 +9515,18 @@ int main(int argc, char** argv)
                     SDL_Event ev{};
                     if (o == 'B' || o == 'b') { ev.type = o == 'B' ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP; ev.cbutton.button = (Uint8)n; SDL_PushEvent(&ev); }
                     else if (o == 'K' || o == 'k') { ev.type = o == 'K' ? SDL_KEYDOWN : SDL_KEYUP; ev.key.keysym.scancode = (SDL_Scancode)n; SDL_PushEvent(&ev); }
+                    else if (o == 'V')   // (24/12) V1: a virtual controller (the real path, with LT / RT); J<n> / j<n> its buttons, 64 / 65 = the triggers
+                    {
+                        const int d = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+                        fprintf(stderr, "entrada: controle virtual %d (%s)\n", d, d < 0 ? SDL_GetError() : "ok");
+                    }
+                    else if ((o == 'J' || o == 'j') && gPad)
+                    {
+                        SDL_Joystick* js = SDL_GameControllerGetJoystick(gPad);
+                        if (n >= kPadLT) SDL_JoystickSetVirtualAxis(js, n == kPadLT ? SDL_CONTROLLER_AXIS_TRIGGERLEFT : SDL_CONTROLLER_AXIS_TRIGGERRIGHT, o == 'J' ? 32767 : -32768);
+                        else SDL_JoystickSetVirtualButton(js, n, o == 'J');
+                    }
+                    else if (o == 'X') { std::lock_guard<std::recursive_mutex> lk(gUiMutex); OpenMenu(); gMenu.waitCombo = n; }   // the menu waits for the buttons of shortcut n
                     else if (o == 'C') PadSet(B_CRight, n != 0);
                     else if (o == 'L') { gPeekLt = n != 0; EspiarAtualiza(); }
                     else if (o == 'W') { std::lock_guard<std::recursive_mutex> lk(gUiMutex); OpenMenu(); gMenu.waitPad = n; }
@@ -9359,6 +9534,10 @@ int main(int argc, char** argv)
                     else if (o == 'P') for (int i = 0; i < n; i++) { const std::string c = ShotPath(); if (FILE* f = _wfopen(Widen(c).c_str(), L"wb")) fclose(f); fprintf(stderr, "entrada: captura %s\n", c.substr(c.find_last_of('\\') + 1).c_str()); }
                     fprintf(stderr, "entrada: %s | A do 3DS = botão %d, esperando %d, menu %d, espiar %d (tecla %d, LT %d), direita: controle %d teclado %d\n", it2.c_str(), gCfg.pad[B_A], gMenu.waitPad, (int)gMenu.open,
                             (int)gEspiar, (int)gEspiarTecla, (int)gPeekLt, (int)gPadHeld[B_CRight], (int)gTeclaHeld[gCfg.keys[B_CRight]]);
+                    std::string at;
+                    for (int h = 0; h < H_Count; h++) if (gCfg.hotPad[h]) at += " " + std::to_string(h) + "=" + std::to_string(gCfg.hotPad[h]);
+                    fprintf(stderr, "combo: turbo %d fps %d foto %d | jogo A %d B %d L %d ZL %d | reais %x mudos %x | atalhos%s\n", (int)gTurbo, (int)gCfg.showFps, (int)gPhoto.on, (int)gPadHeld[B_A], (int)gPadHeld[B_B],
+                            (int)gPadHeld[B_L], (int)gPadHeld[B_ZL], gPadReal, gComboMudo, at.c_str());
                 }
             }
             // (22/12, testing aid) PORTE_TOUCHPAD=<s>:<x>:<y> : a touch of 200 ms on the controller's touchpad (0..1)
@@ -9633,7 +9812,7 @@ int main(int argc, char** argv)
                         if (c.op == "botao") ls >> c.a >> c.n;
                         else if (c.op == "toque") ls >> c.n >> c.m;
                         else if (c.op == "espera" || c.op == "salvar" || c.op == "carregar" || c.op == "turbo") ls >> c.n;   // (v0.7: turbo <ms> = fast-forward held, test aid)
-                        else if (c.op == "foto") ls >> c.a;
+                        else if (c.op == "foto" || c.op == "soltar") ls >> c.a;
                         if (!c.op.empty()) q.push_back(c);
                     }
                     f.close();
@@ -9664,6 +9843,8 @@ int main(int argc, char** argv)
                     else if (c.op == "foto") { RequestShot(dir + c.a + ".bmp"); busyUntil = now + 400; }
                     else if (c.op == "salvar") { SaveState(c.n); busyUntil = now + 1500; }
                     else if (c.op == "carregar") { LoadState(c.n); busyUntil = now + 3000; }
+                    else if (c.op == "soltar") { SDL_Event d {}; d.type = SDL_DROPFILE; d.drop.file = SDL_strdup((dir + c.a).c_str()); SDL_PushEvent(&d); busyUntil = now + 800; }   // (a file of the control folder dropped on the window)
+                    else if (c.op == "colar") { SDL_Event d {}; d.type = SDL_KEYDOWN; d.key.state = SDL_PRESSED; d.key.keysym.scancode = SDL_SCANCODE_V; d.key.keysym.mod = KMOD_LCTRL; SDL_PushEvent(&d); busyUntil = now + 800; }
                     else if (c.op == "sair") gRunning = false;
                 }
                 else if (reportPending)

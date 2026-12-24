@@ -31,8 +31,9 @@ namespace PorteLog
 {
 inline std::atomic<bool> on{false};
 inline std::string Anon(std::string s);   // (12/12) a pasta do usuário -> %USERPROFILE% (definida mais abaixo)
-inline std::string dir;            // <dados>\log\ (UTF-8)
-inline std::wstring wdir;
+// (23/12, Astra) nunca destruídas: numa queda ao FECHAR elas já tinham sumido, e o minidump saía com nome de lixo na pasta do jogo
+inline std::string& dir = *new std::string;            // <dados>\log\ (UTF-8)
+inline std::wstring& wdir = *new std::wstring;
 inline double t0 = 0;
 inline double Now()
 {
@@ -113,8 +114,8 @@ inline std::string Narrow(const std::wstring& w)
 // (C:\Users\<nome>, com / ou \, qualquer caixa) sai como %USERPROFILE% - o nome do jogador não vai junto
 inline std::string Anon(std::string s)
 {
-    static const std::string prof = [] { wchar_t b[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"USERPROFILE", b, MAX_PATH);
-                                         return n && n < MAX_PATH ? Narrow(b) : std::string(); }();
+    static const std::string& prof = *new std::string([] { wchar_t b[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"USERPROFILE", b, MAX_PATH);
+                                         return n && n < MAX_PATH ? Narrow(b) : std::string(); }());
     if (prof.size() < 4) return s;
     auto low = [](std::string x) { for (char& c : x) { c = (char)tolower((unsigned char)c); if (c == '/') c = '\\'; } return x; };
     const std::string lp = low(prof);

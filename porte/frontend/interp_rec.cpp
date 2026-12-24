@@ -10,10 +10,6 @@
 //   No primeiro VBlank depois de N (jogo ocioso, esperando o VBlank), refaz N com as uniforms misturadas entre N-1 e N
 //   (t = 0,5) e manda para o framebuffer que está na tela; depois do SwapBuffers refaz o quadro real para restaurar.
 #define NOMINMAX
-#include <winsock2.h>   // (coop_fantasma.h, test)
-#include <ws2tcpip.h>
-#undef near
-#undef far
 #include "interp_rec.h"
 #include "porte_bridge.h"   // (02/12) presenter stats (gaps between new pictures)
 
@@ -2660,27 +2656,6 @@ static void EnsurePairs(FrameList& L, const FrameList& W)
             sFitaMix++;
         }
     }
-    // (diagnosis, 23/12, coop test) PORTE_COOP_DIAG=<from picture>,<to>: the 3D draws whose first bone moved in the world since the picture
-    // before: where it is in the world and as the camera sees it, how many bones moved
-    {
-        static int cA = -1, cB = -1;
-        if (cA < 0) { cA = 0; if (const char* e = getenv("PORTE_COOP_DIAG")) sscanf(e, "%d,%d", &cA, &cB); }
-        if (cA > 0 && (int)L.gen >= cA && (int)L.gen <= cB)
-            for (size_t i = 0; i < L.drawsUsed && i < L.pairState.size(); i++)
-            {
-                const OpDraw& d = *L.draws[i];
-                if (d.hud || !Gfl2Layout(d) || !L.pairP[i]) continue;
-                const OpDraw& p = *L.pairP[i];
-                int nb = 0;
-                for (int r = 10; r <= 82; r += 3)
-                    nb += std::fabs(d.uf[r][3] - p.uf[r][3]) + std::fabs(d.uf[r + 1][3] - p.uf[r + 1][3]) + std::fabs(d.uf[r + 2][3] - p.uf[r + 2][3]) > 0.01f;
-                if (!nb) continue;
-                float v[3];
-                for (int k = 0; k < 3; k++) v[k] = d.uf[90 + k][0] * d.uf[10][3] + d.uf[90 + k][1] * d.uf[11][3] + d.uf[90 + k][2] * d.uf[12][3] + d.uf[90 + k][3];
-                fprintf(stderr, "COOP g%u d%zu mesh %08X nv %u prog %016llX tex %08X alvo %08X ossos %d mundo (%.1f %.1f %.1f) <- (%.1f %.1f %.1f) tela (%.1f %.1f %.1f)\n", (u32)L.gen, i, d.mesh, (u32)d.regs.pipeline.num_vertices, (unsigned long long)d.progId,
-                        d.regs.texturing.texture0.GetPhysicalAddress(), d.regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress(), nb, d.uf[10][3], d.uf[11][3], d.uf[12][3], p.uf[10][3], p.uf[11][3], p.uf[12][3], v[0], v[1], v[2]);
-            }
-    }
     // (diagnosis, 23/12) PORTE_INTERP_DIAGMALHA=<mesh, hex>,<from picture>,<to>: for the draws of this mesh, the registers outside the bones
     // (c0-c9, c86-c95) that change, * = mixed; the bones only counted; the hardware registers that differ
     {
@@ -3368,8 +3343,6 @@ static void Replay(VideoCore::RasterizerInterface* inner, FrameList& L, const Fr
     PorteLog::ReplayHook(t, porteMs, (int)(sMixed - porteMixed0), (int)(sJumps - porteJumps0));
 }
 
-#include "coop_fantasma.h"   // (23/12, test: a friend's character in the map; off unless PORTE_COOP is set)
-
 class Recorder : public VideoCore::RasterizerInterface
 {
 public:
@@ -3459,7 +3432,6 @@ public:
         }
         // a geometry shader draw the GPU took: its state (the geometry shader) is not recorded
         if (ok && keep && Core::System::GetInstance().GPU().PicaCore().regs.internal.pipeline.use_gs == Pica::PipelineRegs::UseGS::Yes) sBuild->unsafe = true;
-        if (ok && keep && sInterp && Coop::Ligado()) Coop::Depois(in);
         return ok;
     }
     bool AccelerateFill(const Pica::MemoryFillConfig& c) override
@@ -3471,14 +3443,12 @@ public:
     bool AccelerateTextureCopy(const Pica::DisplayTransferConfig& c) override
     {
         VideoCore::RasterizerInterface* in = Inner();
-        if (sInterp && !sReplaying && Coop::Ligado() && Coop::HoraDaCopia(c)) Coop::Aprende();
         if ((sTest || sInterp) && !sReplaying) { Op op{ OP_TEXCOPY }; op.copy = c; sBuild->ops.push_back(op); }
         return in->AccelerateTextureCopy(c);
     }
     bool AccelerateDisplayTransfer(const Pica::DisplayTransferConfig& c) override
     {
         VideoCore::RasterizerInterface* in = Inner();
-        if (sInterp && !sReplaying && Coop::Ligado() && Coop::HoraDaCopia(c)) Coop::Aprende();
         static int logLeft = getenv("PORTE_INTERP_LOGDT") ? atoi(getenv("PORTE_INTERP_LOGDT")) : 0;
         if (logLeft > 0 && !sReplaying)
         {
@@ -5406,7 +5376,6 @@ bool PhotoFrame()
 }
 bool PhotoAvailable() { return sRecorder.innerPtr && sCur->valid; }
 void SetAutoBudget(bool on) { sAutoBudget = on; }
-int CoopNovidade() { return Coop::sNovidade.exchange(0); }   // (coop_fantasma.h, test)
 
 void Install()
 {

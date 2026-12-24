@@ -18,5 +18,5 @@ bool SuppressNormal();             // acima de 60: a interpolação está ativa,
 unsigned long long VblankCount();  // (diagnóstico) VBlanks vistos pela interpolação
 bool VblankActive();               // (12/12) o contador acima anda (gancho BeforeSwap instalado)
 double EffectiveFps();             // (12/12) a cadência que a interpolação está usando de fato (0 = desligada / ainda nada)
-int CoopNovidade();   // (test, coop_fantasma.h) 0 nothing, 1 looking for the friend, 2 found, 3 he left
+
 }

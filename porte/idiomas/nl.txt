@@ -1149,3 +1149,27 @@ m69|Fout bij het lezen of schrijven van bestanden:
 1115|Linkerstick
 1116|HD-textuurmods maken het spel iets zwaarder: ze gebruiken meer RAM en meer van de videokaart.
 1117|Die knop opent het menu: kies een andere
+1119|Afbeelding voor de camera…
+1120|Kiest de afbeelding van een QR-code voor de QR Scanner in het spel. Je kunt de afbeelding ook naar het venster slepen, of kopiëren en op Ctrl+V drukken
+1123|Het spel heeft een videokaart met Vulkan nodig, en op deze pc is er geen gevonden.
+1124|Kaart volgens Windows:
+1125|/n/n1. Installeer het nieuwste stuurprogramma van de kaart, van de website van NVIDIA, AMD of Intel, en start de pc opnieuw op./n2. Komt deze melding terug, dan is de kaart te oud voor Vulkan: het spel kan er helaas niet op draaien.
+1129|Om een QR-code te lezen: open de QR Scanner in het spel (X-menu) en sleep de afbeelding opnieuw hierheen
+1130|Wat was je aan het doen toen het spel crashte?
+1131|In je eigen woorden: aan het lopen, in een gevecht, in een menu, na hoelang... Zonder dat is de fout bijna nooit te vinden.
+1132|Gebeurt het altijd op dezelfde plek?
+1133|Weet ik niet
+1134|Daarna, op de GitHub-pagina: sleep het .zip-bestand uit de map die ernaast opent naar de tekst en klik pas dan op verzenden. De fout zit erin.
+1135|Verder naar GitHub
+1136|Alleen het rapport opslaan
+1194|Afbeelding in de camera
+1195|Die afbeelding kon niet worden geopend
+1196|Er is geen afbeelding gekopieerd
+1197|Camera: sleep de QR-afbeelding naar het venster, of kopieer hem en druk op Ctrl+V
+1198|Die knop gaat alleen niet meer naar het spel: hij is nu alleen van de sneltoets
+1199|Sneltoetsen op de controller
+1200|druk op de knoppen…
+1201|Kies hem, druk op één knop, of tot 4 tegelijk, en laat los. De eerst ingedrukte werkt nog in het spel; goed om vast te houden, want het spel gebruikt ze niet: 
+1202|. Om hem leeg te laten: Delete of 
+1203|Sneltoetsen op de controller wissen
+1204|Sneltoetsen op de controller gewist

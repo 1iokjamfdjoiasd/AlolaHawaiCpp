@@ -1157,3 +1157,27 @@ m69|Kesalahan saat membaca atau menulis file:
 1115|Stik kiri
 1116|Mod tekstur HD membuat game sedikit lebih berat: memakai lebih banyak RAM dan kartu grafis.
 1117|Tombol itu membuka menu: pilih yang lain
+1119|Gambar untuk kamera…
+1120|Memilih gambar kode QR untuk QR Scanner di dalam game. Kamu juga bisa menyeret gambar ke jendela, atau menyalinnya lalu menekan Ctrl+V
+1123|Game ini membutuhkan kartu grafis dengan Vulkan, dan tidak ada yang ditemukan di PC ini.
+1124|Kartu yang terbaca Windows:
+1125|/n/n1. Pasang driver terbaru untuk kartu ini, dari situs NVIDIA, AMD, atau Intel, lalu mulai ulang PC./n2. Jika pesan ini muncul lagi, kartunya terlalu lama untuk Vulkan: sayangnya game tidak bisa berjalan di sana.
+1129|Untuk membaca kode QR: buka QR Scanner di game (menu X) lalu seret gambarnya lagi
+1130|Apa yang sedang kamu lakukan saat game crash?
+1131|Dengan kata-katamu sendiri: berjalan, dalam pertarungan, di menu, setelah berapa lama... Tanpa itu, kesalahannya hampir tidak pernah bisa ditemukan.
+1132|Apakah selalu terjadi di tempat yang sama?
+1133|Tidak yakin
+1134|Lalu, di halaman GitHub: seret file .zip dari folder yang terbuka di sampingnya ke dalam teks, baru klik kirim. Kesalahannya ada di dalam file itu.
+1135|Lanjut ke GitHub
+1136|Simpan laporan saja
+1194|Gambar tampil di kamera
+1195|Gambar itu tidak dapat dibuka
+1196|Tidak ada gambar yang disalin
+1197|Kamera: seret gambar QR ke jendela, atau salin lalu tekan Ctrl+V
+1198|Tombol itu sendirian tidak lagi masuk ke game: sekarang hanya untuk pintasan
+1199|Pintasan di kontroler
+1200|tekan tombolnya…
+1201|Pilih, tekan satu tombol, atau hingga 4 bersamaan, lalu lepas. Tombol yang ditekan pertama tetap berfungsi di game; cocok untuk ditahan, karena tidak dipakai game: 
+1202|. Untuk mengosongkan: Delete atau 
+1203|Hapus pintasan kontroler
+1204|Pintasan kontroler dihapus

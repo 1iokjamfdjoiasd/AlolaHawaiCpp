@@ -1163,3 +1163,27 @@ m69|Dosyalar okunurken veya yazılırken hata oluştu:
 1115|Sol çubuk
 1116|HD doku modları oyunu biraz ağırlaştırır: daha fazla RAM ve ekran kartı kullanırlar.
 1117|Bu düğme menüyü açar: başka bir düğme seçin
+1119|Kamera için resim…
+1120|Oyundaki QR Scanner için bir QR kodu resmi seçer. Resmi pencereye sürükleyebilir ya da kopyalayıp Ctrl+V tuşlarına da basabilirsin
+1123|Oyun için Vulkan destekli bir ekran kartı gerekiyor ve bu PC'de bulunamadı.
+1124|Windows'un gördüğü kart:
+1125|/n/n1. NVIDIA, AMD veya Intel sitesinden kartın en yeni sürücüsünü kur ve PC'yi yeniden başlat./n2. Bu mesaj yine çıkarsa kart Vulkan için fazla eski demektir: ne yazık ki oyun bu kartta çalışamaz.
+1129|QR kodu okutmak için: oyundaki QR Scanner'ı aç (X menüsü) ve resmi yeniden bırak
+1130|Oyun çöktüğünde ne yapıyordun?
+1131|Kendi sözlerinle: yürürken, savaşta, bir menüde, ne kadar süre sonra... Bu bilgi olmadan hata neredeyse hiç bulunamıyor.
+1132|Hep aynı yerde mi oluyor?
+1133|Emin değilim
+1134|Sonra GitHub sayfasında: yanında açılan klasördeki .zip dosyasını metnin içine sürükle ve ancak ondan sonra gönder'e tıkla. Hata onun içinde.
+1135|GitHub'a devam et
+1136|Yalnızca raporu kaydet
+1194|Resim kamerada
+1195|Bu resim açılamadı
+1196|Kopyalanmış bir resim yok
+1197|Kamera: QR resmini pencereye sürükle veya kopyalayıp Ctrl+V tuşlarına bas
+1198|O düğme tek başına artık oyuna gitmiyor: yalnızca kısayolun
+1199|Kontrolcü kısayolları
+1200|düğmelere bas…
+1201|Seç, bir düğmeye ya da en fazla 4 düğmeye birlikte bas ve bırak. İlk bastığın oyunda yine çalışır; oyun kullanmadığı için basılı tutmaya uygun olanlar: 
+1202|. Boş bırakmak için: Delete veya 
+1203|Kontrolcü kısayollarını temizle
+1204|Kontrolcü kısayolları temizlendi

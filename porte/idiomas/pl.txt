@@ -1165,3 +1165,27 @@ m69|Błąd odczytu lub zapisu plików:
 1115|Lewa gałka
 1116|Mody z teksturami HD sprawiają, że gra jest trochę cięższa: zużywają więcej pamięci RAM i karty graficznej.
 1117|Ten przycisk otwiera menu: wybierz inny
+1119|Obraz dla kamery…
+1120|Wybiera obraz kodu QR dla QR Scanner w grze. Możesz też przeciągnąć obraz na okno albo skopiować go i nacisnąć Ctrl+V
+1123|Gra wymaga karty graficznej z Vulkan, a na tym komputerze żadnej nie znaleziono.
+1124|Karta widziana przez Windows:
+1125|/n/n1. Zainstaluj najnowszy sterownik karty ze strony NVIDIA, AMD lub Intel i uruchom komputer ponownie./n2. Jeśli ten komunikat wróci, karta jest zbyt stara, by obsługiwać Vulkan: niestety gra na niej nie zadziała.
+1129|Aby odczytać kod QR: otwórz QR Scanner w grze (menu X) i upuść obraz jeszcze raz
+1130|Co robiłeś, gdy gra uległa awarii?
+1131|Własnymi słowami: chodzenie, walka, menu, po jakim czasie... Bez tego błędu prawie nigdy nie da się znaleźć.
+1132|Czy dzieje się to zawsze w tym samym miejscu?
+1133|Nie wiem
+1134|Potem na stronie GitHub: przeciągnij do tekstu plik .zip z folderu, który otworzy się obok, i dopiero wtedy kliknij wyślij. Błąd jest w środku.
+1135|Przejdź do GitHub
+1136|Tylko zapisz raport
+1194|Obraz w kamerze
+1195|Nie udało się otworzyć tego obrazu
+1196|Nie skopiowano żadnego obrazu
+1197|Kamera: przeciągnij obraz QR na okno albo skopiuj go i naciśnij Ctrl+V
+1198|Ten przycisk sam nie działa już w grze: teraz służy tylko skrótowi
+1199|Skróty na kontrolerze
+1200|naciśnij przyciski…
+1201|Wybierz, naciśnij jeden przycisk lub do 4 naraz i puść. Naciśnięty jako pierwszy nadal działa w grze; dobre do przytrzymania, bo gra ich nie używa: 
+1202|. Aby zostawić puste: Delete lub 
+1203|Wyczyść skróty kontrolera
+1204|Wyczyszczono skróty kontrolera

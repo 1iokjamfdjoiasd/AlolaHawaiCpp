@@ -4,7 +4,8 @@ Mostra o que NÃO conseguiu ler (T com contas ou nomes no meio): esses são trat
 import re, json, sys, os
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARQ = ['frontend/main.cpp', 'frontend/relatorio_queda.h', 'frontend/placas_video.h', 'frontend/novidades_jogo.h', 'frontend/mods_multi.h', 'frontend/aviso_controles.h', 'launcher/launcher.cpp',
-       'launcher/launcher_extras.h', 'launcher/launcher_placa.h', 'launcher/launcher_shaders.h', 'launcher/instalador.cpp', 'atualiza.h', 'jogos.h']
+       'launcher/launcher_extras.h', 'launcher/launcher_placa.h', 'launcher/launcher_shaders.h', 'launcher/instalador.cpp', 'atualiza.h', 'jogos.h',
+       'frontend/camera_qr.h']
 LIT = r'(?:(?:u8|L)?"(?:[^"\\\n]|\\.)*"|PORTE_\w+)'
 SEQ = LIT + r'(?:\s*' + LIT + r')*'
 
