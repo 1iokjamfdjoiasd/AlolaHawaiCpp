@@ -761,6 +761,11 @@ static void ApplyKeys()
     p.motion_device = "engine:porte_motion";   // (03/12) the controller's gyro / the right stick (PorteMotion)
     p.analogs[Settings::NativeAnalog::CirclePad] = InputCommon::GenerateAnalogParamFromKeys(
         gCfg.keys[B_CUp], gCfg.keys[B_CDown], gCfg.keys[B_CLeft], gCfg.keys[B_CRight], gCfg.keys[B_CSlow], 0.5f);
+    {   // (24/12, issue #50) the same keys, and the controller's stick with its real angle and strength (PorteAnalogico)
+        Common::ParamPackage teclas(p.analogs[Settings::NativeAnalog::CirclePad]);
+        teclas.Set("engine", "porte_analogico");
+        p.analogs[Settings::NativeAnalog::CirclePad] = teclas.Serialize();
+    }
 }
 
 static const float kBgColors[][3] = { { 0, 0, 0 }, { 0.08f, 0.08f, 0.10f }, { 0.05f, 0.09f, 0.18f }, { 0.16f, 0.05f, 0.07f } };
@@ -2169,6 +2174,47 @@ public:
     std::unique_ptr<Input::MotionDevice> Create(const Common::ParamPackage&) override { return std::make_unique<Device>(); }
 };
 }   // namespace PorteMotion
+
+// (24/12, issue #50: "the character only moves in 8 directions") the stick pressed the four keys of the Circle Pad: any angle became one of
+// 8 and any strength the full one. The Circle Pad is now this device: the stick as it is (PollPadSticks) or, with it at rest, the keys
+namespace PorteAnalogico
+{
+std::atomic<float> x { 0.f }, y { 0.f };   // -1..1, y up, the dead zone already taken out
+static void Solta() { x = 0.f; y = 0.f; }
+// round dead zone: the angle never changes. The game only walks from ~65% of the way on, always at the same speed (measured 24/12): at
+// the edge of our dead zone the strength is already past that - one dead zone, the menu's, not two - and it is full near the end of the way
+static void Poe(float lx, float ly, float dz)
+{
+    const float m = std::sqrt(lx * lx + ly * ly);
+    if (!(m > dz)) { Solta(); return; }
+    const float k = std::min(1.f, 0.7f + 0.3f * (m - dz) / std::max(0.05f, 0.95f - dz)) / m;
+    x = lx * k;
+    y = -ly * k;
+}
+class Device final : public Input::AnalogDevice
+{
+public:
+    explicit Device(std::unique_ptr<Input::AnalogDevice> t) : teclas(std::move(t)) {}
+    std::tuple<float, float> GetStatus() const override
+    {
+        const float a = x, b = y;
+        if (a != 0.f || b != 0.f) return { a, b };
+        return teclas->GetStatus();
+    }
+private:
+    std::unique_ptr<Input::AnalogDevice> teclas;
+};
+class Factory final : public Input::Factory<Input::AnalogDevice>
+{
+public:
+    std::unique_ptr<Input::AnalogDevice> Create(const Common::ParamPackage& p) override
+    {
+        Common::ParamPackage t = p;
+        t.Set("engine", "analog_from_button");
+        return std::make_unique<Device>(Input::CreateDevice<Input::AnalogDevice>(t.Serialize()));
+    }
+};
+}   // namespace PorteAnalogico
 
 static std::string PageName(int p)
 {
@@ -7702,7 +7748,17 @@ static void ComboCaptura(int code, bool down)
 static bool CursorPadTick(bool ltNow, bool rtNow, bool rtNew, float dz);   // (after the touch functions; true = RT is the touch)
 static void PollPadSticks()
 {
-    if (!gPad) return;
+    // (test) PORTE_TESTE_ANALOGICO=<angle, 0 = right, 90 = up>,<strength 0-1>[,<from s>]: the stick held there, whatever the controller does
+    if (static const char* const teste = getenv("PORTE_TESTE_ANALOGICO"); teste)
+    {
+        float g = 0, f = 0, de = 0;
+        sscanf(teste, "%f,%f,%f", &g, &f, &de);
+        if (gMenu.open || gPhoto.on || SDL_GetTicks64() < de * 1000) PorteAnalogico::Solta();
+        else if (f < 0) { PorteAnalogico::x = -f * std::cos(g * 0.01745329f); PorteAnalogico::y = -f * std::sin(g * 0.01745329f); }   // (negative: straight to the game, no dead zone)
+        else PorteAnalogico::Poe(f * std::cos(g * 0.01745329f), -f * std::sin(g * 0.01745329f), gCfg.deadzone / 100.f);
+        return;
+    }
+    if (!gPad) { PorteAnalogico::Solta(); return; }
     const float lx = SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.f;
     const float ly = SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.f;
     const float lt = SDL_GameControllerGetAxis(gPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) / 32767.f;
@@ -7730,15 +7786,16 @@ static void PollPadSticks()
     }
     if (gMenu.open)
     {
+        PorteAnalogico::Solta();
         if (gMenu.waitPad >= 0 && (ltNew || rtNew)) PadAssign(ltNew ? kPadLT : kPadRT);
         return;
     }
     EntradaLog::Analogico(lx, ly);
     const float dz = gCfg.deadzone / 100.f;   // Controles > Zona morta
-    PadSet(B_CLeft, lx < -dz);
-    PadSet(B_CRight, lx > dz);
-    PadSet(B_CUp, ly < -dz);
-    PadSet(B_CDown, ly > dz);
+    const bool parado = PorteAnalogico::x == 0.f && PorteAnalogico::y == 0.f;
+    if (gPhoto.on) PorteAnalogico::Solta(); else PorteAnalogico::Poe(lx, ly, dz);   // (photo mode: the stick is the camera)
+    if (parado && (PorteAnalogico::x != 0.f || PorteAnalogico::y != 0.f))   // (the log counts the times the stick was used)
+        EntradaLog::Botao(std::fabs(lx) > std::fabs(ly) ? (lx < 0 ? B_CLeft : B_CRight) : (ly < 0 ? B_CUp : B_CDown), true);
     // (16/12, v0.8) LT = espiar (Tela única), RT = toque do cursor: only when not mapped to another 3DS button
     auto outro = [](int code, int menos) { for (int b = 0; b < kPadBtns; b++) if (b != menos && gCfg.pad[b] == code) return true; return false; };
     const bool ltPeek = gCfg.telaUnica && !outro(kPadLT, B_ZL);
@@ -7847,6 +7904,7 @@ static void PadSaiu()
 {
     SDL_GameControllerClose(gPad);
     gPad = nullptr;
+    PorteAnalogico::Solta();
     PorteMotion::temSensor = false;
     gPadType = (int)SDL_CONTROLLER_TYPE_UNKNOWN;
     for (int b = 0; b < B_Count; b++) PadSet(b, false);
@@ -8787,6 +8845,7 @@ int main(int argc, char** argv)
     for (const auto& m : Service::service_module_map) Settings::values.lle_modules.emplace(m.name, false);
     InputCommon::Init();   // after SDL_Init: it then leaves the event loop to us
     Input::RegisterFactory<Input::MotionDevice>("porte_motion", std::make_shared<PorteMotion::Factory>());   // (03/12) Controles > Giroscópio
+    Input::RegisterFactory<Input::AnalogDevice>("porte_analogico", std::make_shared<PorteAnalogico::Factory>());
     ApplyKeys();
     ApplyBgColor();
 
