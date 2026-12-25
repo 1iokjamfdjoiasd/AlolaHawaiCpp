@@ -1181,3 +1181,7 @@ m69|Kesalahan saat membaca atau menulis file:
 1202|. Untuk mengosongkan: Delete atau 
 1203|Hapus pintasan kontroler
 1204|Pintasan kontroler dihapus
+1268|Mod tidak diterapkan sepenuhnya: ada berkas yang dipakai program lain, atau disk penuh. Mulai ulang game untuk mencoba lagi.
+1269|MENU GAME
+1270|Pokédex, Pokémon, Tas, dan Simpan
+1271|Start dan Select tidak membukanya.

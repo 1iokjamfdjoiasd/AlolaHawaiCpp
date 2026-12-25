@@ -445,6 +445,7 @@ inline void Limpar(HWND w, int i)
           L"?\n\nOnly use it if the game shows strange graphics or closes when it opens. It will stutter again the first time of each effect. "
           L"A copy is kept in shaders\\backup.");
     if (Mensagem(w, q, T(L"Limpar cache de shaders", L"Clear shader cache"), MB_YESNO | MB_ICONWARNING) != IDYES) return;
+    if (Ocupado(w)) return;   // (24/12: the game may have been opened while the question was on the screen)
     if (!Guarda(j, gCards[i].nome)) { Status(w, T(L"Não consegui guardar a cópia: nada foi apagado.", L"Could not keep the copy: nothing was deleted.")); return; }
     for (const wchar_t* k : { L"vs", L"fs", L"gs", L"pl" }) { DeleteFileW(Arq(j, k).c_str()); DeleteFileW((Pasta() + L"transferable\\" + fs::path(Arq(j, k)).stem().wstring() + L"_temp.vkch").c_str()); }
     // the driver's pipelines of this game, for every card
@@ -507,6 +508,7 @@ inline void Importar(HWND w, int i)
                 if (Tid(c.jogo) == outro) return fim(std::wstring(T(L"Esse cache é do ", L"That cache is for ")) + c.nome + T(L": importe na linha dele.", L": import it on its line."));
         return fim(T(L"Esse zip não tem um cache de shaders do Alola PC.", L"That zip has no Alola PC shader cache."));
     }
+    if (Ocupado(w)) { std::error_code e2; fs::remove_all(tmp, e2); return; }   // (24/12: opened while the file was being chosen)
     if (!Guarda(j, gCards[i].nome)) return fim(T(L"Não consegui guardar uma cópia do cache atual: nada foi trocado.", L"Could not keep a copy of the current cache: nothing was replaced."));
     SHCreateDirectoryExW(nullptr, (Pasta() + L"transferable").c_str(), nullptr);
     for (const wchar_t* k : { L"vs", L"fs", L"gs", L"pl" })

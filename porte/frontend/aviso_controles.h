@@ -119,25 +119,40 @@ static void DrawAvisoCtl(int w, int h)
         for (int i = 0; i < 4; i++)
         {
             const int b = ord[c * 4 + i];
-            const float y = 182 + 70.f * i;
-            RoundRect({ X(x0), Y(y), 336 * s, 60 * s }, 14 * s, linha);
+            const float y = 176 + 56.f * i;
+            if (b == B_X) RoundRect({ X(x0) - 3 * s, Y(y) - 3 * s, 342 * s, 56 * s }, 15 * s, ouro);   // (the one of the game's menu, below)
+            RoundRect({ X(x0), Y(y), 336 * s, 50 * s }, 12 * s, linha);
             const std::string t = AvisoCtlTecla(gCfg.keys[b]);
-            Text(kBtnName[b], X(x0 + 50), Y(y + 14), Fit(kBtnName[b], 30 * s, 88 * s), texto, 1, F_Bold);
-            AvisoCtlTampa(t, X(x0 + 160), Y(y + 8), 42 * s, 88 * s, tampa, tinta);
-            Text(gCfg.pad[b] < 0 ? "-" : PadIcon(gCfg.pad[b]), X(x0 + 276), Y(y + 11), 33 * s, texto, 1);
+            Text(kBtnName[b], X(x0 + 50), Y(y + 10), Fit(kBtnName[b], 28 * s, 88 * s), b == B_X ? ouro : texto, 1, F_Bold);
+            AvisoCtlTampa(t, X(x0 + 160), Y(y + 6), 36 * s, 88 * s, tampa, tinta);
+            Text(gCfg.pad[b] < 0 ? "-" : PadIcon(gCfg.pad[b]), X(x0 + 276), Y(y + 8), 30 * s, texto, 1);
         }
     }
     {
-        RoundRect({ X(526), Y(462), 688 * s, 40 * s }, 12 * s, linha);
+        RoundRect({ X(526), Y(400), 688 * s, 36 * s }, 12 * s, linha);
         const std::string d = T("Direcional", "D-pad") + ":  " + AvisoCtlTecla(gCfg.keys[B_Up]) + " " + AvisoCtlTecla(gCfg.keys[B_Down]) + " " +
                               AvisoCtlTecla(gCfg.keys[B_Left]) + " " + AvisoCtlTecla(gCfg.keys[B_Right]) + "   /   " + (gCfg.pad[B_Up] < 0 ? "-" : PadIcon(gCfg.pad[B_Up]));
-        Text(d, X(870), Y(469), Fit(d, 23 * s, 660 * s), texto, 1);
+        Text(d, X(870), Y(406), Fit(d, 21 * s, 660 * s), texto, 1);
         const std::string m = T("Tela de baixo: clique com o mouse.", "Bottom screen: click with the mouse.");
-        Text(m, X(870), Y(516), Fit(m, 24 * s, 680 * s), texto, 1);
+        Text(m, X(640), Y(568), Fit(m, 22 * s, 1160 * s), texto, 1);
+    }
+    {
+        // (25/12) the game's menu: players looked for it in Start and Select. The 3DS's X is the S key and the Y of an Xbox controller, so
+        // what is drawn is the key and the button of the player, never the letter X alone
+        RoundRect({ X(526), Y(448), 688 * s, 100 * s }, 16 * s, ouro);
+        RoundRect({ X(529), Y(451), 682 * s, 94 * s }, 14 * s, Hex(0x0b1b27));
+        const std::string t = T("MENU DO JOGO", "GAME MENU"), itens = T("Pokédex, Pokémon, Mochila e Salvar", "Pokédex, Pokémon, Bag and Save"),
+                          nao = T("Start e Select não abrem esse menu.", "Start and Select do not open it.");
+        AvisoCtlTampa(AvisoCtlTecla(gCfg.keys[B_X]), X(584), Y(469), 54 * s, 88 * s, tampa, tinta);
+        Text("/", X(640), Y(480), 28 * s, fraco, 1, F_Bold);
+        Text(gCfg.pad[B_X] < 0 ? "-" : PadIcon(gCfg.pad[B_X]), X(692), Y(472), 46 * s, texto, 1);
+        Text(t, X(970), Y(455), Fit(t, 30 * s, 460 * s), ouro, 1, F_Title);
+        Text(itens, X(970), Y(491), Fit(itens, 22 * s, 460 * s), texto, 1, F_Bold);
+        Text(nao, X(970), Y(518), Fit(nao, 19 * s, 460 * s), fraco, 1);
     }
 
     const std::string muda = T("Dá para mudar todos os botões depois, no menu (Esc ou F1) > Controles.", "You can change every button later, in the menu (Esc or F1) > Controls.");
-    Text(muda, X(640), Y(580), Fit(muda, 25 * s, 1160 * s), fraco, 1);
+    Text(muda, X(640), Y(595), Fit(muda, 22 * s, 1160 * s), fraco, 1);
     const std::string bt[2] = { T("Entendi, jogar", "Got it, play"), T("Mudar agora", "Change now") };
     for (int i = 0; i < 2; i++)
     {

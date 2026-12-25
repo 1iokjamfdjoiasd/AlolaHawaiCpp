@@ -1009,7 +1009,10 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             if (IniciaMotor()) { InvalidateRect(w, nullptr, FALSE); return 0; }
             gEstado = FORM;   // (could not start the engine: gErro says why)
         }
+        // (24/12) cancelled just after the game was in: it is installed, only the update was not (it said "stopped before finishing (code 0)")
+        if (gFase1Ok && gCiaDepois && gCancelando && gErro.empty() && gEstado == TRABALHO) gErro = T(L"Atualização cancelada.", L"Update cancelled.");
         gCiaDepois = false;
+        if (gFase1Ok) { gRom.clear(); gRomNome.clear(); }   // (24/12) the game is in: trying the update again does not install the game again (8 minutes)
         if (gEstado == TRABALHO && !gErro.empty()) gEstado = FORM;   // (it said ERRO / CANCELADO)
         else if (gEstado == TRABALHO)   // it ended without saying how
         {

@@ -1182,3 +1182,7 @@ m69|Lỗi khi đọc hoặc ghi tệp:
 1202|. Để trống: Delete hoặc 
 1203|Xóa phím tắt tay cầm
 1204|Đã xóa phím tắt tay cầm
+1268|Mod chưa được áp dụng đầy đủ: có tệp đang được chương trình khác dùng, hoặc ổ đĩa đã đầy. Khởi động lại game để thử lại.
+1269|MENU TRONG GAME
+1270|Pokédex, Pokémon, Túi và Lưu
+1271|Start và Select không mở menu này.

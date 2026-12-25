@@ -32,6 +32,7 @@ inline std::vector<std::string> LeAtivos(const fs::path& lib)
     std::ifstream f(lib / kLista);
     for (std::string l; std::getline(f, l);)
     {
+        if (l.rfind("\xEF\xBB\xBF", 0) == 0) l.erase(0, 3);   // (24/12: Notepad's mark, it hid the first mod)
         while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
         if (l.empty() || l[0] == '#' || !NomeSeguro(l)) continue;
         if (std::find(v.begin(), v.end(), l) == v.end()) v.push_back(l);
@@ -144,7 +145,15 @@ inline Relato Monta(const fs::path& act, const fs::path& lib)
     if (ativos.empty() && !fs::exists(act, ec)) return r;
     r.refeito = true;
     if (fs::exists(act / kMarca, ec)) fs::remove_all(act, ec);   // (only a folder this manager built)
-    if (fs::exists(act, ec)) { r.ok = false; fprintf(stderr, "mods: a pasta em uso não pôde ser trocada (%s)\n", act.string().c_str()); return r; }
+    if (fs::exists(act, ec))
+    {
+        // (24/12) a file held by another program (antivirus, Explorer): what is left is still ours. Without the mark, the next start took it
+        // for a mod put there by hand and turned it on in the library
+        std::ofstream(act / kMarca) << "assinatura=refazer\n";
+        r.ok = false;
+        fprintf(stderr, "mods: a pasta em uso não pôde ser trocada (%s)\n", act.string().c_str());
+        return r;
+    }
     if (ativos.empty()) { fprintf(stderr, "mods: nenhum mod ligado (jogo original)\n"); return r; }
     fs::create_directories(act, ec);
     // the last of the list first: the ones above it replace what it gave (the first one wins)
@@ -165,7 +174,7 @@ inline Relato Monta(const fs::path& act, const fs::path& lib)
     std::ofstream f(act / kMarca);
     f << "# pasta montada pelo Alola PC a partir de mods\\<jogo>\\ativos.txt: NAO edite aqui, edite os mods na biblioteca\n";
     for (const auto& n : ativos) f << "mod=" << n << "\n";
-    f << "assinatura=" << sig << "\n";
+    f << "assinatura=" << (r.ok ? "" : "refazer;") << sig << "\n";   // (24/12: a file that did not go in - full disk... - is tried again next time)
     fprintf(stderr, "mods: pasta montada com %d mod(s): %d arquivos, %d substituídos por um mod acima, %d cópias\n", r.mods, r.arquivos, r.conflitos, r.copias);
     return r;
 }

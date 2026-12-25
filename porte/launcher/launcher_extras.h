@@ -28,6 +28,7 @@ inline std::vector<std::wstring> LeAtivos(const std::wstring& lib)
     std::ifstream f((lib + L"ativos.txt").c_str());
     for (std::string l; std::getline(f, l);)
     {
+        if (l.rfind("\xEF\xBB\xBF", 0) == 0) l.erase(0, 3);   // (24/12: Notepad's mark, it hid the first mod)
         while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
         if (l.empty() || l[0] == '#') continue;
         const std::wstring n = Wide(l);
@@ -128,8 +129,11 @@ inline void MoveMod(int i, int d)
     auto v = LeAtivos(LibDir());
     const auto it = std::find(v.begin(), v.end(), gMods[i].nome);
     if (it == v.end()) return;
-    const int a = (int)(it - v.begin()), b = std::clamp(a + d, 0, (int)v.size() - 1);
-    if (a == b) return;
+    const int a = (int)(it - v.begin());
+    int b = a + d;   // (24/12: a mod on the list whose folder is gone is not on the screen: jumped over, or the button seemed dead)
+    std::error_code ec;
+    while (b >= 0 && b < (int)v.size() && !fs::is_directory(fs::path(LibDir()) / v[b], ec)) b += d;
+    if (b < 0 || b >= (int)v.size()) return;
     std::swap(v[a], v[b]);
     GravaAtivos(LibDir(), v);
     CarregaMods();
@@ -220,6 +224,7 @@ inline int gFotosPag = 0, gFotosPorPag = 9;
 inline IWICImagingFactory* gWic = nullptr;
 
 inline std::wstring PastaFotos() { return AppData() + L"capturas\\"; }
+inline void EsqueceMiniaturas() { for (auto& f : gFotos) { if (f.bmp) f.bmp->Release(); f.bmp = nullptr; f.de = nullptr; f.falhou = false; } }
 inline void SoltaFotos() { for (auto& f : gFotos) if (f.bmp) f.bmp->Release(); gFotos.clear(); }
 inline void CarregaFotos()
 {
@@ -372,7 +377,14 @@ inline std::wstring Limpa(const std::string& md, size_t max = 0)
         }
         if (t.find("<img") != std::string::npos || t.find("<!--") != std::string::npos) continue;
         o += t + "\n";
-        if (max && o.size() > max) { o = o.substr(0, max); o += "\xE2\x80\xA6"; break; }
+        if (max && o.size() > max)
+        {
+            size_t q = max;
+            while (q && ((unsigned char)o[q] & 0xC0) == 0x80) q--;   // (24/12: never in the middle of a letter)
+            o.resize(q);
+            o += "\xE2\x80\xA6";
+            break;
+        }
     }
     while (!o.empty() && (o.back() == '\n' || o.back() == ' ')) o.pop_back();
     return Wide(o);
@@ -388,7 +400,7 @@ inline void LeCacheNov()
             const std::string v = dj.substr(va, vb - va);
             if (k == "title") an.titulo = Wide(TextoJson(v));
             else if (k == "html_url") an.url = Wide(TextoJson(v));
-            else if (k == "created_at") { const std::string d = TextoJson(v); an.data = Wide(EN() ? d.substr(0, 10) : d.substr(8, 2) + "/" + d.substr(5, 2) + "/" + d.substr(0, 4)); }
+            else if (k == "created_at") { const std::string d = TextoJson(v); if (d.size() >= 10) an.data = Wide(EN() ? d.substr(0, 10) : d.substr(8, 2) + "/" + d.substr(5, 2) + "/" + d.substr(0, 4)); }
             else if (k == "body") corpo = TextoJson(v);
             else if (k == "category") Atualiza::Membros(dj, va, [&](const std::string& k2, size_t xa, size_t xb) { if (k2 == "name") cat = Atualiza::Texto(dj.substr(xa, xb - xa)); });
         });

@@ -610,6 +610,35 @@ index 204630a..dbd0cb8 100644
  };
  
  } // namespace Common
+diff --git a/src/core/cheats/gateway_cheat.cpp b/src/core/cheats/gateway_cheat.cpp
+index 6df6174..5fbd532 100644
+--- a/src/core/cheats/gateway_cheat.cpp
++++ b/src/core/cheats/gateway_cheat.cpp
+@@ -154,6 +154,11 @@ static inline void PatchOp(const GatewayCheat::CheatLine& line, State& state, Co
+     }
+     u32 num_bytes = line.value;
+     u32 addr = line.address + state.offset;
++    // PORTE (24/12): a code cut in the middle (fewer data lines than it says) read past the end of the list, and a huge size never ended
++    if ((static_cast<u64>(num_bytes) + 7) / 8 > cheat_lines.size() - state.current_line_nr - 1) {
++        state.current_line_nr = static_cast<u32>(cheat_lines.size());
++        return;
++    }
+     system.InvalidateCacheRange(addr, num_bytes);
+ 
+     bool first = true;
+@@ -252,8 +257,10 @@ void GatewayCheat::Execute(Core::System& system, u32 process_id) const {
+         memory.Write32(*process, addr, value);
+     };
+ 
+-    for (state.current_line_nr = 0; state.current_line_nr < cheat_lines.size();
+-         state.current_line_nr++) {
++    // PORTE (24/12): a wrong loop count (FFFFFFFF) froze the game for good: a million lines at once is far more than any cheat needs
++    u32 porte_feitas = 0;
++    for (state.current_line_nr = 0; state.current_line_nr < cheat_lines.size() && porte_feitas < 1'000'000;
++         state.current_line_nr++, porte_feitas++) {
+         auto line = cheat_lines[state.current_line_nr];
+         if (state.if_flag > 0) {
+             switch (line.type) {
 diff --git a/src/core/core.cpp b/src/core/core.cpp
 index 2c86e56..5376a2e 100644
 --- a/src/core/core.cpp
@@ -4070,7 +4099,7 @@ index 01747a3..61cc6d5 100644
  
  } // namespace Vulkan
 diff --git a/src/video_core/renderer_vulkan/vk_swapchain.cpp b/src/video_core/renderer_vulkan/vk_swapchain.cpp
-index 14b9a57..46ddd83 100644
+index 14b9a57..dcefb28 100644
 --- a/src/video_core/renderer_vulkan/vk_swapchain.cpp
 +++ b/src/video_core/renderer_vulkan/vk_swapchain.cpp
 @@ -3,6 +3,9 @@
@@ -4152,7 +4181,60 @@ index 14b9a57..46ddd83 100644
  
      MICROPROFILE_SCOPE(Vulkan_Acquire);
      const vk::Device device = instance.GetDevice();
-@@ -238,6 +284,12 @@ void Swapchain::SetSurfaceProperties() {
+@@ -170,7 +216,22 @@ void Swapchain::FindPresentFormat() {
+     UNREACHABLE_MSG("Unable to find required swapchain format!");
+ }
+ 
++// (porte 25/12, review of a Radeon 610M: "VSync does not work well") without mailbox, VSync fell to immediate and the
++// picture tore with the option on. Up to 100% speed FIFO does it right; above that (fast forward) FIFO would hold the
++// game at the refresh rate of the monitor, so immediate stays. Test: PORTE_SEM_MAILBOX=1 (as if the driver had none),
++// PORTE_VSYNC_ANTIGO=1 (immediate, as before)
++static bool PorteFifoFits() {
++    static const bool old = std::getenv("PORTE_VSYNC_ANTIGO") != nullptr;
++    const double limit = Settings::GetFrameLimit();
++    return !old && limit > 0 && limit <= 100;
++}
++
++bool Swapchain::PorteModeStale() const {
++    return porte_no_mailbox && (present_mode == vk::PresentModeKHR::eFifo) != PorteFifoFits();
++}
++
+ void Swapchain::SetPresentMode() {
++    porte_no_mailbox = false;
+     std::vector<vk::PresentModeKHR> modes;
+     try {
+         modes = instance.GetPhysicalDevice().getSurfacePresentModesKHR(surface);
+@@ -191,7 +252,8 @@ void Swapchain::SetPresentMode() {
+ 
+     present_mode = vk::PresentModeKHR::eFifo;
+     const bool has_immediate = find_mode(vk::PresentModeKHR::eImmediate);
+-    const bool has_mailbox = find_mode(vk::PresentModeKHR::eMailbox);
++    static const bool porte_sem_mailbox = std::getenv("PORTE_SEM_MAILBOX") != nullptr;
++    const bool has_mailbox = !porte_sem_mailbox && find_mode(vk::PresentModeKHR::eMailbox);
+     if (!has_immediate && !has_mailbox) {
+         LOG_WARNING(Render_Vulkan, "Forcing Fifo present mode as no alternatives are available");
+         return;
+@@ -211,11 +273,14 @@ void Swapchain::SetPresentMode() {
+     // the game. If mailbox is not available use immediate and warn about it.
+     if (use_vsync &&
+         (frame_limit > 100 || frame_limit == 0 || low_refresh_rate)) { // 0 = unthrottled
+-        present_mode = has_mailbox ? vk::PresentModeKHR::eMailbox : vk::PresentModeKHR::eImmediate;
+-        if (!has_mailbox) {
+-            LOG_WARNING(
+-                Render_Vulkan,
+-                "Vsync enabled while frame limiting and no mailbox support, expect tearing");
++        porte_no_mailbox = !has_mailbox;
++        if (has_mailbox) {
++            present_mode = vk::PresentModeKHR::eMailbox;
++        } else {
++            present_mode =
++                PorteFifoFits() ? vk::PresentModeKHR::eFifo : vk::PresentModeKHR::eImmediate;
++            LOG_WARNING(Render_Vulkan, "VSync sem mailbox nesta placa: usando {}",
++                        vk::to_string(present_mode));
+         }
+         return;
+     }
+@@ -238,6 +303,12 @@ void Swapchain::SetSurfaceProperties() {
          extent.height = std::max(capabilities.minImageExtent.height,
                                   std::min(capabilities.maxImageExtent.height, height));
      }
@@ -4165,7 +4247,7 @@ index 14b9a57..46ddd83 100644
  
      // Select number of images in swap chain, we prefer one buffer in the background to work on
      image_count = capabilities.minImageCount + 1;
-@@ -264,9 +316,13 @@ void Swapchain::Destroy() {
+@@ -264,9 +335,13 @@ void Swapchain::Destroy() {
          device.destroySwapchainKHR(swapchain);
          swapchain = VK_NULL_HANDLE;
      }
@@ -4182,6 +4264,28 @@ index 14b9a57..46ddd83 100644
      }
      image_acquired.clear();
      present_ready.clear();
+diff --git a/src/video_core/renderer_vulkan/vk_swapchain.h b/src/video_core/renderer_vulkan/vk_swapchain.h
+index f274995..f6f5c3f 100644
+--- a/src/video_core/renderer_vulkan/vk_swapchain.h
++++ b/src/video_core/renderer_vulkan/vk_swapchain.h
+@@ -23,6 +23,9 @@ public:
+     /// Creates (or recreates) the swapchain with a given size.
+     void Create(u32 width, u32 height, vk::SurfaceKHR surface, bool low_refresh_rate);
+ 
++    /// (porte 25/12) without mailbox the mode depends on the speed: true when it has to change
++    bool PorteModeStale() const;
++
+     /// Acquires the next image in the swapchain.
+     bool AcquireNextImage();
+ 
+@@ -94,6 +97,7 @@ private:
+     vk::SurfaceKHR surface{};
+     vk::SurfaceFormatKHR surface_format;
+     vk::PresentModeKHR present_mode;
++    bool porte_no_mailbox = false; // (porte 25/12) vsync asked for on a driver without mailbox
+     vk::Extent2D extent;
+     vk::SurfaceTransformFlagBitsKHR transform;
+     vk::CompositeAlphaFlagBitsKHR composite_alpha;
 diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
 index de747c2..466f1d6 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp

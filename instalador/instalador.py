@@ -717,6 +717,79 @@ def copiar_programa(dest, log, progresso, p0=0.0, p1=1.0):
     return True
 
 
+def _abre_no_compilador(p):
+    """(24/12) gcc opens any path, but its assembler and linker (as.exe, ld.exe) only the ones the Windows code page can write: a user
+    called "Nguyễn" on an English Windows could never install (the default folder is inside the user's one)"""
+    try:
+        import ctypes
+        p.encode('ascii' if ctypes.windll.kernel32.GetACP() == 65001 else 'mbcs')
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+def _limpa_desvios():
+    """what a run that was killed left in ProgramData (our exact name, more than a day old): the link goes, never what it points to"""
+    for b in (os.environ.get('ProgramData'), os.environ.get('PUBLIC')):
+        try:
+            nomes = [n for n in os.listdir(b or '.') if b and re.fullmatch(r'AlolaPC_\d+_\d+', n) and time.time() - os.path.getmtime(os.path.join(b, n)) > 86400]
+        except OSError:
+            continue
+        for n in nomes:
+            for limpa, alvo in ((os.rmdir, 'c'), (lambda x: shutil.rmtree(x, ignore_errors=True), 'g'), (os.rmdir, '')):
+                try:
+                    limpa(os.path.join(b, n, alvo))
+                except OSError:
+                    pass
+
+
+class Desvio:
+    """a plain name for the compiler to work through, when the real paths have letters it cannot open: a link to the work folder (nothing is
+    copied) and, if the compiler itself is in such a place, a copy of it (78 MB). fechar() removes both, never what the link points to"""
+    def __init__(self, trabalho, gcc):
+        import tempfile
+        self.trabalho, self.gcc, self.temp, self.base = trabalho, gcc, None, None
+        gcc_ruim = not _abre_no_compilador(gcc)
+        if _abre_no_compilador(trabalho) and not gcc_ruim and _abre_no_compilador(tempfile.gettempdir()):
+            return
+        import _winapi
+        _limpa_desvios()
+        for b in (os.environ.get('ProgramData'), os.environ.get('PUBLIC'), os.path.splitdrive(trabalho)[0] + os.sep):
+            if not b or not _abre_no_compilador(b):
+                continue
+            base = os.path.join(b, 'AlolaPC_' + RUN)
+            try:
+                os.makedirs(base)
+                self.base = base
+                self.link = os.path.join(base, 'c')
+                _winapi.CreateJunction(trabalho, self.link)
+                self.temp = os.path.join(self.link, 'tmp')
+                os.makedirs(self.temp, exist_ok=True)
+                self.trabalho = self.link
+                if gcc_ruim:
+                    raiz = os.path.dirname(os.path.dirname(gcc))
+                    shutil.copytree(raiz, os.path.join(base, 'g'))
+                    self.gcc = os.path.join(base, 'g', 'bin', os.path.basename(gcc))
+                return
+            except OSError:
+                self.fechar()
+                self.trabalho, self.gcc, self.temp = trabalho, gcc, None
+
+    def fechar(self):
+        if not self.base:
+            return
+        try:
+            os.rmdir(self.link)   # (only the link)
+        except OSError:
+            pass
+        shutil.rmtree(os.path.join(self.base, 'g'), ignore_errors=True)
+        try:
+            os.rmdir(self.base)
+        except OSError:
+            pass
+        self.base = None
+
+
 def _gerar_nativo(fonte, info, dest, progresso, a, b):
     """the game's code (from the ROM or the installed .cxi) translated to C and compiled into a new DLL next to the
     final one (<dll>.nova.<run>); progresso goes from a to b. Returns that file's path"""
@@ -774,13 +847,28 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
     fontes = sorted(f for f in os.listdir(out_c) if f.endswith('.c') and (f.startswith('funcoes_') or f in ('tabela.c', 'runtime_host.c')))
 
     # compile (in parallel) and link the native DLL of this game
+    desvio = Desvio(comp, gcc)
+    try:
+        dll_nova = _compilar(desvio, out_c, fontes, info, dest, prog, sem_janela)
+    finally:
+        desvio.fechar()
+    shutil.rmtree(comp, ignore_errors=True)
+    prog(1.0, T('Biblioteca nativa compilada.', 'Native library compiled.'))
+    return dll_nova
+
+
+def _compilar(desvio, out_c, fontes, info, dest, prog, sem_janela):
+    """the C files -> <dest>\\<dll>.nova.<run>"""
+    gcc, pasta = desvio.gcc, os.path.join(desvio.trabalho, 'c')
     env = dict(os.environ)
     env['PATH'] = os.path.dirname(gcc) + os.pathsep + env.get('PATH', '')
+    if desvio.temp:
+        env['TEMP'] = env['TMP'] = env['TMPDIR'] = desvio.temp
     feitos = [0]
     lock = threading.Lock()
 
     def compilar(fn):
-        r = rodar([gcc] + CFLAGS + ['-c', fn, '-o', fn + '.o'], cwd=out_c, env=env, creationflags=sem_janela)
+        r = rodar([gcc] + CFLAGS + ['-c', fn, '-o', fn + '.o'], cwd=pasta, env=env, creationflags=sem_janela)
         if r.returncode:
             raise Erro(T(f'O compilador falhou em {fn}:', f'The compiler failed on {fn}:') + f'\n{r.stderr[-2000:]}')
         with lock:
@@ -795,13 +883,13 @@ def _gerar_nativo(fonte, info, dest, progresso, a, b):
     if os.environ.get('INSTALADOR_TESTE_FALHA') == 'ligacao':   # (test aid: a failure after the copy and the compile)
         raise Erro('falha de teste na ligação')
     dll_nova = os.path.join(dest, info['dll']) + '.nova.' + RUN
-    r = rodar([gcc, '-shared', '-s', '-o', dll_nova] + objs, cwd=out_c, env=env, creationflags=sem_janela)
+    # (24/12) linked in the work folder, by its bare name, and then moved (the same disk): the final path is not the linker's business
+    r = rodar([gcc, '-shared', '-s', '-o', 'nativo.dll'] + objs, cwd=pasta, env=env, creationflags=sem_janela)
     if r.returncode:
         raise Erro(T('A ligação falhou:', 'Linking failed:') + f'\n{r.stderr[-2000:]}')
+    os.replace(os.path.join(out_c, 'nativo.dll'), dll_nova)
     if not _dll_valida(dll_nova):   # a real Windows DLL, not an empty / cut file (v0.7, Astra R01: the PE header checked)
         raise Erro(T('A biblioteca nativa saiu incompleta. Instale de novo.', 'The native library came out incomplete. Install again.'))
-    shutil.rmtree(comp, ignore_errors=True)
-    prog(1.0, T('Biblioteca nativa compilada.', 'Native library compiled.'))
     return dll_nova
 
 

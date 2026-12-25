@@ -627,8 +627,9 @@ void RestauraBackup(HWND w, int i)
 {
     if (i < 0 || i >= (int)gBackups.size()) return;
     const Card& c = gCards[gSel];
+    const std::wstring arq = gBackups[i];   // (24/12) kept by name: the list is read again when the question closes, and i could be another one
     if (JogoAberto()) { Status(w, T(L"Feche o jogo antes de restaurar um save.", L"Close the game before restoring a save.")); return; }
-    const std::wstring q = std::wstring(T(L"Restaurar o save do ", L"Restore the save of ")) + c.nome + T(L" de ", L" from ") + NomeBackup(gBackups[i]) +
+    const std::wstring q = std::wstring(T(L"Restaurar o save do ", L"Restore the save of ")) + c.nome + T(L" de ", L" from ") + NomeBackup(arq) +
         T(L"?\n\nO save atual será guardado como backup antes (dá para voltar).", L"?\n\nThe current save is backed up first (you can go back).");
     if (Mensagem(w, q, T(L"Restaurar save", L"Restore save"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
     // (22/12, Astra S06) the game may have been opened while the question was on screen. From here to the end the launcher
@@ -636,7 +637,7 @@ void RestauraBackup(HWND w, int i)
     struct Reserva { HANDLE h; bool livre; ~Reserva() { if (h) CloseHandle(h); } } reserva { CreateMutexW(nullptr, FALSE, L"Local\\PokemonAlolaPC_jogo"), false };
     reserva.livre = reserva.h && GetLastError() != ERROR_ALREADY_EXISTS;
     if (!reserva.livre) { Status(w, T(L"Feche o jogo antes de restaurar um save.", L"Close the game before restoring a save.")); return; }
-    const std::wstring src = BackupDir(c.jogo) + gBackups[i];
+    const std::wstring src = BackupDir(c.jogo) + arq;
     // (04/12, v0.3, Astra 6ª #18) an empty / cut / wrong backup is refused before the save is touched
     if (!SaveValido(src, c.jogo))
     {
@@ -661,7 +662,7 @@ void RestauraBackup(HWND w, int i)
         swprintf(b, 64, L"sem_retomar_%08x.txt", c.jogo->tidLow);
         if (FILE* f = _wfopen((AppData() + b).c_str(), L"w")) { fputs("restaurado pelo launcher\n", f); fclose(f); }
     }
-    Status(w, ok ? std::wstring(T(L"Save restaurado: ", L"Save restored: ")) + c.nome + L" (" + NomeBackup(gBackups[i]) + L")"
+    Status(w, ok ? std::wstring(T(L"Save restaurado: ", L"Save restored: ")) + c.nome + L" (" + NomeBackup(arq) + L")"
                  : std::wstring(T(L"Não consegui restaurar o save.", L"Could not restore the save.")));
 }
 
@@ -756,6 +757,7 @@ bool GeraRelatorio(HWND w)
         if (GetFileAttributesExW((base + rel).c_str(), GetFileExInfoStandard, &a) && (!temQuando || CompareFileTime(&a.ftLastWriteTime, &desde) >= 0))
             arqs.push_back(rel);
     };
+    addRecente(L"log\\alola_pc.log");   // (24/12) the short one, the first to read (the only one of ours with the advanced log off)
     addRecente(L"log\\azahar_log.txt");
     addRecente(L"log\\azahar_log.old.txt");
     // (Astra L09) without a readable time the session's own files cannot be told apart: only the newest, and said
@@ -966,7 +968,8 @@ bool NativoDesatualizado(const Jogos::Jogo* j)
     };
     const std::string atual = primeira(gDir + L"nativo_versao.txt");
     const std::wstring marca = gDir + L"montado" + (*j->sufixo ? std::wstring(j->sufixo) : std::wstring(L"_ultramoon")) + L".txt";
-    if (atual.empty() || !Existe(marca)) return false;
+    if (atual.empty()) return false;
+    if (!Existe(marca)) return atual != "1";   // (24/12: as the installer - no mark = built by the translator of before 0.6)
     const std::string feito = primeira(marca);
     return feito.substr(0, feito.find('|')) != atual;
 }
@@ -1583,7 +1586,13 @@ void Pintar(HWND w)
     const D2D1_SIZE_F sz = gAlvoJanela->GetSize();
     gAlvoJanela->BeginDraw();
     Desenha(sz.width, sz.height);
-    if (gAlvoJanela->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) { gAlvoJanela->Release(); gAlvoJanela = nullptr; }
+    if (const HRESULT r = gAlvoJanela->EndDraw(); FAILED(r))   // (the driver restarted...: a new one, and what was made for the old one goes with it)
+    {
+        Extras::EsqueceMiniaturas();
+        gAlvoJanela->Release();
+        gAlvoJanela = nullptr;
+        if (r == (HRESULT)D2DERR_RECREATE_TARGET) InvalidateRect(w, nullptr, FALSE);
+    }
 }
 
 int Acerto(int x, int y)
@@ -1852,8 +1861,11 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (gPergunta) return 0;   // (02/12) answered with the buttons only
         switch (wp)
         {
-        case VK_DOWN: gSel = (gSel + 1) & 3; if (gNav == 1) CarregaBackups(); break;   // (v0.6) the games are a list
-        case VK_UP: gSel = (gSel + 3) & 3; if (gNav == 1) CarregaBackups(); break;
+        case VK_DOWN: case VK_UP:   // (v0.6) the games are a list
+            gSel = (gSel + (wp == VK_DOWN ? 1 : 3)) & 3;
+            if (gNav == 1) { gBackupTopo = 0; CarregaBackups(); }
+            else if (gNav == 7) { Extras::gModsTopo = 0; Extras::CarregaMods(); }   // (24/12: the mods of one game were turned on in another's list)
+            break;
         case VK_RETURN: if (gNav == 0) Jogar(w); return 0;
         case VK_PRIOR: case VK_NEXT:   // (v0.7, Astra L08) the backups / check lists scroll
             if (gNav == 1) gBackupTopo = std::clamp(gBackupTopo + (wp == VK_NEXT ? gBackupsVisiveis : -gBackupsVisiveis), 0, std::max(0, (int)gBackups.size() - 1));
@@ -1881,6 +1893,11 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (LOWORD(wp) != WA_INACTIVE)   // (an install may have finished; v0.7, Astra L07: the page shown too)
         {
             Atualizar();
+            if (!gPergunta && gPainel != 2 && !Shaders::Rodando())   // (24/12) the launcher stayed open and the game crashed meanwhile
+            {
+                LeSessao();
+                if (gQuedaPendente) gPainel = 2;
+            }
             if (gNav == 1) CarregaBackups();
             if (gNav == 3) gVerif = VerificarItens();
             if (gNav == 7) Extras::CarregaMods();   // (0.9) a mod put in the folder / a screenshot taken meanwhile

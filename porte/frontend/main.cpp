@@ -1715,13 +1715,16 @@ static bool ModPareceHD(const std::string& nome, const fs_m::path& dir)
     }
     return false;
 }
+static bool gModsFalha = false;   // (24/12) the mods did not go in completely: said a little after the game opens / restarts
 static Mods::Relato ModMonta(u64 tid, const char* nomeJogo)
 {
     char b[32];
     snprintf(b, sizeof(b), "%016llX", (unsigned long long)tid);
     const fs_m::path act = fs_m::path(Widen(FileUtil::GetUserPath(FileUtil::UserPath::LoadDir) + "mods/" + b));
     const fs_m::path lib = fs_m::path(Widen(gDataDir + "mods\\" + std::string(nomeJogo)));
-    return Mods::Monta(act, lib);
+    const auto r = Mods::Monta(act, lib);
+    gModsFalha = !r.ok;
+    return r;
 }
 // Saves > Batalhas: battles counted since the counter started (the Battle module coming in), one file per game
 static std::string StatsPath() { return gDataDir + "estatisticas" + (Jogos::gAtual ? Narrow(Jogos::gAtual->sufixo) : std::string()) + ".txt"; }
@@ -9106,6 +9109,16 @@ int main(int argc, char** argv)
         }
         RamVigia();   // (23/12) the ceiling for the RAM
         CameraQr::Tick();
+        {
+            static double falhaEm = 0;   // (24/12: nobody was told)
+            if (gModsFalha) { gModsFalha = false; falhaEm = NowSec() + 5; }
+            if (falhaEm && NowSec() > falhaEm)
+            {
+                falhaEm = 0;
+                Toast(T("Os mods não entraram por inteiro: um arquivo está em uso por outro programa, ou o disco está cheio. Reinicie o jogo para tentar de novo.",
+                        "The mods did not go in completely: a file is in use by another program, or the disk is full. Restart the game to try again."), 12000);
+            }
+        }
         SaveConfigFlush();   // (12/12) a gravação do config.ini adiada por uma rajada (no máximo a cada 0,5 s)
         AvisosPlacaVideo();  // (21/12) integrated card / low VRAM notices
         SDL_Event e;

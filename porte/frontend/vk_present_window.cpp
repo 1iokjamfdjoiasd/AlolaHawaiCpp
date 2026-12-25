@@ -661,7 +661,7 @@ void PresentWindow::PresentThread(std::stop_token token)
         }
 
         const u32 W = FGV::Width(), H = FGV::Height();
-        if (vsync_enabled != Porte::gVsync.load() || swapchain.GetWidth() != W || swapchain.GetHeight() != H) recreate(W, H);
+        if (vsync_enabled != Porte::gVsync.load() || swapchain.PorteModeStale() || swapchain.GetWidth() != W || swapchain.GetHeight() != H) recreate(W, H);
         // (02/12, revisão do Astra) every try failed (window minimized, surface lost): NOTHING may be recorded or sent -
         // the submit would wait on an acquire semaphore that is never signaled and use an image that is not ours (the
         // kind of Vulkan error that resets the driver). The fence stays signaled, the frame is put off, retried a bit later.

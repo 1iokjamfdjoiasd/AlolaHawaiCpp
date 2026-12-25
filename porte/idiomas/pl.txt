@@ -1189,3 +1189,7 @@ m69|Błąd odczytu lub zapisu plików:
 1202|. Aby zostawić puste: Delete lub 
 1203|Wyczyść skróty kontrolera
 1204|Wyczyszczono skróty kontrolera
+1268|Mody nie zostały w pełni zastosowane: plik jest używany przez inny program albo dysk jest pełny. Uruchom grę ponownie, aby spróbować jeszcze raz.
+1269|MENU GRY
+1270|Pokédex, Pokémon, Torba i Zapis
+1271|Start i Select go nie otwierają.

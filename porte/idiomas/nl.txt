@@ -1173,3 +1173,7 @@ m69|Fout bij het lezen of schrijven van bestanden:
 1202|. Om hem leeg te laten: Delete of 
 1203|Sneltoetsen op de controller wissen
 1204|Sneltoetsen op de controller gewist
+1268|De mods zijn niet volledig toegepast: een bestand is in gebruik door een ander programma of de schijf is vol. Herstart het spel om het opnieuw te proberen.
+1269|SPELMENU
+1270|Pokédex, Pokémon, Tas en Opslaan
+1271|Start en Select openen het niet.

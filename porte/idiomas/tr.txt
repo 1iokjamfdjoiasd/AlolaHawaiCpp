@@ -1187,3 +1187,7 @@ m69|Dosyalar okunurken veya yazılırken hata oluştu:
 1202|. Boş bırakmak için: Delete veya 
 1203|Kontrolcü kısayollarını temizle
 1204|Kontrolcü kısayolları temizlendi
+1268|Modlar tam olarak uygulanamadı: bir dosya başka bir program tarafından kullanılıyor ya da disk dolu. Yeniden denemek için oyunu yeniden başlat.
+1269|OYUN MENÜSÜ
+1270|Pokédex, Pokémon, Çanta ve Kaydet
+1271|Start ve Select bu menüyü açmaz.
