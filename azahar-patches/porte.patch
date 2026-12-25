@@ -4287,7 +4287,7 @@ index f274995..f6f5c3f 100644
      vk::SurfaceTransformFlagBitsKHR transform;
      vk::CompositeAlphaFlagBitsKHR composite_alpha;
 diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
-index de747c2..466f1d6 100644
+index de747c2..5f0842d 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
 +++ b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
 @@ -2,6 +2,7 @@
@@ -4371,6 +4371,23 @@ index de747c2..466f1d6 100644
      if (auto* texture = material->textures[u32(MapType::Normal)]) {
          upload(Type::Custom, texture);
      }
+@@ -1129,8 +1156,15 @@ void Surface::ScaleUp(u32 new_scale) {
+         flags |= vk::ImageCreateFlagBits::eMutableFormat;
+     }
+ 
++    // PORTE (25/12) the constructor adds "it can be drawn on" to every colour surface, this one did not: a texture made small and
++    // scaled up later (a change of resolution, with a texture filter) was a target without the right to be one
++    auto usage = traits.usage;
++    if (traits.aspect & vk::ImageAspectFlagBits::eColor) {
++        usage |= vk::ImageUsageFlagBits::eColorAttachment;
++    }
++
+     handles[Type::Scaled].Create(GetScaledWidth(), GetScaledHeight(), levels, texture_type,
+-                                 traits.native, traits.usage, flags, traits.aspect, false,
++                                 traits.native, usage, flags, traits.aspect, false,
+                                  DebugName(true));
+     current = Type::Scaled;
+ 
 diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.h b/src/video_core/renderer_vulkan/vk_texture_runtime.h
 index 8ce827e..f655198 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_runtime.h

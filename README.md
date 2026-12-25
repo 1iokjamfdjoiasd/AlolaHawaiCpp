@@ -101,6 +101,7 @@ sh porte/launcher/compilar.sh                            # -> bin/Pokemon Alola 
 # 4. Installer (optional): the window (C++) and its engine (Python, packed)
 sh porte/launcher/compilar_instalador.sh                 # -> bin/Instalador.exe
 cd instalador && python -m PyInstaller --noconfirm Instalador.spec   # -> dist/instalador_motor.exe
+# (releases use a PyInstaller bootloader built with instalador/pyinstaller-wine.patch, so the installer also opens under Wine / Proton)
 ```
 
 The launcher and the installer window use Direct2D with the Windows 11 look (Mica, Segoe UI Variable, the
