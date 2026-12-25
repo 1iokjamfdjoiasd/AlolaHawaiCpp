@@ -52,7 +52,8 @@ def symbol(d, kind, box, col, w):
     elif kind == 'triangulo':
         k = r * 0.6
         pts = [(cx, cy - k), (cx + k * 0.95, cy + k * 0.6), (cx - k * 0.95, cy + k * 0.6)]
-        d.line(pts + [pts[0]], fill=col, width=w, joint='curve')
+        # (24/12, issue #51: the tip was eaten) only the corners in the MIDDLE of a line are rounded: it goes on to the second one, so the top is a middle too
+        d.line(pts + pts[:2], fill=col, width=w, joint='curve')
 
 def dpad(d, box, which):
     x0, y0, x1, y1 = box
