@@ -1186,3 +1186,4 @@ m69|Lỗi khi đọc hoặc ghi tệp:
 1269|MENU TRONG GAME
 1270|Pokédex, Pokémon, Túi và Lưu
 1271|Start và Select không mở menu này.
+1290|  (không có con trỏ)

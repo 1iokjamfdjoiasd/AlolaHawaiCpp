@@ -62,3 +62,4 @@
 1269|GAME MENU|MENÚ DEL JUEGO|MENU DU JEU|SPIELMENÜ|MENU DI GIOCO|ゲームのメニュー|게임 메뉴|游戏菜单
 1270|Pokédex, Pokémon, Bag and Save|Pokédex, Pokémon, Mochila y Guardar|Pokédex, Pokémon, Sac et Sauvegarder|Pokédex, Pokémon, Beutel und Speichern|Pokédex, Pokémon, Borsa e Salva|図鑑・ポケモン・バッグ・レポート|도감, 포켓몬, 가방, 저장|图鉴、宝可梦、包包、保存
 1271|Start and Select do not open it.|Start y Select no lo abren.|Start et Select ne l'ouvrent pas.|Start und Select öffnen es nicht.|Start e Select non lo aprono.|StartとSelectでは開きません。|Start와 Select로는 열리지 않습니다.|Start 和 Select 不能打开它。
+1290|  (no cursor)|  (sin cursor)|  (sans curseur)|  (ohne Cursor)|  (senza cursore)|  （カーソルなし）|  (커서 없음)|  （无光标）

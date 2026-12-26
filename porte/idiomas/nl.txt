@@ -1177,3 +1177,4 @@ m69|Fout bij het lezen of schrijven van bestanden:
 1269|SPELMENU
 1270|Pokédex, Pokémon, Tas en Opslaan
 1271|Start en Select openen het niet.
+1290|  (geen cursor)

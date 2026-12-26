@@ -1193,3 +1193,4 @@ m69|Błąd odczytu lub zapisu plików:
 1269|MENU GRY
 1270|Pokédex, Pokémon, Torba i Zapis
 1271|Start i Select go nie otwierają.
+1290|  (bez kursora)

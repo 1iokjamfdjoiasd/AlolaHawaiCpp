@@ -1079,6 +1079,7 @@ static float Fit(const std::string& s, float size, float maxW)
 // ---------------------------------------------------------------------------
 // type of the connected controller (SDL_GameControllerType), set by the main thread
 static std::atomic<int> gPadType{ SDL_CONTROLLER_TYPE_UNKNOWN };
+static std::atomic<bool> gPadSteam{ false };   // (26/12) the 2026 Steam Controller: L4 / R4 / L5 / R5 on the back
 
 // 1 Xbox, 2 PlayStation, 3 Nintendo
 static int PadStyle()
@@ -1118,7 +1119,13 @@ static std::string PadShort(int c)
     case SDL_CONTROLLER_BUTTON_GUIDE: return by("Guide", "PS", "Home");
     case SDL_CONTROLLER_BUTTON_LEFTSTICK: return by("LS", "L3", "LS");
     case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return by("RS", "R3", "RS");
-    case SDL_CONTROLLER_BUTTON_MISC1: return by("Share", "Mic", "Capture");
+    case SDL_CONTROLLER_BUTTON_MISC1: return gPadSteam ? "..." : by("Share", "Mic", "Capture");
+    // (26/12, issue #53) the buttons on the back: they were numbers ("16")
+    case SDL_CONTROLLER_BUTTON_PADDLE1: return gPadSteam ? "R4" : "P1";
+    case SDL_CONTROLLER_BUTTON_PADDLE2: return gPadSteam ? "L4" : "P2";
+    case SDL_CONTROLLER_BUTTON_PADDLE3: return gPadSteam ? "R5" : "P3";
+    case SDL_CONTROLLER_BUTTON_PADDLE4: return gPadSteam ? "L5" : "P4";
+    case SDL_CONTROLLER_BUTTON_TOUCHPAD: return "Touch";
     default: return std::to_string(c);
     }
 }
@@ -5665,6 +5672,7 @@ static std::vector<MenuItem> BuildItems(int page)
             static const char* ge[] = { "Controller sensor", "Right stick", "Off" };
             std::string val = Tr((EN() ? ge : gp)[gCfg.gyro]);
             if (gCfg.gyro == 0 && gPad) val += PorteMotion::temSensor ? T("  (encontrado)", "  (found)") : T("  (este controle não tem)", "  (this controller has none)");
+            if (gCfg.gyro == 1 && gCfg.telaUnica) val += T("  (sem cursor)", "  (no cursor)");   // (26/12) the same stick
             it.push_back({ T("Giroscópio", "Gyroscope"), val, [](int d) { gCfg.gyro = (gCfg.gyro + d + 3) % 3; }, nullptr, false,
                            T("Para as partes do jogo que usam o giroscópio do 3DS (como o Poké Finder). Sensor do controle: mexer o controle = mexer o 3DS "
                              "(PS4, PS5, Switch). Analógico direito: o analógico inclina o 3DS (para controles sem sensor, como o de Xbox)",
@@ -7514,6 +7522,8 @@ static void OpenMenu()
 // a controller was opened: its sensors on (when it has them)
 static void PadSensores()
 {
+    const Uint16 pv = gPad ? SDL_GameControllerGetVendor(gPad) : 0, pp = gPad ? SDL_GameControllerGetProduct(gPad) : 0;
+    gPadSteam = pv == 0x28DE && pp >= 0x1302 && pp <= 0x1305;   // (by cable, Bluetooth and the two adapters)
     PorteMotion::temSensor = gPad && SDL_GameControllerHasSensor(gPad, SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(gPad, SDL_SENSOR_ACCEL);
     if (PorteMotion::temSensor)
     {
@@ -8839,6 +8849,9 @@ int main(int argc, char** argv)
     // (03/12) the launcher's crash report. (04/12, v0.3, Astra 6ª #36) opened only after the ROM was chosen
     if (!hidden || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");
 
+    // (25/12, issue #53) the Steam Controllers (2015 and 2026): outside Steam they are only a mouse and a keyboard to Windows, unless the game talks to
+    // them itself. SDL 2 has the 2015 one, off by default; the 2026 one was brought from SDL 3. PORTE_STEAM_CONTROLLER=0: as before
+    if (!(getenv("PORTE_STEAM_CONTROLLER") && atoi(getenv("PORTE_STEAM_CONTROLLER")) == 0)) SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0)
     {
         Error(std::string("SDL: ") + SDL_GetError());

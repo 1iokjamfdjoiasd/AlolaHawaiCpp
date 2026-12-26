@@ -1191,3 +1191,4 @@ m69|Dosyalar okunurken veya yazılırken hata oluştu:
 1269|OYUN MENÜSÜ
 1270|Pokédex, Pokémon, Çanta ve Kaydet
 1271|Start ve Select bu menüyü açmaz.
+1290|  (imleç yok)

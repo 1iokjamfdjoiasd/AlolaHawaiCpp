@@ -1185,3 +1185,4 @@ m69|Kesalahan saat membaca atau menulis file:
 1269|MENU GAME
 1270|Pokédex, Pokémon, Tas, dan Simpan
 1271|Start dan Select tidak membukanya.
+1290|  (tanpa kursor)

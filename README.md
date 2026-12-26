@@ -85,6 +85,7 @@ Toolchain: MSYS2 UCRT64 (GCC, CMake, Ninja), Python 3 with `capstone` and `pyins
 git clone --recursive https://github.com/azahar-emu/azahar.git
 cd azahar && git checkout 219d743 && git submodule update --init --recursive
 git apply ../azahar-patches/porte.patch
+git -C externals/sdl2/SDL apply ../../../../azahar-patches/sdl2-steam-controller.patch   # (Steam Controllers without Steam)
 cd ..
 
 # 2. Configure: the frontend is injected through CMAKE_PROJECT_INCLUDE
