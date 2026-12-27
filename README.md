@@ -34,6 +34,22 @@ Starting with **Alola PC v0.7.0-alpha**, all four games support their respective
 
 The launcher checks GitHub for releases and offers an **Update** button. It backs up your saves before replacing files. To update manually, extract the latest ZIP and run `Instalador.exe`. It detects your installation and offers **Update**. You can reuse the installed game without selecting the ROM again. When a release changes the translator (as v0.9.5 did), updating also rebuilds each game's native code, which takes about 9 minutes per game.
 
+## Test hardware
+
+Every release is developed and tested on this one PC, so the performance and memory numbers in the release notes come from it:
+
+| Part | Used for testing |
+|---|---|
+| CPU | AMD Ryzen 5 5600 (6 cores) |
+| GPU | NVIDIA GeForce RTX 4060, 8 GB |
+| RAM | 32 GB DDR4-3200 |
+| Storage | NVMe SSD |
+| Monitor | 1920x1080, 200 Hz |
+| System | Windows 11 Pro, 64-bit |
+
+This is **not** the minimum: see [Installation](#installation) for what the game needs. I don't have an AMD or Intel GPU, or a Windows 10 PC,
+to test on, so reports from those are especially useful.
+
 ## Playing on PC
 
 - **Graphics** — Choose a higher internal resolution, 16:9 widescreen and FXAA. Frame interpolation smooths motion while preserving the game's timing at 100% speed. The number of extra frames varies by scene and hardware. With the xBRZ texture filter, **Sharp text** (on by default) keeps the game's letters crisp and free of halos. **Remove outlines** hides the dark lines around characters.
