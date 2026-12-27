@@ -435,6 +435,91 @@ index 328cc5e..2b65208 100644
      }
      friend class boost::serialization::access;
  };
+diff --git a/src/common/file_util.cpp b/src/common/file_util.cpp
+index 3168a26..4622071 100644
+--- a/src/common/file_util.cpp
++++ b/src/common/file_util.cpp
+@@ -1055,6 +1055,44 @@ bool StringReplace(std::string& haystack, const std::string& a, const std::strin
+     return true;
+ }
+ 
++std::string PorteMinhaPasta(const std::string& pasta) {
++    const auto igual = [](char a, char b) {
++        const auto n = [](char c) { return c == '\\' ? '/' : (c >= 'A' && c <= 'Z') ? char(c + 32) : c; };
++        return n(a) == n(b);
++    };
++    const std::string& minha = GetUserPath(UserPath::UserDir);
++    if (pasta.empty() || (pasta.size() >= minha.size() && std::equal(minha.begin(), minha.end(), pasta.begin(), igual))) {
++        return pasta;
++    }
++    // the last "/sdmc/", "/nand/" or "/load/" of the path is where the other user's folder ends
++    std::size_t onde = std::string::npos, resto = 0;
++    UserPath qual = UserPath::UserDir;
++    const auto procura = [&](std::string_view nome, UserPath dir) {
++        for (std::size_t i = pasta.size(); i-- > 0;) {
++            const std::size_t fim = i + 1 + nome.size();
++            if (igual(pasta[i], '/') && fim < pasta.size() && igual(pasta[fim], '/') &&
++                std::equal(nome.begin(), nome.end(), pasta.begin() + i + 1, igual)) {
++                if (onde == std::string::npos || i > onde) {
++                    onde = i;
++                    resto = fim + 1;
++                    qual = dir;
++                }
++                return;
++            }
++        }
++    };
++    procura("sdmc", UserPath::SDMCDir);
++    procura("nand", UserPath::NANDDir);
++    procura("load", UserPath::LoadDir);
++    if (onde == std::string::npos) {
++        procura("sysdata", UserPath::SysDataDir);
++    }
++    if (onde == std::string::npos) {
++        return pasta;
++    }
++    return GetUserPath(qual) + pasta.substr(resto);
++}
++
+ std::string SerializePath(const std::string& input, bool is_saving) {
+     auto result = input;
+     StringReplace(result, "%CITRA_ROM_FILE%", g_currentRomPath, is_saving);
+diff --git a/src/common/file_util.h b/src/common/file_util.h
+index 3eed0a1..5f5c5b5 100644
+--- a/src/common/file_util.h
++++ b/src/common/file_util.h
+@@ -78,6 +78,19 @@ enum class UserPath {
+ // Replaces install-specific paths with standard placeholders, and back again
+ std::string SerializePath(const std::string& input, bool is_saving);
+ 
++// (porte, 27/12) a folder kept inside a save state (the save, the SD card, the NAND, the mods) becomes the one of who loads it. It was
++// kept whole: with a state made in another data folder (another PC, a friend's) the game saved THERE, and the save was lost in silence
++std::string PorteMinhaPasta(const std::string& pasta);
++
++// A serializable path string that is always inside the user's folder (same format as a plain string)
++template <class Archive>
++void PortePasta(Archive& ar, std::string& pasta) {
++    ar & pasta;
++    if (Archive::is_loading::value) {
++        pasta = PorteMinhaPasta(pasta);
++    }
++}
++
+ // A serializable path string
+ struct Path : public boost::serialization::wrapper_traits<const Path> {
+     std::string& str;
+@@ -668,6 +681,11 @@ private:
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<IOFileBase>(*this);
+         ar& Path::make(filename);
++        if (Archive::is_loading::value) { // (porte, 27/12) a save file left open by the game: the one here, when there is one
++            if (const std::string aqui = PorteMinhaPasta(filename); aqui != filename && Exists(aqui)) {
++                filename = aqui;
++            }
++        }
+         ar & openmode;
+         ar & flags;
+         u64 pos;
 diff --git a/src/common/logging/backend.cpp b/src/common/logging/backend.cpp
 index 92095fe..08f6d53 100644
 --- a/src/common/logging/backend.cpp
@@ -806,6 +891,194 @@ index 5920595..7cadfd2 100644
      bool LoadStateBuffer(std::vector<u8> buffer);
  
      /// Applies any changes to settings to this core instance.
+diff --git a/src/core/file_sys/archive_extsavedata.h b/src/core/file_sys/archive_extsavedata.h
+index c1a2a3f..67c8820 100644
+--- a/src/core/file_sys/archive_extsavedata.h
++++ b/src/core/file_sys/archive_extsavedata.h
+@@ -10,6 +10,7 @@
+ #include <string>
+ #include <boost/serialization/export.hpp>
+ #include <boost/serialization/string.hpp>
++#include "common/file_util.h"
+ #include "common/common_types.h"
+ #include "core/file_sys/archive_backend.h"
+ #include "core/file_sys/artic_cache.h"
+@@ -87,7 +88,7 @@ private:
+         ar& boost::serialization::base_object<ArchiveFactory>(*this);
+         ar& boost::serialization::base_object<ArticCacheProvider>(*this);
+         ar & type;
+-        ar & mount_point;
++        FileUtil::PortePasta(ar, mount_point);
+     }
+     friend class boost::serialization::access;
+ };
+diff --git a/src/core/file_sys/archive_nand.h b/src/core/file_sys/archive_nand.h
+index e8480a1..f055aa3 100644
+--- a/src/core/file_sys/archive_nand.h
++++ b/src/core/file_sys/archive_nand.h
+@@ -9,6 +9,7 @@
+ #include <boost/serialization/base_object.hpp>
+ #include <boost/serialization/export.hpp>
+ #include <boost/serialization/string.hpp>
++#include "common/file_util.h"
+ #include "core/file_sys/archive_backend.h"
+ #include "core/hle/result.h"
+ 
+@@ -50,7 +51,7 @@ protected:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArchiveBackend>(*this);
+-        ar & mount_point;
++        FileUtil::PortePasta(ar, mount_point);
+         ar & archive_type;
+     }
+     friend class boost::serialization::access;
+@@ -103,7 +104,7 @@ private:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArchiveFactory>(*this);
+-        ar & nand_directory;
++        FileUtil::PortePasta(ar, nand_directory);
+         ar & archive_type;
+     }
+     friend class boost::serialization::access;
+diff --git a/src/core/file_sys/archive_sdmc.h b/src/core/file_sys/archive_sdmc.h
+index 460c93f..6c78054 100644
+--- a/src/core/file_sys/archive_sdmc.h
++++ b/src/core/file_sys/archive_sdmc.h
+@@ -9,6 +9,7 @@
+ #include <boost/serialization/base_object.hpp>
+ #include <boost/serialization/export.hpp>
+ #include <boost/serialization/string.hpp>
++#include "common/file_util.h"
+ #include "core/file_sys/archive_backend.h"
+ #include "core/hle/result.h"
+ 
+@@ -47,7 +48,7 @@ protected:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArchiveBackend>(*this);
+-        ar & mount_point;
++        FileUtil::PortePasta(ar, mount_point);
+     }
+     friend class boost::serialization::access;
+ };
+@@ -79,7 +80,7 @@ private:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArchiveFactory>(*this);
+-        ar & sdmc_directory;
++        FileUtil::PortePasta(ar, sdmc_directory);
+     }
+     friend class boost::serialization::access;
+ };
+diff --git a/src/core/file_sys/archive_sdmcwriteonly.h b/src/core/file_sys/archive_sdmcwriteonly.h
+index 3b52c40..ee0410a 100644
+--- a/src/core/file_sys/archive_sdmcwriteonly.h
++++ b/src/core/file_sys/archive_sdmcwriteonly.h
+@@ -4,6 +4,7 @@
+ 
+ #pragma once
+ 
++#include "common/file_util.h"
+ #include "core/file_sys/archive_sdmc.h"
+ 
+ namespace FileSys {
+@@ -65,7 +66,7 @@ private:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArchiveFactory>(*this);
+-        ar & sdmc_directory;
++        FileUtil::PortePasta(ar, sdmc_directory);
+     }
+     friend class boost::serialization::access;
+ };
+diff --git a/src/core/file_sys/archive_source_sd_savedata.h b/src/core/file_sys/archive_source_sd_savedata.h
+index d116517..18a1677 100644
+--- a/src/core/file_sys/archive_source_sd_savedata.h
++++ b/src/core/file_sys/archive_source_sd_savedata.h
+@@ -8,6 +8,7 @@
+ #include <string>
+ #include <boost/serialization/export.hpp>
+ #include <boost/serialization/string.hpp>
++#include "common/file_util.h"
+ #include "core/file_sys/archive_backend.h"
+ #include "core/file_sys/artic_cache.h"
+ #include "core/hle/result.h"
+@@ -51,7 +52,7 @@ private:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArticCacheProvider>(*this);
+-        ar & mount_point;
++        FileUtil::PortePasta(ar, mount_point);
+     }
+     friend class boost::serialization::access;
+ };
+diff --git a/src/core/file_sys/archive_systemsavedata.h b/src/core/file_sys/archive_systemsavedata.h
+index 169ed3a..f74cbed 100644
+--- a/src/core/file_sys/archive_systemsavedata.h
++++ b/src/core/file_sys/archive_systemsavedata.h
+@@ -8,6 +8,7 @@
+ #include <string>
+ #include <boost/serialization/export.hpp>
+ #include <boost/serialization/string.hpp>
++#include "common/file_util.h"
+ #include "common/common_types.h"
+ #include "core/file_sys/archive_backend.h"
+ #include "core/file_sys/artic_cache.h"
+@@ -56,7 +57,7 @@ private:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArchiveFactory>(*this);
+-        ar & base_path;
++        FileUtil::PortePasta(ar, base_path);
+     }
+     friend class boost::serialization::access;
+ };
+diff --git a/src/core/file_sys/layered_fs.h b/src/core/file_sys/layered_fs.h
+index 93b8300..418a67b 100644
+--- a/src/core/file_sys/layered_fs.h
++++ b/src/core/file_sys/layered_fs.h
+@@ -13,6 +13,7 @@
+ #include <boost/serialization/export.hpp>
+ #include <boost/serialization/shared_ptr.hpp>
+ #include <boost/serialization/string.hpp>
++#include "common/file_util.h"
+ #include "common/common_types.h"
+ #include "common/swap.h"
+ #include "core/file_sys/romfs_reader.h"
+@@ -142,8 +143,8 @@ private:
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<RomFSReader>(*this);
+         ar & romfs;
+-        ar & patch_path;
+-        ar & patch_ext_path;
++        FileUtil::PortePasta(ar, patch_path);
++        FileUtil::PortePasta(ar, patch_ext_path);
+         ar & load_relocations;
+         if (Archive::is_loading::value) {
+             Load();
+diff --git a/src/core/file_sys/savedata_archive.h b/src/core/file_sys/savedata_archive.h
+index bfe8ed9..b283696 100644
+--- a/src/core/file_sys/savedata_archive.h
++++ b/src/core/file_sys/savedata_archive.h
+@@ -5,6 +5,7 @@
+ #pragma once
+ 
+ #include <string>
++#include "common/file_util.h"
+ #include "core/file_sys/archive_backend.h"
+ #include "core/file_sys/directory_backend.h"
+ #include "core/file_sys/file_backend.h"
+@@ -43,7 +44,7 @@ private:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+         ar& boost::serialization::base_object<ArchiveBackend>(*this);
+-        ar & mount_point;
++        FileUtil::PortePasta(ar, mount_point);
+         ar & allow_zero_size_create;
+     }
+     friend class boost::serialization::access;
 diff --git a/src/core/frontend/framebuffer_layout.cpp b/src/core/frontend/framebuffer_layout.cpp
 index 3a31142..28b32d8 100644
 --- a/src/core/frontend/framebuffer_layout.cpp

@@ -9140,6 +9140,14 @@ int main(int argc, char** argv)
         gJogoConfirmado = true;
         if (!getenv("PORTE_HIDDEN") || getenv("PORTE_TESTE_SESSAO")) Sessao("aberta");   // (Astra L12) now with the real title
         SDL_SetWindowTitle(gWindow.win, kGameName);
+        {   // (27/12) the save before the game reads it: a read-only file (copied from somewhere) could not be saved over, and with the file
+            // deleted but its folder still there the game said "corrupted" forever instead of starting a new adventure
+            const std::wstring save = Widen(GameSavePath());
+            const DWORD at = GetFileAttributesW(save.c_str());
+            if (at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(save.c_str(), at & ~FILE_ATTRIBUTE_READONLY);
+            if (at == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND)
+                RemoveDirectoryW(std::filesystem::path(save).parent_path().c_str());   // (only an EMPTY folder can go this way)
+        }
         if (gCfg.saveBackup && (!getenv("PORTE_HIDDEN") || getenv("PORTE_AUTOLOAD_TESTE"))) BackupGameSave();   // Saves > Backup automático
         fprintf(stderr, "jogo: %s\n", kGameName);
         PorteLog::Rel("%s jogo: %s", PorteLog::RelHora().c_str(), kGameName);
