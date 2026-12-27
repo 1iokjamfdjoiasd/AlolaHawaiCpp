@@ -4,8 +4,8 @@
 // short summary (<data>\log\queda_<time>.txt) and starts ITSELF again as "--relatorio-queda <summary>": a clean process
 // shows the window (drawing anything inside a crashed process is not safe). The window offers:
 //   - Mandar para o GitHub: the report .zip on the Desktop (logs of THAT session + settings + system info), the GitHub
-//     "new issue" page already filled in (game, version, error, GPU, driver, CPU, RAM, Windows; no paths, no names) and
-//     the .zip shown in Explorer, to drag onto the page;
+//     "new issue" page already filled in (game, version, error, GPU, driver, CPU, RAM, Windows; no paths, no names),
+//     WITH the diagnosis in its text (27/12): nothing to drag;
 //   - Só salvar o relatório: the .zip + Explorer;
 //   - Fechar.
 // A link opens the log folder. The memory dump (.dmp) goes in only when the player ticks it (it may hold folder names).
@@ -17,12 +17,14 @@
 // that and prints what it did), PORTE_RELATORIO_DESKTOP=<folder> (instead of the Desktop), PORTE_RELATORIO_SEM_ABRIR=1
 // (no browser / Explorer: the URL and the .zip are printed), PORTE_RELATORIO_DMP=1 (the .dmp ticked)
 #pragma once
+#include <algorithm>
 #include <commctrl.h>
 #include <shlobj.h>
 #include <shellapi.h>
 #include <map>
 #include <string>
 #include <vector>
+#include "common/zstd_compression.h"
 
 namespace Queda {
 
@@ -49,9 +51,9 @@ inline std::string NomeDoCodigo(unsigned long c)
     case 0xC0000374: return T("memória corrompida", "corrupted memory");
     case 0xC000001D: return T("instrução não suportada pelo processador", "instruction not supported by the CPU");
     case 0xC0000094: case 0xC0000095: return T("divisão por zero", "division by zero");
-    case 0xE06D7363: return T("exceção do C++ não tratada", "unhandled C++ exception");
+    case 0xE06D7363: case 0x20474343: case 0xE0A1C0DE: return T("exceção do C++ não tratada", "unhandled C++ exception");
     case 0x80000003: return T("parada de depuração (abort)", "debug break (abort)");
-    case 0xC0000017: return T("memória insuficiente", "out of memory");
+    case 0xC0000017: case 0xC000012D: return T("memória insuficiente", "out of memory");
     default: return T("erro inesperado", "unexpected error");
     }
 }
@@ -117,14 +119,15 @@ inline void NaQueda(EXCEPTION_POINTERS* e, const char* thread, bool jogoConfirma
 }
 
 // the session ended with an error the game itself reported ("A emulação parou", the video card)
-inline void NoErro(const std::string& mensagem, int codigo, bool jogoConfirmado)
+// (27/12) mensagem = what the player reads; detalhe = the technical part, for the developer
+inline void NoErro(const std::string& mensagem, const std::string& detalhe, int codigo, bool jogoConfirmado)
 {
     if (gDataDir.empty() || !QuerJanela()) return;
     char cod[16];
     snprintf(cod, sizeof(cod), "%d", codigo);
     CreateDirectoryW(PastaLog().c_str(), nullptr);
     const std::wstring resumo = PastaLog() + Widen("queda_" + Agora("%Y%m%d_%H%M%S") + ".txt");
-    Escreve(resumo, { { "tipo", "erro" }, { "codigo", cod }, { "mensagem", mensagem }, { "jogo", jogoConfirmado && Jogos::gAtual ? Jogos::gAtual->nome : "?" },
+    Escreve(resumo, { { "tipo", "erro" }, { "codigo", cod }, { "mensagem", mensagem }, { "detalhe", detalhe }, { "jogo", jogoConfirmado && Jogos::gAtual ? Jogos::gAtual->nome : "?" },
                       { "versao", PORTE_VERSAO }, { "quando", Agora("%Y-%m-%d %H:%M:%S") } });
     AbreJanela(resumo);
 }
@@ -228,6 +231,7 @@ inline std::string UrlCodifica(const std::string& s)
     for (unsigned char c : s)
     {
         if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c;
+        else if (c == ' ') o += '+';
         else { char b[4]; snprintf(b, sizeof(b), "%%%02X", c); o += b; }
     }
     return o;
@@ -284,6 +288,188 @@ inline std::wstring FazZip(const std::vector<std::wstring>& arqs)
     return L"";
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// (27/12) the diagnosis goes INSIDE the text of the GitHub page: of three reports (#47, #49, #54) only one came with the
+// .zip dragged into it. The page takes about 6,000 characters of address, counted twice encoded (who is not signed in
+// goes through the login page first): the short log is readable there, and the end of the long ones goes compressed
+// (testes/ler_diagnostico.py reads it)
+// ---------------------------------------------------------------------------------------------------------------------
+// the page is public: a path keeps only its last name (folders have people's names), the names of the user and of the PC
+// and the network addresses go out
+inline std::string SemPessoais(const std::string& s)
+{
+    const auto sep = [](char c) { return c == '\\' || c == '/'; };
+    const auto alnum = [](char c) { return isalnum((unsigned char)c) != 0; };
+    const auto disco = [&](size_t i) {
+        return i + 2 < s.size() && isalpha((unsigned char)s[i]) && s[i + 1] == ':' && sep(s[i + 2]) && (i == 0 || !alnum(s[i - 1]));
+    };
+    std::string o;
+    for (size_t i = 0; i < s.size();)
+    {
+        const bool rede = i + 2 < s.size() && s[i] == '\\' && s[i + 1] == '\\' && alnum(s[i + 2]) && (i == 0 || !sep(s[i - 1]));
+        if (disco(i) || rede)
+        {
+            size_t j = i + 2;
+            while (j < s.size() && !strchr("\"<>|*?\r\n\t", s[j]) && !disco(j)) j++;
+            std::vector<std::string> partes(1);
+            for (size_t k = i + 2; k < j; k++)
+                if (sep(s[k])) { if (!partes.back().empty()) partes.emplace_back(); }
+                else partes.back() += s[k];
+            // C:\Users\<name> alone: the last name IS the person
+            const bool pessoa = partes.size() <= 2 && _stricmp(partes[0].c_str(), "users") == 0;
+            o += pessoa ? "..." : "...\\" + partes.back();
+            i = j;
+            continue;
+        }
+        if (isdigit((unsigned char)s[i]) && (i == 0 || (!alnum(s[i - 1]) && s[i - 1] != '.')))
+        {
+            int n = 0, v[4] = {};
+            size_t j = i;
+            for (; n < 4 && j < s.size() && isdigit((unsigned char)s[j]); n++)
+            {
+                const size_t ini = j;
+                while (j < s.size() && isdigit((unsigned char)s[j]) && j - ini < 4) v[n] = v[n] * 10 + (s[j++] - '0');
+                if (n < 3) { if (j < s.size() && s[j] == '.') j++; else { n = 9; break; } }
+            }
+            const bool driver = o.size() >= 7 && o.find("driver", o.size() - std::min<size_t>(o.size(), 12)) != std::string::npos;
+            if (n == 4 && v[0] > 0 && v[0] < 256 && v[1] < 256 && v[2] < 256 && v[3] < 256 && !driver && (j >= s.size() || (!alnum(s[j]) && s[j] != '.')))
+            {
+                o += "<ip>";
+                i = j;
+                continue;
+            }
+        }
+        o += s[i] == '`' ? '\'' : s[i];   // (the text goes between ``` in the page)
+        i++;
+    }
+    const auto tira = [&](const std::string& nome) {
+        if (nome.size() < 3) return;
+        for (size_t i = 0; i + nome.size() <= o.size();)
+            if (_strnicmp(o.c_str() + i, nome.c_str(), nome.size()) == 0 && (i == 0 || !alnum(o[i - 1])) && (i + nome.size() == o.size() || !alnum(o[i + nome.size()])))
+                o.replace(i, nome.size(), "...");
+            else i++;
+    };
+    wchar_t b[256];
+    DWORD n = 256;
+    if (GetUserNameW(b, &n)) tira(Narrow(b));
+    n = 256;
+    if (GetComputerNameW(b, &n)) tira(Narrow(b));
+    return o;
+}
+
+inline std::string LeFim(const std::wstring& arq, size_t max)
+{
+    std::string s;
+    if (FILE* f = arq.empty() ? nullptr : _wfopen(arq.c_str(), L"rb"))
+    {
+        _fseeki64(f, 0, SEEK_END);
+        const long long t = _ftelli64(f);
+        _fseeki64(f, t > (long long)max ? t - (long long)max : 0, SEEK_SET);
+        s.resize((size_t)std::min<long long>(t, (long long)max));
+        s.resize(fread(s.data(), 1, s.size(), f));
+        fclose(f);
+        if (t > (long long)max) { const size_t q = s.find('\n'); s = q == std::string::npos ? "" : s.substr(q + 1); }
+    }
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    return s;
+}
+
+// the room a text takes in the address, encoded twice
+inline size_t Peso(const std::string& t)
+{
+    size_t n = 0;
+    for (unsigned char c : t) n += isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' ? 1 : c == ' ' ? 3 : 5;
+    return n;
+}
+
+inline std::string Base64Url(const std::vector<u8>& d)
+{
+    static const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    std::string o;
+    for (size_t i = 0; i < d.size(); i += 3)
+    {
+        const u32 v = d[i] << 16 | (i + 1 < d.size() ? d[i + 1] << 8 : 0) | (i + 2 < d.size() ? d[i + 2] : 0);
+        const size_t n = std::min<size_t>(3, d.size() - i);
+        for (size_t k = 0; k <= n; k++) o += a[v >> (18 - 6 * k) & 63];
+    }
+    return o;
+}
+
+// the short log as it goes on the page: whole, or from the crash on; the lines cut are the ones farthest from the error
+inline std::string Legivel(const std::string& curto, size_t cabe)
+{
+    std::string t = Apara(curto);
+    if (Peso(t) <= cabe) return t;
+    const size_t q = t.find("\n*** ");
+    if (q != std::string::npos)
+    {
+        t = t.substr(q + 1);
+        while (Peso(t) > cabe) { const size_t n = t.rfind('\n'); if (n == std::string::npos) return ""; t.resize(n); }
+        return t;
+    }
+    while (Peso(t) > cabe) { const size_t n = t.find('\n'); if (n == std::string::npos) return ""; t = t.substr(n + 1); }
+    return t;
+}
+
+// the end of the long logs, compressed into at most <cabe> characters
+inline std::string Comprimido(const std::string& curto, const std::wstring& logPorte, const std::wstring& logAz, size_t cabe)
+{
+    const auto so = [](const std::string& s, auto serve) {
+        std::string o;
+        for (size_t i = 0; i < s.size();)
+        {
+            size_t q = s.find('\n', i);
+            if (q == std::string::npos) q = s.size();
+            const std::string l = s.substr(i, q - i);
+            if (serve(l)) o += l + "\n";
+            i = q + 1;
+        }
+        return o;
+    };
+    const std::string porte = SemPessoais(so(LeFim(logPorte, 200000), [](const std::string& l) { return l.find("seg: tela") == std::string::npos && l.rfind("interp:", 0) != 0; }));
+    const std::string az = SemPessoais(so(LeFim(logAz, 200000), [](const std::string& l) { return l.find("<Info>") == std::string::npos && l.find("<Debug>") == std::string::npos; }));
+    const auto fim = [](const std::string& s, size_t n) { return s.size() <= n ? s : s.substr(s.size() - n); };
+    for (size_t k : { 48000, 32000, 24000, 16000, 12000, 9000, 6000, 4000, 2500, 1200, 0 })
+    {
+        const std::string t = curto + "\n===== azahar_log\n" + fim(az, k / 3) + "\n===== porte\n" + fim(porte, k - k / 3);
+        const std::string b = "ALOLA1." + Base64Url(Common::Compression::CompressDataZSTD({ (const u8*)t.data(), t.size() }, 19));
+        if (b.size() <= cabe) return b;
+    }
+    return "";
+}
+
+// (27/12) what the player can do about it, in plain words ("" = nothing known)
+inline std::string Conselho(unsigned long cod, std::string modulo, const std::string& curto, bool semMemoriaDeVideo)
+{
+    for (char& c : modulo) c = (char)tolower((unsigned char)c);
+    if (semMemoriaDeVideo)
+        return T("A memória da placa de vídeo acabou. Diminua a Resolução interna (Gráficos) e abra o jogo de novo.",
+                 "The graphics card ran out of memory. Lower the internal resolution (Graphics) and open the game again.");
+    if (curto.find("ErrorDeviceLost") != std::string::npos)
+        return T("A placa de vídeo parou de responder. Atualize o driver dela e, se você usa overclock, desligue para testar.",
+                 "The graphics card stopped responding. Update its driver and, if you overclock it, turn that off to test.");
+    for (const char* d : { "nvoglv", "nvwgf", "nvgpucomp", "amdvlk", "amdxx", "atio", "atidx", "igvk", "igc64", "intelocl", "vulkan-1" })
+        if (modulo.find(d) != std::string::npos)
+            return T("O erro aconteceu dentro do driver da placa de vídeo. Atualizar o driver costuma resolver.",
+                     "The error happened inside the graphics card driver. Updating the driver usually fixes it.");
+    if (cod == 0xC0000017 || cod == 0xC000012D)
+        return T("A memória do PC acabou. Feche outros programas, como o navegador, e abra o jogo de novo.",
+                 "The PC ran out of memory. Close other programs, such as the browser, and open the game again.");
+    if (cod == 0xC000001D)
+        return T("O processador deste PC não tem um recurso que o jogo usa. Infelizmente isso não tem conserto do seu lado.",
+                 "This PC's processor lacks a feature the game uses. Unfortunately there is nothing to fix on your side.");
+    if (cod == 0xC0000006)
+        return T("O Windows não conseguiu ler um arquivo do jogo. Se ele fica num pendrive ou HD externo, veja se continua conectado.",
+                 "Windows could not read one of the game's files. If it is on a USB stick or external drive, check that it is still connected.");
+    const auto ligado = [&](const char* marca) {   // (the last one said in the short log)
+        const size_t p = curto.rfind(marca);
+        return p != std::string::npos && curto.compare(p + strlen(marca), 6, "nenhum") != 0;
+    };
+    if (ligado(" mods: ") || ligado(" mods ligados: "))
+        return T("Você está com mods ligados. Desligue todos e veja se o erro volta.", "You have mods on. Turn them all off and see whether the error comes back.");
+    return T("Abra o jogo de novo. Se acontecer outra vez, mande o relatório.", "Open the game again. If it happens once more, send the report.");
+}
+
 // sessao.txt "visto_<state>": the launcher (Pokemon Alola PC.exe) does not offer the same report again
 inline void MarcaSessaoVista()
 {
@@ -332,14 +518,14 @@ inline int Janela(const std::wstring& titulo, const std::wstring& texto, const s
     int escolha = 0;
     if (tdi)
     {
-        const std::wstring b1 = Widen(T("Mandar para o GitHub\nMonta um relatório (.zip) com os logs, abre a página do GitHub já preenchida e mostra o arquivo para você arrastar até ela.",
-                                        "Send to GitHub\nBuilds a report (.zip) with the logs, opens the GitHub page already filled in and shows the file so you can drag it there."));
+        const std::wstring b1 = Widen(T("Mandar para o GitHub\nAbre a página já preenchida, com o diagnóstico dentro: é só clicar em enviar. Precisa de uma conta do GitHub.",
+                                        "Send to GitHub\nOpens the page already filled in, with the diagnosis inside: just click submit. It needs a GitHub account."));
         const std::wstring b2 = Widen(T("Só salvar o relatório\nMonta o .zip na Área de Trabalho e abre a pasta com ele selecionado.",
                                         "Only save the report\nBuilds the .zip on the Desktop and opens its folder."));
         const std::wstring b3 = Widen(T("Fechar", "Close"));
         TASKDIALOG_BUTTON bts[] = { { 1001, b1.c_str() }, { 1002, b2.c_str() }, { 1003, b3.c_str() } };
-        const std::wstring chk = Widen(T("Incluir o arquivo de memória da queda (.dmp): ajuda muito a achar o erro, mas pode conter nomes de pastas do seu PC",
-                                         "Include the crash memory file (.dmp): it helps a lot to find the error, but it may contain folder names from your PC"));
+        const std::wstring chk = Widen(T("Guardar também o arquivo de memória da queda (.dmp) no .zip: ajuda a achar o erro, mas pode conter nomes de pastas do seu PC",
+                                         "Also keep the crash memory file (.dmp) in the .zip: it helps to find the error, but it may contain folder names from your PC"));
         const std::wstring rodape = Widen(T("Os logs do jogo ficam guardados no seu PC: <a href=\"log\">abrir a pasta de logs</a>",
                                             "The game's logs stay on your PC: <a href=\"log\">open the log folder</a>"));
         const std::wstring verDet = Widen(T("Detalhes técnicos", "Technical details")), escDet = Widen(T("Esconder os detalhes", "Hide the details"));
@@ -427,7 +613,7 @@ struct Pergunta
     }
     bool Abre()
     {
-        if (const char* t = getenv("PORTE_RELATORIO_TEXTO")) { texto = Widen(t); return foi = Basta(texto); }   // (test aid)
+        if (const wchar_t* t = _wgetenv(L"PORTE_RELATORIO_TEXTO")) { texto = t; return foi = Basta(texto); }   // (test aid)
         wchar_t self[MAX_PATH * 2] = L"";
         GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
         ACTCTXW ac { sizeof(ac) };   // (the modern look of the controls, as in Janela)
@@ -473,14 +659,14 @@ struct Pergunta
             poe(L"STATIC", T("Escreva com as suas palavras: andando, em batalha, num menu, depois de quanto tempo... Sem isso, quase nunca dá para achar o erro.",
                              "In your own words: walking, in a battle, in a menu, after how long... Without it, the error can almost never be found."), SS_NOPREFIX, 20, 46, 520, 36, 0, f);
             edit = poe(L"EDIT", "", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN, 20, 88, 520, 110, TEXTO, f);
-            SendMessageW(edit, EM_SETLIMITTEXT, 1200, 0);
+            SendMessageW(edit, EM_SETLIMITTEXT, 800, 0);
             poe(L"STATIC", T("Acontece sempre no mesmo lugar?", "Does it always happen in the same place?"), SS_NOPREFIX, 20, 212, 520, 20, 0, f);
             poe(L"BUTTON", T("Sim", "Yes"), WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, 20, 234, 110, 22, SIM, f);
             poe(L"BUTTON", T("Não", "No"), BS_AUTORADIOBUTTON, 140, 234, 110, 22, NAO, f);
             poe(L"BUTTON", T("Não sei", "Not sure"), BS_AUTORADIOBUTTON, 260, 234, 200, 22, TALVEZ, f);
             CheckRadioButton(w, SIM, TALVEZ, TALVEZ);
-            poe(L"STATIC", T("Depois, na página do GitHub: arraste para o texto o arquivo .zip que vai abrir numa pasta ao lado, e só então clique em enviar. O erro está dentro dele.",
-                             "Then, on the GitHub page: drag into the text the .zip file that opens in a folder next to it, and only then click submit. The error is inside it."),
+            poe(L"STATIC", T("O diagnóstico já vai junto, sem os nomes das suas pastas: na página do GitHub, é só conferir e clicar em enviar. A página é pública.",
+                             "The diagnosis goes along by itself, without your folder names: on the GitHub page, just check it and click submit. The page is public."),
                 SS_NOPREFIX, 20, 272, 520, 54, 0, f);
             HWND ir = poe(L"BUTTON", T("Continuar para o GitHub", "Go on to GitHub"), WS_TABSTOP | WS_GROUP | BS_DEFPUSHBUTTON, 336, 342, 204, 32, IR, f);
             EnableWindow(ir, FALSE);
@@ -505,7 +691,8 @@ inline int Relator(const std::wstring& resumo)
 {
     if (const char* sa = getenv("PORTE_RELATORIO_SAIDA")) _wfreopen(Widen(sa).c_str(), L"a", stderr);   // (test aid: what it did)
     auto kv = Le(resumo);
-    const bool erro = kv["tipo"] == "erro";
+    const bool fechou = kv["tipo"] == "fechou";   // (27/12, from the launcher: the game ended without a word)
+    const bool erro = kv["tipo"] == "erro" || fechou;
     const unsigned long cod = erro ? 0 : strtoul(kv["codigo"].c_str(), nullptr, 16);
     // only the files of THAT session: written at most 10 min before the summary (the crash)
     FILETIME desde {};
@@ -527,26 +714,28 @@ inline int Relator(const std::wstring& resumo)
     const std::string gpu = s.gpu.empty() ? "?" : s.gpu + (s.driver.empty() ? "" : " (driver " + s.driver + ")");
     // the error in one line (the window, the issue, the system file)
     std::string oque;
-    if (erro) oque = kv["mensagem"];
+    if (fechou) oque = T("o jogo fechou sem deixar aviso", "the game closed without a word");
+    else if (erro) oque = kv["mensagem"];
     else oque = NomeDoCodigo(cod) + " (" + kv["codigo"] + ") " + T("em ", "in ") + kv["modulo"] + " +" + kv["offset"] + " (thread " + kv["thread"] + ")";
-    const std::string oqueDev = erro ? oque : kv["codigo"] + (EN() ? " in " : " em ") + kv["modulo"] + " +" + kv["offset"] + " (thread " + kv["thread"] + ")";
+    const std::string curto = SemPessoais(LeFim(PastaLog() + L"alola_pc.log", 60000));
+    const std::string oqueDev = SemPessoais(fechou ? std::string(EN() ? "the game closed without a word" : "o jogo fechou sem deixar aviso") : erro ? (kv["detalhe"].empty() ? oque : kv["detalhe"]) : kv["codigo"] + (EN() ? " in " : " em ") + kv["modulo"] + " +" + kv["offset"] + " (thread " + kv["thread"] + ")");
     // the system file that goes into the .zip
     const std::wstring sistemaArq = PastaLog() + L"relatorio_sistema.txt";
-    Escreve(sistemaArq, { { "1_jogo", jogo }, { "2_versao", versao }, { "3_erro", oque }, { "4_gpu", gpu }, { "5_cpu", s.cpu }, { "6_ram", s.ram },
+    Escreve(sistemaArq, { { "1_jogo", jogo }, { "2_versao", versao }, { "3_erro", oque + (kv["detalhe"].empty() ? "" : " | " + kv["detalhe"]) }, { "4_gpu", gpu }, { "5_cpu", s.cpu }, { "6_ram", s.ram },
                           { "7_windows", s.windows }, { "8_quando", kv["quando"] } });
 
     const std::wstring titulo = Widen(T("Ai não, o Alola PC crashou!", "Oh no, Alola PC crashed!"));
-    std::string texto = erro ? T("O jogo parou por causa de um erro: ", "The game stopped because of an error: ") + oque + "\n\n"
-                             : T("O jogo fechou por causa de um erro inesperado. ", "The game closed because of an unexpected error. ");
+    std::string texto = fechou ? std::string(T("O jogo fechou sozinho", "The game closed by itself")) + "\n\n"
+                      : erro ? oque + "\n\n" : Apara(T("O jogo fechou por causa de um erro inesperado. ", "The game closed because of an unexpected error. ")) + "\n\n";
     // (21/12) the video memory ran out (relatório 222356: createSwapchainKHR ErrorOutOfHostMemory on an Intel UHD)
-    if (oque.find("ErrorOutOf") != std::string::npos || (!logAz.empty() && !DepoisDe(logAz, "ErrorOutOf").empty()))
-        texto += T("Parece que a memória da placa de vídeo acabou. Diminuir a Resolução interna (Gráficos) costuma resolver.\n\n",
-                   "Looks like your GPU ran out of memory. Lowering the internal resolution (Graphics) usually fixes it.\n\n");
+    const bool semVram = oque.find("ErrorOutOf") != std::string::npos || (!logAz.empty() && !DepoisDe(logAz, "ErrorOutOf").empty());
+    if (!erro || fechou || semVram)   // (the messages of the game itself already say what to do)
+        texto += std::string(T("O que tentar:", "What to try:")) + " " + Conselho(cod, kv["modulo"], curto, semVram) + "\n\n";
     texto += T("O que você salvou no jogo continua guardado; só o progresso desde o último save pode ter se perdido.\n\n"
                "Gostaria de mandar isso direto ao GitHub? Assim o dev consegue arrumar esse erro nas próximas versões.",
                "What you saved in the game is still there; only the progress since your last save may be lost.\n\n"
                "Would you like to send this straight to GitHub? That way the dev can fix this error in the next versions.");
-    const std::string detalhes = oque + "\n" + jogo + "  ·  Alola PC " + versao + "\nGPU: " + gpu + "\nCPU: " + s.cpu + "  ·  RAM " + s.ram + "\n" + s.windows;
+    const std::string detalhes = (kv["detalhe"].empty() ? oque : kv["detalhe"]) + "\n" + jogo + "  ·  Alola PC " + versao + "\nGPU: " + gpu + "\nCPU: " + s.cpu + "  ·  RAM " + s.ram + "\n" + s.windows;
 
     bool dmp = getenv("PORTE_RELATORIO_DMP") != nullptr;
     int escolha;
@@ -577,17 +766,22 @@ inline int Relator(const std::wstring& resumo)
     const std::wstring zip = FazZip(arqs);
     const bool semAbrir = getenv("PORTE_RELATORIO_SEM_ABRIR") != nullptr;
     fprintf(stderr, "relatorio-queda: zip %s (%zu arquivos)\n", zip.empty() ? "FALHOU" : Narrow(zip).c_str(), arqs.size());
-    if (!zip.empty() && !semAbrir)
+    if (!zip.empty() && !semAbrir && escolha == 2)   // (27/12: on the way to GitHub the .zip only waits on the Desktop)
         ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + zip + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
-    else if (zip.empty() && !semAbrir)
+    else if (zip.empty() && !semAbrir && escolha == 2)
         ShellExecuteW(nullptr, L"open", PastaLog().c_str(), nullptr, nullptr, SW_SHOWNORMAL);   // (no .zip: at least the logs)
     if (escolha == 1)
     {
-        std::string curto = oque.substr(0, 70);   // (never cut in the middle of an accented letter)
-        while (curto.size() < oque.size() && !curto.empty() && ((unsigned char)oque[curto.size()] & 0xC0) == 0x80) curto.pop_back();
+        std::string titulo70 = oqueDev.substr(0, 70);   // (never cut in the middle of an accented letter)
+        while (titulo70.size() < oqueDev.size() && !titulo70.empty() && ((unsigned char)oqueDev[titulo70.size()] & 0xC0) == 0x80) titulo70.pop_back();
         const std::string tituloIssue = (erro ? "[Erro] " : "[Crash] ") + jogo + " " + versao + ": " +
-                                        (erro ? curto : kv["codigo"] + (EN() ? " in " : " em ") + kv["modulo"]);
-        std::string corpo = "**" + std::string(T("O que você estava fazendo quando o jogo crashou?", "What were you doing when the game crashed?")) + "**\n" + Narrow(perg.texto) +
+                                        (erro ? titulo70 : kv["codigo"] + (EN() ? " in " : " em ") + kv["modulo"]);
+        // (27/12) the address has a limit: a very long text (or one in letters that take more room) is cut, never in the middle of a letter
+        std::string contou = Narrow(perg.texto);
+        const bool cortou = Peso(contou) > 3000;
+        while (Peso(contou) > 3000) { do contou.pop_back(); while (!contou.empty() && ((unsigned char)contou.back() & 0x80) && ((unsigned char)contou.back() & 0xC0) != 0xC0); if (!contou.empty() && (unsigned char)contou.back() >= 0xC0) contou.pop_back(); }
+        if (cortou) contou += "...";
+        std::string corpo = "**" + std::string(T("O que você estava fazendo quando o jogo crashou?", "What were you doing when the game crashed?")) + "**\n" + contou +
                             "\n\n**" + T("Acontece sempre no mesmo lugar?", "Does it always happen in the same place?") + "**\n" +
                             (perg.onde == 0 ? T("Sim", "Yes") : perg.onde == 1 ? T("Não", "No") : T("Não sei", "Not sure")) + "\n\n";
         // (21/12) the technical part is for the developer: Portuguese or English, never the other languages of the menu
@@ -595,11 +789,24 @@ inline int Relator(const std::wstring& resumo)
         corpo += Dev("---\n**Relatório automático do Alola PC**\n", "---\n**Automatic Alola PC report**\n");
         corpo += "- " + Dev("Jogo", "Game") + ": " + jogo + "\n- " + Dev("Versão", "Version") + ": " + versao + "\n- " + Dev("Erro", "Error") + ": " + oqueDev +
                  "\n- GPU: " + gpu + "\n- CPU: " + s.cpu + "\n- RAM: " + s.ram + "\n- Windows: " + s.windows + "\n\n";
-        corpo += zip.empty() ? T("📎 Não consegui criar o .zip: arraste para cá os arquivos da pasta de logs do jogo (porte_*.txt e azahar_log.txt).",
-                                 "📎 The .zip could not be made: drag the files of the game's log folder here (porte_*.txt and azahar_log.txt).")
-                             : T("📎 Arraste para esta caixa o arquivo \"", "📎 Drag the file \"") + Narrow(zip.substr(zip.find_last_of(L'\\') + 1)) +
-                                   T("\" que abriu na pasta ao lado.", "\" that opened in the folder next to this page into this box.");
+        // the diagnosis, by itself: what fits in the address
+        const size_t kCabe = 5700;
+        const std::string ini = "<details><summary>" + Dev("Diagnóstico (já vai junto)", "Diagnosis (already included)") + "</summary>\n\n```\n", fim = "\n```\n</details>\n";
+        const std::string pe = zip.empty() ? "" : "\n" + Dev("O relatório completo (.zip) ficou na Área de Trabalho de quem enviou.", "The full report (.zip) is on the sender's Desktop.");
+        size_t usado = 80 + Peso(tituloIssue) + Peso(corpo) + Peso(pe);
+        const auto sobra = [&](size_t mais) { return kCabe > usado + mais ? kCabe - usado - mais : 0; };
+        const size_t moldura = Peso(ini) + Peso(fim);
+        const std::string leg = Legivel(curto, std::min<size_t>(3400, sobra(moldura)));
+        if (!leg.empty())
+        {
+            corpo += ini + leg + fim;
+            usado += moldura + Peso(leg);
+        }
+        const std::string ini2 = "<details><summary>" + Dev("Resto do registro, comprimido (para o desenvolvedor)", "Rest of the log, compressed (for the developer)") + "</summary>\n\n```\n";
+        if (const std::string b = Comprimido(leg == Apara(curto) ? "" : curto, logPorte, logAz, sobra(Peso(ini2) + Peso(fim))); !b.empty()) corpo += ini2 + b + fim;
+        corpo += pe;
         const std::string url = std::string(kRepoIssues) + "?title=" + UrlCodifica(tituloIssue) + "&body=" + UrlCodifica(corpo);
+        fprintf(stderr, "relatorio-queda: endereço %zu (duas vezes codificado: %zu)\n", url.size(), Peso(url));
         fprintf(stderr, "relatorio-queda: github %s\n", url.c_str());
         if (!semAbrir) ShellExecuteW(nullptr, L"open", Widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }

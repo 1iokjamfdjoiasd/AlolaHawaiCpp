@@ -47,7 +47,7 @@ static std::string AvisoCtlTecla(int sc)
     case SDL_SCANCODE_RIGHT: return "→";
     case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return "Enter";
     case SDL_SCANCODE_SPACE: return T("Espaço", "Space");
-    default: { const char* n = SDL_GetScancodeName((SDL_Scancode)sc); return n && *n ? n : "?"; }
+    default: { const std::string n = NomeTecla(sc); return n.empty() ? "?" : n; }
     }
 }
 // a key centred on x, never wider than "max": a long name (Backspace, Print Screen) gets smaller letters, the key keeps its height

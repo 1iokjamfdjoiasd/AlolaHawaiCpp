@@ -1187,3 +1187,57 @@ m69|Lỗi khi đọc hoặc ghi tệp:
 1270|Pokédex, Pokémon, Túi và Lưu
 1271|Start và Select không mở menu này.
 1290|  (không có con trỏ)
+1292|Gửi lên GitHub/nMở trang đã điền sẵn, có kèm chẩn đoán bên trong: chỉ cần bấm gửi. Cần có tài khoản GitHub.
+1293|Giữ thêm tệp bộ nhớ của lần sập (.dmp) trong .zip: giúp tìm lỗi, nhưng có thể chứa tên thư mục trên PC của bạn
+1294|Chẩn đoán được gửi kèm tự động, không có tên thư mục của bạn: trên trang GitHub, chỉ cần xem lại rồi bấm gửi. Trang này công khai.
+1295|trò chơi đã đóng mà không báo gì
+1296|Hãy thử:
+1297|Card đồ họa đã hết bộ nhớ. Hãy giảm độ phân giải nội bộ (Đồ họa) rồi mở lại trò chơi.
+1298|Card đồ họa ngừng phản hồi. Hãy cập nhật trình điều khiển và nếu bạn ép xung, hãy tắt để thử.
+1299|Lỗi xảy ra trong trình điều khiển card đồ họa. Cập nhật trình điều khiển thường sẽ khắc phục được.
+1300|PC đã hết bộ nhớ. Hãy đóng các chương trình khác, như trình duyệt, rồi mở lại trò chơi.
+1301|Bộ xử lý của PC này thiếu một tính năng mà trò chơi dùng. Rất tiếc, bạn không thể tự khắc phục điều này.
+1302|Windows không đọc được một tệp của trò chơi. Nếu nó nằm trên USB hoặc ổ ngoài, hãy kiểm tra xem còn kết nối không.
+1303|Bạn đang bật mod. Hãy tắt hết và xem lỗi có trở lại không.
+1304|Hãy mở lại trò chơi. Nếu lại xảy ra, hãy gửi báo cáo.
+1305|Tệp đó không phải ROM 3DS mà trò chơi mở được (.3ds, .cci hoặc .cxi). Hãy chọn ROM của trò chơi.
+1306|Không tìm thấy tệp ROM. Có thể nó đã bị di chuyển, đổi tên hoặc nằm trên ổ đã ngắt kết nối. Hãy mở lại trò chơi và chọn ROM.
+1307|Một trong các mod không dành cho phiên bản này của trò chơi. Hãy tắt mod rồi thử lại.
+1308|Không mở được ROM. Tệp có thể thiếu hoặc bị hỏng: hãy sao chép lại ROM từ máy của bạn.
+1309|Windows không cho trò chơi mở màn hình. Hãy khởi động lại PC; nếu vẫn vậy, hãy cập nhật trình điều khiển card đồ họa.
+1310|Chính trò chơi bị treo. Có thể là lỗi của bản port này hoặc của một mod: nếu bạn dùng mod, hãy tắt rồi thử lại.
+1311|Trò chơi dừng vì lỗi nội bộ. Hãy mở lại; nếu lại xảy ra, hãy gửi báo cáo.
+1312|Gửi báo cáo
+1314|đang đi bộ
+1315|menu trò chơi
+1316|trận đấu: lựa chọn
+1317|trận đấu: chiêu thức
+1318|trận đấu: lượt
+1319|túi
+1320|đội
+1321|hội thoại hoặc sự kiện
+1322|Rotom đang nói
+1323|màn hình tiêu đề
+1324|màn hình khác
+1325|Chế độ New 3DS đã trở lại như lúc trạng thái này được lưu.
+1326|Chế độ giả lập âm thanh đã trở lại như lúc trạng thái này được lưu.
+1327|Khi âm thanh ở chế độ LLE thì không thể lưu trạng thái. Hãy đặt lại chế độ giả lập âm thanh thành HLE (Âm thanh) rồi khởi động lại trò chơi.
+m70|cũ hơn 0.5
+m71|Dấu của lần cập nhật trước trong thư mục này bị hỏng ("{1}"). Các tệp được giữ nằm trong {2} và {3}: không có gì bị xóa. Hãy cài lại chương trình vào thư mục này.
+m72|ROM: {1} (phần chính {2} GB)
+m73|Mã gốc đã được kiểm tra, nhưng thiếu các tệp chương trình mà chỉ gói cài đặt mới khôi phục được:
+m74|Tệp cập nhật không còn ở đó: giữ lại mã gốc đã tạo.
+m75|Tệp đó không còn nữa. Hãy chọn lại bản cập nhật.
+m76|Đó không phải bản cập nhật của {1}.
+m77|Việc chuẩn bị bản cập nhật chưa hoàn tất:
+m78|Thiếu thư mục dữ liệu (--data).
+m79|{1} đã sẵn sàng: ROM đã chọn không được dùng (giữ lại trò chơi đã sao chép).
+m80|Đang tạo lại mã gốc của {1} (từ trò chơi đã chuẩn bị)...
+m81|Hãy chọn ROM của trò chơi trong RecompLauncher.
+m82|Tệp đó không còn nữa. Hãy chọn lại ROM.
+m83|ROM đó là {1}, không phải trò chơi này.
+m84|Việc chuẩn bị chưa hoàn tất cho:
+m85|Lỗi không mong muốn:
+m86|Lỗi không mong muốn khi chuẩn bị.
+m87|không đọc được thư mục {1}
+m88|bản sao khác với bản gốc

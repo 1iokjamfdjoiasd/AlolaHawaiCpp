@@ -1194,3 +1194,57 @@ m69|Błąd odczytu lub zapisu plików:
 1270|Pokédex, Pokémon, Torba i Zapis
 1271|Start i Select go nie otwierają.
 1290|  (bez kursora)
+1292|Wyślij na GitHub/nOtwiera wypełnioną stronę z diagnozą w środku: wystarczy kliknąć wyślij. Potrzebne jest konto GitHub.
+1293|Zachowaj też plik pamięci awarii (.dmp) w .zip: pomaga znaleźć błąd, ale może zawierać nazwy folderów z twojego PC
+1294|Diagnoza dołącza się sama, bez nazw twoich folderów: na stronie GitHub sprawdź ją i kliknij wyślij. Strona jest publiczna.
+1295|gra zamknęła się bez komunikatu
+1296|Co spróbować:
+1297|Karcie graficznej zabrakło pamięci. Zmniejsz rozdzielczość wewnętrzną (Grafika) i otwórz grę ponownie.
+1298|Karta graficzna przestała odpowiadać. Zaktualizuj sterownik, a jeśli ją podkręcasz, wyłącz to na próbę.
+1299|Błąd wystąpił w sterowniku karty graficznej. Zwykle pomaga jego aktualizacja.
+1300|Zabrakło pamięci w PC. Zamknij inne programy, na przykład przeglądarkę, i otwórz grę ponownie.
+1301|Procesor tego PC nie ma funkcji, której używa gra. Niestety po twojej stronie nie da się tego naprawić.
+1302|Windows nie mógł odczytać pliku gry. Jeśli jest na pendrivie lub dysku zewnętrznym, sprawdź, czy nadal jest podłączony.
+1303|Masz włączone mody. Wyłącz wszystkie i sprawdź, czy błąd wróci.
+1304|Otwórz grę ponownie. Jeśli to się powtórzy, wyślij raport.
+1305|Ten plik nie jest ROM-em 3DS, który gra potrafi otworzyć (.3ds, .cci lub .cxi). Wybierz ROM gry.
+1306|Nie znaleziono pliku ROM. Mógł zostać przeniesiony, zmienić nazwę lub być na odłączonym dysku. Otwórz grę ponownie i wybierz ROM.
+1307|Jeden z modów nie pasuje do tej wersji gry. Wyłącz mody i spróbuj ponownie.
+1308|Nie udało się otworzyć ROM-u. Plik może być niepełny lub uszkodzony: skopiuj ROM z konsoli jeszcze raz.
+1309|Windows nie pozwolił grze otworzyć ekranu. Uruchom PC ponownie; jeśli to nie pomoże, zaktualizuj sterownik karty graficznej.
+1310|Zawiesiła się sama gra. To może być błąd tego portu albo moda: jeśli używasz modów, wyłącz je i spróbuj ponownie.
+1311|Gra zatrzymała się przez błąd wewnętrzny. Otwórz ją ponownie; jeśli to się powtórzy, wyślij raport.
+1312|Wyślij raport
+1314|spacer
+1315|menu gry
+1316|walka: wybór
+1317|walka: ataki
+1318|walka: tura
+1319|plecak
+1320|drużyna
+1321|rozmowa lub wydarzenie
+1322|Rotom mówi
+1323|ekran tytułowy
+1324|inny ekran
+1325|Tryb New 3DS wrócił do ustawienia z chwili zapisu tego stanu.
+1326|Tryb emulacji dźwięku wrócił do ustawienia z chwili zapisu tego stanu.
+1327|Przy dźwięku LLE nie można zapisywać stanów. Ustaw tryb emulacji dźwięku z powrotem na HLE (Dźwięk) i uruchom grę ponownie.
+m70|starsza niż 0.5
+m71|Znacznik wcześniejszej aktualizacji tego folderu jest uszkodzony ("{1}"). Zachowane pliki są w {2} i {3}: nic nie usunięto. Zainstaluj program ponownie w tym folderze.
+m72|ROM: {1} ({2} GB części głównej)
+m73|Kod natywny został sprawdzony, ale brakuje plików programu, które może przywrócić tylko pakiet:
+m74|Pliku aktualizacji już nie ma: zostaje gotowy kod natywny.
+m75|Tego pliku już nie ma. Wybierz aktualizację ponownie.
+m76|To nie jest aktualizacja gry {1}.
+m77|Przygotowanie aktualizacji nie zostało ukończone:
+m78|Brakuje folderu danych (--data).
+m79|{1}: gra jest już przygotowana, wybrany ROM nie został użyty (zostaje skopiowana wcześniej gra).
+m80|Ponowne tworzenie kodu natywnego {1} (z przygotowanej już gry)...
+m81|Wybierz ROM gry w RecompLauncher.
+m82|Tego pliku już nie ma. Wybierz ROM ponownie.
+m83|Ten ROM to {1}, a nie ta gra.
+m84|Przygotowanie nie zostało ukończone dla:
+m85|Nieoczekiwany błąd:
+m86|Nieoczekiwany błąd podczas przygotowania.
+m87|nie udało się odczytać folderu {1}
+m88|kopia różni się od oryginału

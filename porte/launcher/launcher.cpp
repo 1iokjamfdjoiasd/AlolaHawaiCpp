@@ -715,6 +715,51 @@ bool QuandoSessao(FILETIME& ft)
     if (!TzSpecificLocalTimeToSystemTime(nullptr, &st, &utc)) return false;
     return SystemTimeToFileTime(&utc, &ft) != 0;
 }
+// (27/12) the same window the game shows after a crash (what to try, GitHub already filled in with the diagnosis, or only
+// the .zip): PokemonUltraMoon-Recomp.exe --relatorio-queda <summary>. false = it could not open (the .zip is made here)
+bool AbreRelator()
+{
+    const std::wstring log = AppData() + L"log\\", exe = gDir + kExe;
+    if (!Existe(exe)) return false;
+    FILETIME quando {};
+    const bool tem = QuandoSessao(quando);
+    std::wstring resumo;
+    if (gSessaoEstado != "aberta" && tem)   // the summary the crash left (it is written at the time of the session's end)
+    {
+        ULARGE_INTEGER u { { quando.dwLowDateTime, quando.dwHighDateTime } };
+        u.QuadPart -= 60ull * 10000000;
+        FILETIME t { u.LowPart, u.HighPart };
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((log + L"queda_*.txt").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            do if (CompareFileTime(&fd.ftLastWriteTime, &t) >= 0) { t = fd.ftLastWriteTime; resumo = log + fd.cFileName; }
+            while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+    }
+    if (resumo.empty())   // the game was ended by something else (Windows, an antivirus, the power): nothing was written
+    {
+        CreateDirectoryW(log.c_str(), nullptr);
+        resumo = log + L"queda_fechou.txt";
+        HANDLE f = CreateFileW(resumo.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return false;
+        const std::string t = "codigo=0\njogo=?\nquando=" + gSessaoQuando + "\ntipo=" + (gSessaoEstado == "erro" ? "erro\nmensagem=" + Utf8(T(L"O jogo parou com um erro", L"The game stopped with an error")) : std::string("fechou")) +
+                              "\nversao=" + PORTE_VERSAO + "\n";
+        DWORD n = 0;
+        WriteFile(f, t.data(), (DWORD)t.size(), &n, nullptr);
+        if (tem) SetFileTime(f, nullptr, nullptr, &quando);   // (the logs of THAT session are found by this time)
+        CloseHandle(f);
+    }
+    std::wstring cmd = L"\"" + exe + L"\" --relatorio-queda \"" + resumo + L"\"";
+    STARTUPINFOW si { sizeof(si) };
+    PROCESS_INFORMATION pi {};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, gDir.c_str(), &si, &pi)) return false;
+    AllowSetForegroundWindow(pi.dwProcessId);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
 // true: the zip was made (the crash notice is consumed only then: Astra 6ª #39)
 bool GeraRelatorio(HWND w)
 {
@@ -725,6 +770,7 @@ bool GeraRelatorio(HWND w)
                     L"Close the game before making the report (otherwise the new session's logs mix with the crash's). The notice stays."));
         return false;
     }
+    if (AbreRelator()) return true;
     const std::wstring base = AppData();
     std::vector<std::wstring> arqs;
     auto add = [&](const std::wstring& rel) { if (Existe(base + rel)) arqs.push_back(rel); };
@@ -1139,7 +1185,7 @@ void PaginaJogos(float px, float pw, float y, float H)
         const bool erro = gSessaoEstado == "erro";
         Fluent::BarraAviso(px, y, pw, 52, erro ? 2 : 1, erro ? T(L"O jogo parou com um erro", L"The game stopped with an error") : T(L"O jogo fechou sozinho", L"The game closed by itself"),
                            std::wstring(T(L"Em ", L"On ")) + Wide(gSessaoQuando) + T(L". Um relatório ajuda a corrigir.", L". A report helps fix it."), 300);
-        Botao(px + pw - 292, y + 10, 160, 32, T(L"Salvar relatório", L"Save report"), false, 50);
+        Botao(px + pw - 292, y + 10, 160, 32, T(L"Enviar relatório", L"Send report"), false, 50);
         Botao(px + pw - 124, y + 10, 110, 32, T(L"Agora não", L"Not now"), false, 51);
         y += 64;
     }

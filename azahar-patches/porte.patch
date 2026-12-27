@@ -641,7 +641,7 @@ index 6df6174..5fbd532 100644
          if (state.if_flag > 0) {
              switch (line.type) {
 diff --git a/src/core/core.cpp b/src/core/core.cpp
-index 2c86e56..5376a2e 100644
+index 2c86e56..3761563 100644
 --- a/src/core/core.cpp
 +++ b/src/core/core.cpp
 @@ -188,6 +188,50 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
@@ -703,7 +703,16 @@ index 2c86e56..5376a2e 100644
              LOG_INFO(Core, "Save completed");
          } catch (const std::exception& e) {
              LOG_ERROR(Core, "Error saving: {}", e.what());
-@@ -784,9 +829,31 @@ void System::Shutdown(bool is_deserializing) {
+@@ -619,6 +664,8 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
+     kernel->SetRunningCPU(cpu_cores[0].get());
+ 
+     const auto audio_emulation = Settings::values.audio_emulation.GetValue();
++    g_porte_modo_3ds = Settings::values.is_new_3ds.GetValue() ? 1 : 0; // (porte)
++    g_porte_modo_som = static_cast<int>(audio_emulation);
+     if (audio_emulation == Settings::AudioEmulation::HLE) {
+         dsp_core = std::make_unique<AudioCore::DspHle>(*this);
+     } else {
+@@ -784,9 +831,31 @@ void System::Shutdown(bool is_deserializing) {
      }
      custom_tex_manager.reset();
      archive_manager.reset();
@@ -735,7 +744,7 @@ index 2c86e56..5376a2e 100644
      cpu_cores.clear();
      exclusive_monitor.reset();
      timing.reset();
-@@ -835,6 +902,9 @@ void System::Reset() {
+@@ -835,6 +904,9 @@ void System::Reset() {
      // Reload the system with the same setting
      [[maybe_unused]] const System::ResultStatus result =
          Load(*m_emu_window, m_filepath, m_secondary_window);
@@ -746,7 +755,7 @@ index 2c86e56..5376a2e 100644
  
  void System::ApplySettings() {
 diff --git a/src/core/core.h b/src/core/core.h
-index 5920595..6e8054d 100644
+index 5920595..7cadfd2 100644
 --- a/src/core/core.h
 +++ b/src/core/core.h
 @@ -7,6 +7,8 @@
@@ -758,7 +767,7 @@ index 5920595..6e8054d 100644
  #include <mutex>
  #include <string>
  #include <boost/optional.hpp>
-@@ -78,6 +80,11 @@ class ARM_Interface;
+@@ -78,6 +80,16 @@ class ARM_Interface;
  class ExclusiveMonitor;
  class Timing;
  
@@ -766,11 +775,16 @@ index 5920595..6e8054d 100644
 +/// they may even sit at the same addresses as the old ones, so comparing pointers does not tell (the rewind's fast
 +/// loads crashed in the recompiler's direct system calls, which kept the old kernel)
 +inline unsigned long long g_porte_load_gen = 0;
++// (porte, 27/12) how the running system was made (New 3DS or not; the audio emulation): the settings may already say something
++// else, waiting for a restart. A state opened by a system made the other way crashed the game, so the state's own way comes back
++inline int g_porte_modo_3ds = 1;
++inline int g_porte_modo_som = 0;
++inline int g_porte_modo_voltou = 0; // what the last loaded state changed back: 1 = New 3DS mode, 2 = audio emulation
 +
  class System {
  public:
      /**
-@@ -395,6 +402,21 @@ public:
+@@ -395,6 +407,21 @@ public:
  
      std::vector<u8> SaveStateBuffer() const;
  
@@ -1267,10 +1281,54 @@ index 9cfca48..3eb53c5 100644
          std::chrono::duration<double, std::chrono::microseconds::period>(
              (current_system_time_us - previous_system_time_us) / sleep_scale));
 diff --git a/src/core/savestate.cpp b/src/core/savestate.cpp
-index 16c3db6..dcb6054 100644
+index 16c3db6..d7e2507 100644
 --- a/src/core/savestate.cpp
 +++ b/src/core/savestate.cpp
-@@ -157,9 +157,12 @@ void System::SaveState(u32 slot) const {
+@@ -2,6 +2,7 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the license.txt file included.
+ 
++#include <algorithm>
+ #include <chrono>
+ #include <sstream>
+ #include <cryptopp/hex.h>
+@@ -10,6 +11,7 @@
+ #include "common/file_util.h"
+ #include "common/logging/log.h"
+ #include "common/scm_rev.h"
++#include "common/settings.h"
+ #include "common/swap.h"
+ #include "common/zstd_compression.h"
+ #include "core/core.h"
+@@ -38,6 +40,27 @@ static_assert(sizeof(CSTHeader) == 256, "CSTHeader should be 256 bytes");
+ 
+ constexpr std::array<u8, 4> header_magic_bytes{{'C', 'S', 'T', 0x1B}};
+ 
++// (porte, 27/12) the settings go to what they were when the state was saved, before the system is made again from it. States from
++// before this mark: the New 3DS has twice the memory (the size tells), the sound was HLE unless the player had changed it
++static void PorteModoDoEstado(const CSTHeader& header, std::size_t tamanho) {
++    const bool marcado = header.reserved[0] == 'P';
++    const bool novo = marcado ? header.reserved[1] != 0 : tamanho > 200u * 1024 * 1024;
++    const int som = marcado ? std::min<int>(header.reserved[2], 2) : 0;
++    g_porte_modo_voltou = 0;
++    if (novo != Settings::values.is_new_3ds.GetValue()) {
++        Settings::values.is_new_3ds.SetValue(novo);
++        g_porte_modo_voltou |= 1;
++    }
++    // (the two LLE modes open each other's states)
++    if ((som != 0) != (Settings::values.audio_emulation.GetValue() != Settings::AudioEmulation::HLE)) {
++        Settings::values.audio_emulation.SetValue(static_cast<Settings::AudioEmulation>(som));
++        g_porte_modo_voltou |= 2;
++    }
++    if (g_porte_modo_voltou) {
++        LOG_INFO(Core, "porte: estado salvo com New 3DS {} e som {}: opções de volta", novo, som);
++    }
++}
++
+ static std::string GetSaveStatePath(u64 program_id, u64 movie_id, u32 slot) {
+     if (movie_id) {
+         return fmt::format("{}{:016X}.movie{:016X}.{:02d}.cst",
+@@ -157,9 +180,12 @@ void System::SaveState(u32 slot) const {
      oarchive oa{sstream};
      oa&* this;
  
@@ -1284,7 +1342,7 @@ index 16c3db6..dcb6054 100644
  
      const u64 movie_id = movie.GetCurrentMovieID();
      const auto path = GetSaveStatePath(title_id, movie_id, slot);
-@@ -167,9 +170,12 @@ void System::SaveState(u32 slot) const {
+@@ -167,14 +193,21 @@ void System::SaveState(u32 slot) const {
          throw std::runtime_error("Could not create path " + path);
      }
  
@@ -1299,7 +1357,16 @@ index 16c3db6..dcb6054 100644
      }
  
      CSTHeader header{};
-@@ -188,8 +194,15 @@ void System::SaveState(u32 slot) const {
+     header.filetype = header_magic_bytes;
+     header.program_id = title_id;
++    // (porte, 27/12) how the system that made it was set up
++    header.reserved[0] = 'P';
++    header.reserved[1] = static_cast<u8>(g_porte_modo_3ds);
++    header.reserved[2] = static_cast<u8>(g_porte_modo_som);
+     std::string rev_bytes;
+     CryptoPP::StringSource ss(Common::g_scm_rev, true,
+                               new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
+@@ -188,8 +221,15 @@ void System::SaveState(u32 slot) const {
                  std::min(build_fullname.length(), sizeof(header.build_name) - 1));
  
      if (file.WriteBytes(&header, sizeof(header)) != sizeof(header) ||
@@ -1317,8 +1384,11 @@ index 16c3db6..dcb6054 100644
      }
  }
  
-@@ -232,14 +245,22 @@ void System::LoadState(u32 slot) {
+@@ -230,16 +270,25 @@ void System::LoadState(u32 slot) {
+         if (file.ReadBytes(buffer.data(), buffer.size()) != buffer.size()) {
+             throw std::runtime_error("Could not read from file at " + path);
          }
++        PorteModoDoEstado(header, Common::Compression::GetDecompressedSize(buffer));
          decompressed = Common::Compression::DecompressDataZSTD(buffer);
      }
 -    std::istringstream sstream{
@@ -1347,7 +1417,18 @@ index 16c3db6..dcb6054 100644
  }
  
  std::vector<u8> System::SaveStateBuffer() const {
-@@ -278,6 +299,63 @@ std::vector<u8> System::SaveStateBuffer() const {
+@@ -255,6 +304,10 @@ std::vector<u8> System::SaveStateBuffer() const {
+     CSTHeader header{};
+     header.filetype = header_magic_bytes;
+     header.program_id = title_id;
++    // (porte, 27/12) how the system that made it was set up
++    header.reserved[0] = 'P';
++    header.reserved[1] = static_cast<u8>(g_porte_modo_3ds);
++    header.reserved[2] = static_cast<u8>(g_porte_modo_som);
+     std::string rev_bytes;
+     CryptoPP::StringSource ss(Common::g_scm_rev, true,
+                               new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
+@@ -278,6 +331,67 @@ std::vector<u8> System::SaveStateBuffer() const {
      return result;
  }
  
@@ -1396,6 +1477,10 @@ index 16c3db6..dcb6054 100644
 +    CSTHeader header{};
 +    header.filetype = header_magic_bytes;
 +    header.program_id = title_id;
++    // (porte, 27/12) how the system that made it was set up
++    header.reserved[0] = 'P';
++    header.reserved[1] = static_cast<u8>(g_porte_modo_3ds);
++    header.reserved[2] = static_cast<u8>(g_porte_modo_som);
 +    std::string rev_bytes;
 +    CryptoPP::StringSource ss(Common::g_scm_rev, true,
 +                              new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
@@ -1411,7 +1496,15 @@ index 16c3db6..dcb6054 100644
  bool System::LoadStateBuffer(std::vector<u8> buffer) {
      CSTHeader header;
  
-@@ -316,6 +394,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
+@@ -306,6 +420,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
+     }
+ 
+     std::vector<u8> state(buffer.begin() + sizeof(CSTHeader), buffer.end());
++    PorteModoDoEstado(header, Common::Compression::GetDecompressedSize(state)); // (porte, 27/12) rewind too
+     auto decompressed = Common::Compression::DecompressDataZSTD(state);
+ 
+     std::istringstream sstream{
+@@ -316,6 +431,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
      // Deserialize
      iarchive ia{sstream};
      ia&* this;

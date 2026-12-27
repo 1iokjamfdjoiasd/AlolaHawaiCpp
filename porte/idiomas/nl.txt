@@ -1178,3 +1178,57 @@ m69|Fout bij het lezen of schrijven van bestanden:
 1270|Pokédex, Pokémon, Tas en Opslaan
 1271|Start en Select openen het niet.
 1290|  (geen cursor)
+1292|Naar GitHub sturen/nOpent de al ingevulde pagina, met de diagnose erin: klik alleen op verzenden. Je hebt een GitHub-account nodig.
+1293|Bewaar ook het geheugenbestand van de crash (.dmp) in de .zip: het helpt de fout te vinden, maar kan mapnamen van je pc bevatten
+1294|De diagnose gaat vanzelf mee, zonder je mapnamen: controleer de GitHub-pagina en klik op verzenden. De pagina is openbaar.
+1295|het spel sloot zonder melding
+1296|Wat je kunt proberen:
+1297|De grafische kaart had geen geheugen meer. Verlaag de interne resolutie (Beeld) en open het spel opnieuw.
+1298|De grafische kaart reageerde niet meer. Werk het stuurprogramma bij en zet overklokken uit om te testen.
+1299|De fout gebeurde in het stuurprogramma van de grafische kaart. Bijwerken lost het meestal op.
+1300|De pc had geen geheugen meer. Sluit andere programma's, zoals de browser, en open het spel opnieuw.
+1301|De processor van deze pc mist een functie die het spel gebruikt. Daar is aan jouw kant helaas niets aan te doen.
+1302|Windows kon een bestand van het spel niet lezen. Staat het op een USB-stick of externe schijf, kijk dan of die nog is aangesloten.
+1303|Er staan mods aan. Zet ze allemaal uit en kijk of de fout terugkomt.
+1304|Open het spel opnieuw. Gebeurt het nog eens, stuur dan het rapport.
+1305|Dat bestand is geen 3DS-ROM die het spel kan openen (.3ds, .cci of .cxi). Kies de ROM van het spel.
+1306|Het ROM-bestand is niet gevonden. Misschien is het verplaatst, hernoemd of staat het op een losgekoppelde schijf. Open het spel opnieuw en kies de ROM.
+1307|Een van de mods is niet voor deze versie van het spel. Zet de mods uit en probeer het opnieuw.
+1308|Kan de ROM niet openen. Het bestand is misschien onvolledig of beschadigd: kopieer de ROM opnieuw van je console.
+1309|Windows liet het spel zijn scherm niet openen. Start de pc opnieuw; blijft het zo, werk dan het stuurprogramma van de grafische kaart bij.
+1310|Het spel zelf liep vast. Dat kan een fout van deze port of van een mod zijn: zet mods uit en probeer het opnieuw.
+1311|Het spel stopte door een interne fout. Open het opnieuw; gebeurt het nog eens, stuur dan het rapport.
+1312|Rapport sturen
+1314|onderweg
+1315|spelmenu
+1316|gevecht: keuze
+1317|gevecht: aanvallen
+1318|gevecht: beurt
+1319|tas
+1320|team
+1321|gesprek of gebeurtenis
+1322|Rotom praat
+1323|titelscherm
+1324|ander scherm
+1325|De New 3DS-modus staat weer zoals toen deze staat werd opgeslagen.
+1326|De audio-emulatie staat weer zoals toen deze staat werd opgeslagen.
+1327|Met LLE-geluid kunnen geen staten worden opgeslagen. Zet de audio-emulatie terug op HLE (Geluid) en start het spel opnieuw.
+m70|ouder dan 0.5
+m71|De markering van een eerdere update van deze map is beschadigd ("{1}"). De bewaarde bestanden staan in {2} en {3}: er is niets verwijderd. Installeer het programma opnieuw in deze map.
+m72|ROM: {1} ({2} GB hoofddeel)
+m73|De native code is gecontroleerd, maar er ontbreken programmabestanden die alleen het pakket kan terugzetten:
+m74|Het updatebestand is er niet meer: de al gemaakte native code blijft.
+m75|Dat bestand bestaat niet meer. Kies de update opnieuw.
+m76|Dat is niet de update van {1}.
+m77|De voorbereiding van de update is niet voltooid:
+m78|De gegevensmap ontbreekt (--data).
+m79|{1} is al voorbereid: de gekozen ROM is niet gebruikt (het al gekopieerde spel blijft).
+m80|De native code van {1} wordt opnieuw gemaakt (uit het al voorbereide spel)...
+m81|Kies de ROM van het spel in RecompLauncher.
+m82|Dat bestand bestaat niet meer. Kies de ROM opnieuw.
+m83|Die ROM is {1}, niet dit spel.
+m84|De voorbereiding is niet voltooid voor:
+m85|Onverwachte fout:
+m86|Onverwachte fout tijdens de voorbereiding.
+m87|kan de map {1} niet lezen
+m88|de kopie wijkt af van het origineel

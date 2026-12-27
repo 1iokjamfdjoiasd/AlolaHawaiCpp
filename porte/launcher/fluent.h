@@ -279,15 +279,19 @@ inline void Botao(float x, float y, float w, float h, const std::wstring& t, boo
         Ret(x, y, w, h, 4, pr ? Sutil() : hv ? ControleHv() : Controle(), BordaClara());
         tc = ativo ? TxPri() : TxTer();
     }
+    // (27/12) a text wider than its button (some of the 25 languages): smaller letters, down to 9.5
+    float pt = 14;
+    if (!t.empty())
+        for (const float cabe = w - (ic ? 24 : 0) - 10; pt > 9.5f && Largura(t, pt) > cabe;) pt -= 0.5f;
     if (ic && !t.empty())
     {
-        const float lt = Largura(t, 14);
+        const float lt = Largura(t, pt);
         const float x0 = x + (w - (16 + 8 + lt)) / 2;
         Icone(ic, x0, y, 12, tc, 16, h);
-        Txt(t, x0 + 24, y, lt + 4, h, 14, NORMAL, tc);
+        Txt(t, x0 + 24, y, lt + 4, h, pt, NORMAL, tc);
     }
     else if (ic) Icone(ic, x, y, 14, tc, w, h);
-    else Txt(t, x, y, w, h, 14, NORMAL, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
+    else Txt(t, x, y, w, h, pt, NORMAL, tc, DWRITE_TEXT_ALIGNMENT_CENTER);
     if (Reticencias(t)) gCortados.push_back({ x, y, w, h, gExplica(t) });   // (the whole button, not only its letters)
     if (ativo) Regiao(x, y, w, h, id);
 }

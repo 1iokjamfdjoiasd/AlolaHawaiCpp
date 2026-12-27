@@ -23,6 +23,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -356,6 +357,34 @@ static bool TeclaSegura(int t)
     return (k > 0 && k < SDL_NUM_SCANCODES && ks[k]) || (p > 0 && ks[p]);
 }
 static std::string T(const char* pt, const char* en);
+// (27/12) the name of a key in any language: SDL's own are in English ("Left", "Return", "Left Shift", "Keypad 5")
+static std::string NomeTecla(int sc)
+{
+    switch (sc)
+    {
+    case SDL_SCANCODE_UP: return "↑";
+    case SDL_SCANCODE_DOWN: return "↓";
+    case SDL_SCANCODE_LEFT: return "←";
+    case SDL_SCANCODE_RIGHT: return "→";
+    case SDL_SCANCODE_RETURN: return "Enter";
+    case SDL_SCANCODE_ESCAPE: return "Esc";
+    case SDL_SCANCODE_SPACE: return T("Espaço", "Space");
+    case SDL_SCANCODE_LSHIFT: return "Shift ←";
+    case SDL_SCANCODE_RSHIFT: return "Shift →";
+    case SDL_SCANCODE_LCTRL: return "Ctrl ←";
+    case SDL_SCANCODE_RCTRL: return "Ctrl →";
+    case SDL_SCANCODE_LALT: return "Alt";
+    case SDL_SCANCODE_RALT: return "Alt Gr";
+    case SDL_SCANCODE_LGUI: return "Win ←";
+    case SDL_SCANCODE_RGUI: return "Win →";
+    case SDL_SCANCODE_PAGEUP: return "Page Up";
+    case SDL_SCANCODE_PAGEDOWN: return "Page Down";
+    default: break;
+    }
+    const char* n = SDL_GetScancodeName((SDL_Scancode)sc);
+    if (!n) return "";
+    return strncmp(n, "Keypad ", 7) == 0 ? std::string("Num ") + (n + 7) : n;
+}
 static std::string TeclaNome(int t)   // (friendly names: arrows, Enter, Shift, Espaço, Page Up)
 {
     switch (gCfg.tecla[t])
@@ -373,8 +402,8 @@ static std::string TeclaNome(int t)   // (friendly names: arrows, Enter, Shift, 
     case SDL_SCANCODE_PAGEDOWN: return "Page Down";
     default: break;
     }
-    const char* n = SDL_GetScancodeName((SDL_Scancode)gCfg.tecla[t]);
-    return n && *n ? n : "?";
+    const std::string n = NomeTecla(gCfg.tecla[t]);
+    return n.empty() ? "?" : n;
 }
 
 // (21/12) English, or one of the languages looked up from the English text (idiomas/idiomas.h)
@@ -2233,7 +2262,7 @@ static std::string PageName(int p)
     return Tr(EN() ? en[p] : pt[p]);
 }
 
-static std::string HotName(int h) { return SDL_GetScancodeName((SDL_Scancode)gCfg.hot[h]); }
+static std::string HotName(int h) { return NomeTecla(gCfg.hot[h]); }
 static std::string WithKey(const std::string& s, int h) { return s + " (" + HotName(h) + ")"; }
 static std::string OnOff(bool b) { return b ? T("Ligado", "On") : T("Desligado", "Off"); }
 static std::function<void(int)> Toggle(const std::function<bool()>& get, const std::function<void(bool)>& set)
@@ -2662,7 +2691,7 @@ static void AchVarre(Core::System& system)
         if (SDL_GetTicks64() < gDesafio.lerEm) return;
         if (!system.IsPoweredOn() || !gDesafio.n) { gDesafio.pendente = false; return; }
         base = system.Memory().GetFCRAMPointer(0);
-        tam = Settings::values.is_new_3ds.GetValue() ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
+        tam = Core::g_porte_modo_3ds ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
         pos = 0;
         for (auto& v : lidas) v.clear();
         t0 = SDL_GetTicks64();
@@ -2760,7 +2789,7 @@ static void AchTick(Core::System& system)
     if (!gAch.loaded) AchLoad();
     auto& mem = system.Memory();
     const u8* fc = mem.GetFCRAMPointer(0);
-    const size_t fcSize = Settings::values.is_new_3ds.GetValue() ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
+    const size_t fcSize = Core::g_porte_modo_3ds ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
     if (!fc) return;
 
     // (12/12) o arquivo do save era relido inteiro do disco a cada 0,5 s: agora só quando a data ou o tamanho mudam
@@ -3402,6 +3431,14 @@ static void ConfereSalvar()
     {
         ToastT(T("CARREGADO", "LOADED"), gCarregandoSlot == 11 ? T("Estado automático", "Automatic state") : T("Estado ", "State ") + std::to_string(gCarregandoSlot));
         fprintf(stderr, "estado %d carregado\n", gCarregandoSlot);
+        // (27/12) the state was saved with one of these set differently: the core put it back (it used to crash)
+        if (const int v = std::exchange(Core::g_porte_modo_voltou, 0))
+        {
+            ToastT(T("CARREGADO", "LOADED"), v & 1 ? T("O Modo New 3DS voltou a ser o de quando este estado foi salvo.", "The New 3DS mode went back to what it was when this state was saved.")
+                                                   : T("O modo de emulação de som voltou a ser o de quando este estado foi salvo.", "The audio emulation mode went back to what it was when this state was saved."), 6000);
+            SaveConfig();
+            gMenuDiscoGen++;
+        }
         gCarregandoSlot = -1;
     }
     if (gSalvandoSlot < 0) return;
@@ -3440,6 +3477,12 @@ static bool EstadoDeOutraCompilacao(int slot)
 static void SaveState(int slot)
 {
     if (RecusaNaFoto()) return;
+    if (Core::g_porte_modo_som != 0)   // (27/12) the core refuses it, and the player read "could not USE the save state"
+    {
+        Toast(T("Com o som em LLE não dá para salvar estados. Volte o Modo de emulação de som para HLE (Som) e reinicie o jogo.",
+                "States cannot be saved with LLE audio. Set the Audio emulation mode back to HLE (Sound) and restart the game."), 6000);
+        return;
+    }
     if (!PedeSalvar(slot, true))
         Toast(T("Não foi possível salvar o estado agora", "Could not save the state now"));
 }
@@ -3861,6 +3904,25 @@ static void EditSet(const u16 r[8])
     v.custom_top_x.SetValue(r[0]); v.custom_top_y.SetValue(r[1]); v.custom_top_width.SetValue(r[2]); v.custom_top_height.SetValue(r[3]);
     v.custom_bottom_x.SetValue(r[4]); v.custom_bottom_y.SetValue(r[5]); v.custom_bottom_width.SetValue(r[6]); v.custom_bottom_height.SetValue(r[7]);
 }
+// (27/12) the scene's name for the player: the key itself (kept in config.ini) is in Portuguese, or a class of the game
+static std::string NomeDaCena(const std::string& c)
+{
+    if (c == "campo") return T("andando", "walking");
+    if (c == "menu X") return T("menu do jogo", "game menu");
+    if (c == "batalha: escolha") return T("batalha: escolha", "battle: choosing");
+    if (c == "batalha: golpes") return T("batalha: golpes", "battle: moves");
+    if (c == "batalha: turno") return T("batalha: turno", "battle: turn");
+    if (c == "mochila") return T("mochila", "bag");
+    if (c == "equipe") return T("equipe", "party");
+    if (c == "pokédex") return "Pokédex";
+    if (c == "pelago") return "Poké Pelago";
+    if (c == "plaza") return "Festival Plaza";
+    if (c == "surf") return "Mantine Surf";
+    if (c == "campo: evento") return T("conversa ou evento", "talk or event");
+    if (c == "rotom falando") return T("Rotom falando", "Rotom speaking");
+    if (c == "título") return T("tela de título", "title screen");
+    return T("outra tela", "another screen");
+}
 static void StartLayoutEdit()
 {
     if (gCfg.dualWindow) { Toast(T("Com duas janelas cada tela fica na sua", "With two windows each screen has its own")); return; }
@@ -3933,7 +3995,7 @@ static void StopLayoutEdit(bool keep)
             SaveConfig();
         }
         TelaUnicaAplica(true);
-        Toast(keep ? T("Disposição salva para a cena: ", "Layout saved for the scene: ") + cena : T("Disposição da cena cancelada", "Scene layout cancelled"));
+        Toast(keep ? T("Disposição salva para a cena: ", "Layout saved for the scene: ") + NomeDaCena(cena) : T("Disposição da cena cancelada", "Scene layout cancelled"));
         return;
     }
     if (!keep)
@@ -5178,7 +5240,7 @@ static std::vector<MenuItem> BuildItems(int page)
         it.back().selo = S_Instavel;   // Rotom minimap: unstable (user)
         if (gCfg.telaUnica)
         {
-            const std::string cena = gCenaAtual.empty() ? T("nenhuma", "none") : gCenaAtual;
+            const std::string cena = gCenaAtual.empty() ? T("nenhuma", "none") : NomeDaCena(gCenaAtual);
             it.push_back({ T("Personalizar esta cena", "Customize this scene"), cena, nullptr,
                            [] { IniciaEditorCena(); }, false,
                            T("Arrume as duas telas do seu jeito para a cena de agora; a Tela única passa a usar isso sempre que ela aparecer",
@@ -5744,7 +5806,7 @@ static std::vector<MenuItem> BuildItems(int page)
         it.push_back(Header(T("Teclado", "Keyboard")));
         for (int b = 0; b < B_Count; b++)
         {
-            std::string val = gMenu.waitKey == b ? T("aperte uma tecla…", "press a key…") : SDL_GetScancodeName((SDL_Scancode)gCfg.keys[b]);
+            std::string val = gMenu.waitKey == b ? T("aperte uma tecla…", "press a key…") : NomeTecla(gCfg.keys[b]);
             if (const int h = HotNaTecla(gCfg.keys[b]); h >= 0 && gMenu.waitKey != b) val += " (" + HotNome(h) + ")";   // (an old config.ini: the shortcut takes this key)
             it.push_back({ BtnName(b), val, nullptr, [b] { gMenu.waitKey = b; } });
         }
@@ -6986,7 +7048,7 @@ static void DrawOverlay(int w, int h)
         std::string hint = T("Arraste as telas com o mouse · roda = tamanho · F1 = todos os controles · Enter salva · Esc cancela",
                              "Drag the screens with the mouse · wheel = size · F1 = all the controls · Enter saves · Esc cancels");
         if (!gEdit.cena.empty())
-            hint = T("Cena: ", "Scene: ") + gEdit.cena + "   ·   " + hint + "\n" +
+            hint = T("Cena: ", "Scene: ") + NomeDaCena(gEdit.cena) + "   ·   " + hint + "\n" +
                    T("C = camada (", "C = layer (") + (gEdit.camada ? T("cima por cima", "top over") : T("baixo por cima", "bottom over")) + ")   ·   " +
                    T("O = esconder (", "O = hide (") + (gEdit.ocultar == 1 ? T("tela de baixo", "bottom screen") : gEdit.ocultar == 2 ? T("tela de cima", "top screen") : T("nenhuma", "none")) + ")";
         if (const size_t q = hint.find('\n'); q != std::string::npos)   // (two lines)
@@ -7318,7 +7380,7 @@ static void MenuKey(SDL_Scancode sc)
             if (b >= 0 && velho != sc)   // (22/12, Astra F05) a 3DS button had it: it gets the shortcut's old key
             {
                 gCfg.keys[b] = HotNaTecla(velho) < 0 ? velho : 0;
-                Toast("3DS " + BtnName(b) + ": " + (gCfg.keys[b] ? SDL_GetScancodeName((SDL_Scancode)gCfg.keys[b]) : "-"), 4000);
+                Toast("3DS " + BtnName(b) + ": " + (gCfg.keys[b] ? NomeTecla(gCfg.keys[b]) : "-"), 4000);
             }
             ApplyLive();
         }
@@ -8432,6 +8494,22 @@ static void Error(const std::string& msg)
     if (!getenv("PORTE_HIDDEN")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kGameName, msg.c_str(), nullptr);
 }
 
+// (27/12) the video or the window that Windows refused: SDL's own words are in English and technical, they go last
+static std::string ErroDoWindows()
+{
+    return T("O Windows não deixou o jogo abrir a tela. Reinicie o PC; se continuar assim, atualize o driver da placa de vídeo.",
+             "Windows did not let the game open its screen. Restart the PC; if it stays like this, update the graphics card driver.") + "\n\n(" + SDL_GetError() + ")";
+}
+// (27/12) the emulation stopped: was "Emulation stopped (error 14): ..." with the emulator's English text
+static std::string TextoParou(Core::System::ResultStatus s)
+{
+    if (s == Core::System::ResultStatus::ErrorCoreExceptionRaised)
+        return T("O jogo travou por dentro. Isso pode ser um erro do porte ou de um mod: se você usa mods, desligue e tente de novo.",
+                 "The game itself froze. It can be an error of this port or of a mod: if you use mods, turn them off and try again.");
+    return T("O jogo parou por um erro interno. Abra de novo; se acontecer outra vez, mande o relatório.",
+             "The game stopped because of an internal error. Open it again; if it happens once more, send the report.");
+}
+
 // the ROM path is remembered; Shift held at start asks again
 std::string PorteDataDir() { return gDataDir; }   // (interp_rec.cpp)
 static std::string RomPathFile() { return gDataDir + "rom.txt"; }
@@ -8542,12 +8620,14 @@ static void Sessao(const char* estado, unsigned long codigo = 0)
 
 // (0.8.1) an error the game itself ends the session with ("A emulação parou", the video card): said by the crash
 // window after the game closes (before: a plain message box, and the report only through the launcher)
-static std::string gErroFatal;
-static void ErroFatal(const std::string& msg)
+// (27/12) msg = plain words, in the player's language; detalhe = the technical part, only for the logs and the report
+static std::string gErroFatal, gErroDetalhe;
+static void ErroFatal(const std::string& msg, const std::string& detalhe)
 {
-    fprintf(stderr, "ERRO: %s\n", msg.c_str());
-    PorteLog::Rel("%s ERRO: %s", PorteLog::RelHora().c_str(), msg.c_str());
+    fprintf(stderr, "ERRO: %s | %s\n", msg.c_str(), detalhe.c_str());
+    PorteLog::Rel("%s ERRO: %s | %s", PorteLog::RelHora().c_str(), detalhe.c_str(), msg.c_str());
     gErroFatal = msg;
+    gErroDetalhe = detalhe;
 }
 
 static LONG WINAPI CrashFinal(EXCEPTION_POINTERS* e)
@@ -8636,6 +8716,7 @@ int main(int argc, char** argv)
             while (fgets(b, sizeof(b), f)) if (strncmp(b, "idioma=", 7) == 0) gCfg.lang = atoi(b + 7);
             fclose(f);
         }
+        if (gCfg.lang < 0) gCfg.lang = Idiomas::DoSistema();   // (27/12: a crash on the very first run, before the language was saved)
         std::wstring resumo;
         int n = 0;
         if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &n)) { if (n > 2) resumo = wa[2]; LocalFree(wa); }   // (UTF-16: accents)
@@ -8674,7 +8755,11 @@ int main(int argc, char** argv)
     // (23/12) an error nobody caught ends the game: its text goes to the log first (it was only "código 20474343")
     std::set_terminate([] {
         try { if (const auto e = std::current_exception()) std::rethrow_exception(e); }
-        catch (const std::exception& e) { fprintf(stderr, "ERRO SEM TRATAMENTO: %s: %s\n", typeid(e).name(), e.what()); }
+        catch (const std::exception& e)
+        {
+            fprintf(stderr, "ERRO SEM TRATAMENTO: %s: %s\n", typeid(e).name(), e.what());
+            PorteLog::Rel("%s ERRO SEM TRATAMENTO: %s: %s", PorteLog::RelHora().c_str(), typeid(e).name(), e.what());   // (27/12: the short log goes in the report)
+        }
         catch (...) { fprintf(stderr, "ERRO SEM TRATAMENTO: tipo desconhecido\n"); }
         fflush(stderr);
         // (23/12) std::abort just ended the program: no crash window, no report ("it closes by itself and nothing shows"). It happens when an
@@ -8854,7 +8939,7 @@ int main(int argc, char** argv)
     if (!(getenv("PORTE_STEAM_CONTROLLER") && atoi(getenv("PORTE_STEAM_CONTROLLER")) == 0)) SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0)
     {
-        Error(std::string("SDL: ") + SDL_GetError());
+        Error(ErroDoWindows());
         if (!hidden || getenv("PORTE_TESTE_SESSAO")) Sessao("fechada");   // (explained on screen, not a crash)
         return 1;
     }
@@ -8890,7 +8975,7 @@ int main(int argc, char** argv)
     }
     if (!gWindow.Create(gCfg.winW, gCfg.winH, hidden, kGameName, winX, winY))
     {
-        Error(T("Não consegui criar a janela: ", "Could not create the window: ") + SDL_GetError());
+        Error(ErroDoWindows());
         if (!hidden) Sessao("fechada");   // (an error already explained on screen, not a crash)
         return 1;
     }
@@ -8898,7 +8983,7 @@ int main(int argc, char** argv)
     if (getenv("PORTE_DUAL")) gCfg.dualWindow = atoi(getenv("PORTE_DUAL")) != 0;   // testing aid
     if (!CreateWindow2())
     {
-        Error(T("Não consegui criar a janela: ", "Could not create the window: ") + SDL_GetError());
+        Error(ErroDoWindows());
         if (!hidden) Sessao("fechada");
         return 1;
     }
@@ -9013,9 +9098,16 @@ int main(int argc, char** argv)
             Error(T("Essa ROM está criptografada. Use a sua cópia descriptografada (extraída do seu console).",
                     "This ROM is encrypted. Use your decrypted copy (dumped from your console)."));
         else if (result == Core::System::ResultStatus::ErrorLoader_ErrorInvalidFormat)
-            Error(T("Formato de ROM não suportado.", "ROM format not supported."));
+            Error(T("Esse arquivo não é uma ROM de 3DS que o jogo consegue abrir (.3ds, .cci ou .cxi). Escolha a ROM do jogo.",
+                    "That file is not a 3DS ROM the game can open (.3ds, .cci or .cxi). Choose the game's ROM."));
+        else if (GetFileAttributesW(Widen(rom).c_str()) == INVALID_FILE_ATTRIBUTES)   // (27/12: it was "error 2")
+            Error(T("Não encontrei o arquivo da ROM. Ele pode ter sido movido, renomeado ou estar num disco desconectado. Abra o jogo de novo e escolha a ROM.",
+                    "The ROM file was not found. It may have been moved or renamed, or be on a disconnected drive. Open the game again and choose the ROM."));
+        else if (result == Core::System::ResultStatus::ErrorLoader_ErrorPatches || result == Core::System::ResultStatus::ErrorLoader_ErrorPatchesInvalidTitle)
+            Error(T("Um dos mods não serve para esta versão do jogo. Desligue os mods e tente de novo.", "One of the mods is not for this version of the game. Turn the mods off and try again."));
         else
-            Error(T("Não consegui carregar a ROM (erro ", "Could not load the ROM (error ") + std::to_string((int)result) + ").");
+            Error(T("Não consegui abrir a ROM. O arquivo pode estar incompleto ou danificado: copie a ROM do seu console de novo.",
+                    "Could not open the ROM. The file may be incomplete or damaged: copy the ROM from your console again.") + "\n\n(" + T("Erro", "Error") + " " + std::to_string((int)result) + ")");
         DeleteFileW(Widen(RomPathFile()).c_str());   // ask again next time
         if (!hidden) Sessao("fechada");
         return 3;
@@ -9116,7 +9208,7 @@ int main(int argc, char** argv)
         if (Porte::gApresentadorFalhou.exchange(false))   // (04/12, Astra 6ª #11) nothing could ever reach the screen
         {
             ErroFatal(T("A placa de vídeo não conseguiu iniciar a tela do jogo (Vulkan). Atualize o driver da placa de vídeo e abra de novo.",
-                    "The graphics card could not start the game screen (Vulkan). Update the graphics driver and open the game again."));
+                    "The graphics card could not start the game screen (Vulkan). Update the graphics driver and open the game again."), "Vulkan: the presenter could not start");
             gEmuParou = -1;   // (the session ends as "erro": the launcher offers the report)
             gRunning = false;
         }
@@ -9580,7 +9672,7 @@ int main(int argc, char** argv)
                         {
                             poke32Done = true;
                             auto& mem = system.Memory();
-                            const size_t fc = Settings::values.is_new_3ds.GetValue() ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
+                            const size_t fc = Core::g_porte_modo_3ds ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
                             for (const char* q = pk; *q;)
                             {
                                 const bool fis = (q[0] == 'f' || q[0] == 'F') && q[1] == ':';
@@ -9634,7 +9726,7 @@ int main(int argc, char** argv)
             }
             if (const char* te = GETENV_ONCE("PORTE_TESTE_ERRO"); te && el >= (Uint64)(atof(te) * 1000) && !gEmuParou)
             {
-                ErroFatal(T("A emulação parou (erro 99): teste", "Emulation stopped (error 99): test"));
+                ErroFatal(TextoParou(Core::System::ResultStatus::ErrorUnknown), "error 99: test");
                 gEmuParou = 99;
                 gRunning = false;
             }
@@ -9849,7 +9941,7 @@ int main(int argc, char** argv)
                 dumpN++;
                 dumped = dumpN >= (int)dumpAt.size();
                 auto& mem = system.Memory();
-                const size_t fc = Settings::values.is_new_3ds.GetValue() ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
+                const size_t fc = Core::g_porte_modo_3ds ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE;
                 if (FILE* f = _wfopen(Widen(gDataDir + "ram_" + std::to_string(dumpN) + ".bin").c_str(), L"wb")) { fwrite(mem.GetFCRAMPointer(0), 1, fc, f); fclose(f); }
                 if (dumpN == 1)
                 if (FILE* f = _wfopen(Widen(gDataDir + "ram.bin").c_str(), L"wb")) { fwrite(mem.GetFCRAMPointer(0), 1, fc, f); fclose(f); }
@@ -10376,7 +10468,7 @@ int main(int argc, char** argv)
             }
             else if (status != Core::System::ResultStatus::Success)
             {
-                ErroFatal(T("A emulação parou (erro ", "Emulation stopped (error ") + std::to_string((int)status) + "): " + system.GetStatusDetails());
+                ErroFatal(TextoParou(status), "error " + std::to_string((int)status) + ": " + system.GetStatusDetails());
                 gEmuParou = (int)status;   // (03/12) the session ends as "erro": the launcher offers the report
                 break;
             }
@@ -10606,7 +10698,7 @@ int main(int argc, char** argv)
     Common::Log::Stop();
     if (gEmuParou) PorteLog::RelFim(("parou com erro: " + gErroFatal).c_str());
     if (!gHiddenRun || getenv("PORTE_TESTE_SESSAO")) Sessao(gEmuParou ? "erro" : "fechada", (unsigned long)gEmuParou);   // (03/12) a normal exit
-    if (gEmuParou) Queda::NoErro(gErroFatal, gEmuParou, gJogoConfirmado);   // (0.8.1) the crash window, with the error
+    if (gEmuParou) Queda::NoErro(gErroFatal, gErroDetalhe, gEmuParou, gJogoConfirmado);   // (0.8.1) the crash window, with the error
     if (gAbrirLauncher)   // (03/12) Sistema > Atualizar: the launcher (next to this exe) shows the update button
     {
         wchar_t exe[MAX_PATH * 2] = L"";

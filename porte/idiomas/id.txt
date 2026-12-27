@@ -1186,3 +1186,57 @@ m69|Kesalahan saat membaca atau menulis file:
 1270|Pokédex, Pokémon, Tas, dan Simpan
 1271|Start dan Select tidak membukanya.
 1290|  (tanpa kursor)
+1292|Kirim ke GitHub/nMembuka halaman yang sudah terisi, lengkap dengan diagnosis: tinggal klik kirim. Perlu akun GitHub.
+1293|Simpan juga berkas memori crash (.dmp) di .zip: membantu menemukan kesalahan, tetapi bisa berisi nama folder di PC Anda
+1294|Diagnosis ikut terkirim sendiri, tanpa nama folder Anda: di halaman GitHub, periksa lalu klik kirim. Halamannya publik.
+1295|gim tertutup tanpa pesan
+1296|Yang bisa dicoba:
+1297|Memori kartu grafis habis. Turunkan resolusi internal (Grafis) lalu buka gim lagi.
+1298|Kartu grafis berhenti merespons. Perbarui drivernya dan, jika memakai overclock, matikan untuk mencoba.
+1299|Kesalahan terjadi di dalam driver kartu grafis. Memperbarui driver biasanya menyelesaikannya.
+1300|Memori PC habis. Tutup program lain, seperti peramban, lalu buka gim lagi.
+1301|Prosesor PC ini tidak punya fitur yang dipakai gim. Sayangnya, tidak ada yang bisa diperbaiki dari sisi Anda.
+1302|Windows tidak bisa membaca salah satu berkas gim. Jika ada di USB atau drive eksternal, pastikan masih terhubung.
+1303|Ada mod yang aktif. Matikan semuanya dan lihat apakah kesalahan muncul lagi.
+1304|Buka gim lagi. Jika terjadi sekali lagi, kirim laporannya.
+1305|Berkas itu bukan ROM 3DS yang bisa dibuka gim (.3ds, .cci, atau .cxi). Pilih ROM gimnya.
+1306|Berkas ROM tidak ditemukan. Mungkin dipindah, diganti nama, atau ada di drive yang terlepas. Buka gim lagi dan pilih ROM.
+1307|Salah satu mod bukan untuk versi gim ini. Matikan mod lalu coba lagi.
+1308|ROM tidak bisa dibuka. Berkasnya mungkin tidak lengkap atau rusak: salin lagi ROM dari konsol Anda.
+1309|Windows tidak mengizinkan gim membuka layarnya. Mulai ulang PC; jika tetap begitu, perbarui driver kartu grafis.
+1310|Gimnya sendiri macet. Bisa jadi kesalahan port ini atau sebuah mod: jika memakai mod, matikan lalu coba lagi.
+1311|Gim berhenti karena kesalahan internal. Buka lagi; jika terjadi sekali lagi, kirim laporannya.
+1312|Kirim laporan
+1314|berjalan
+1315|menu gim
+1316|pertarungan: memilih
+1317|pertarungan: jurus
+1318|pertarungan: giliran
+1319|tas
+1320|tim
+1321|obrolan atau peristiwa
+1322|Rotom berbicara
+1323|layar judul
+1324|layar lain
+1325|Mode New 3DS kembali seperti saat keadaan ini disimpan.
+1326|Mode emulasi suara kembali seperti saat keadaan ini disimpan.
+1327|Dengan suara LLE, keadaan tidak bisa disimpan. Kembalikan mode emulasi suara ke HLE (Suara) lalu mulai ulang gim.
+m70|lebih lama dari 0.5
+m71|Tanda pembaruan sebelumnya di folder ini rusak ("{1}"). Berkas yang disimpan ada di {2} dan {3}: tidak ada yang dihapus. Pasang ulang program di folder ini.
+m72|ROM: {1} (bagian utama {2} GB)
+m73|Kode native sudah diperiksa, tetapi ada berkas program yang hilang dan hanya bisa dipulihkan dari paket:
+m74|Berkas pembaruan sudah tidak ada: kode native yang sudah dibuat tetap dipakai.
+m75|Berkas itu sudah tidak ada. Pilih pembaruannya lagi.
+m76|Itu bukan pembaruan {1}.
+m77|Penyiapan pembaruan tidak selesai:
+m78|Folder data tidak ada (--data).
+m79|{1} sudah siap: ROM yang dipilih tidak dipakai (gim yang sudah disalin tetap ada).
+m80|Membuat ulang kode native {1} (dari gim yang sudah disiapkan)...
+m81|Pilih ROM gim di RecompLauncher.
+m82|Berkas itu sudah tidak ada. Pilih ROM-nya lagi.
+m83|ROM itu adalah {1}, bukan gim ini.
+m84|Penyiapan tidak selesai untuk:
+m85|Kesalahan tak terduga:
+m86|Kesalahan tak terduga saat penyiapan.
+m87|tidak bisa membaca folder {1}
+m88|salinannya berbeda dari aslinya

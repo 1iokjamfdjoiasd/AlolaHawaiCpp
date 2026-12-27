@@ -1192,3 +1192,57 @@ m69|Dosyalar okunurken veya yazılırken hata oluştu:
 1270|Pokédex, Pokémon, Çanta ve Kaydet
 1271|Start ve Select bu menüyü açmaz.
 1290|  (imleç yok)
+1292|GitHub'a gönder/nTanılamanın içinde olduğu, doldurulmuş sayfayı açar: yalnızca gönder'e tıkla. GitHub hesabı gerekir.
+1293|Çökme bellek dosyasını da (.dmp) .zip içinde tut: hatayı bulmaya yardım eder ama bilgisayarındaki klasör adlarını içerebilir
+1294|Tanılama, klasör adların olmadan kendiliğinden eklenir: GitHub sayfasında kontrol edip gönder'e tıkla. Sayfa herkese açıktır.
+1295|oyun hiçbir uyarı bırakmadan kapandı
+1296|Şunu dene:
+1297|Ekran kartının belleği bitti. İç çözünürlüğü düşür (Grafikler) ve oyunu yeniden aç.
+1298|Ekran kartı yanıt vermeyi bıraktı. Sürücüsünü güncelle ve hız aşırtma kullanıyorsan denemek için kapat.
+1299|Hata, ekran kartı sürücüsünün içinde oluştu. Sürücüyü güncellemek genellikle çözer.
+1300|Bilgisayarın belleği bitti. Tarayıcı gibi diğer programları kapat ve oyunu yeniden aç.
+1301|Bu bilgisayarın işlemcisinde oyunun kullandığı bir özellik yok. Ne yazık ki senin tarafında düzeltilecek bir şey yok.
+1302|Windows, oyunun bir dosyasını okuyamadı. USB bellekte veya harici diskteyse hâlâ bağlı olup olmadığına bak.
+1303|Modlar açık. Hepsini kapat ve hatanın geri gelip gelmediğine bak.
+1304|Oyunu yeniden aç. Bir kez daha olursa raporu gönder.
+1305|Bu dosya, oyunun açabileceği bir 3DS ROM'u değil (.3ds, .cci veya .cxi). Oyunun ROM'unu seç.
+1306|ROM dosyası bulunamadı. Taşınmış, adı değişmiş veya bağlı olmayan bir diskte olabilir. Oyunu yeniden aç ve ROM'u seç.
+1307|Modlardan biri oyunun bu sürümü için değil. Modları kapatıp yeniden dene.
+1308|ROM açılamadı. Dosya eksik veya bozuk olabilir: ROM'u konsolundan yeniden kopyala.
+1309|Windows, oyunun ekranını açmasına izin vermedi. Bilgisayarı yeniden başlat; böyle kalırsa ekran kartı sürücüsünü güncelle.
+1310|Oyunun kendisi dondu. Bu portun veya bir modun hatası olabilir: mod kullanıyorsan kapatıp yeniden dene.
+1311|Oyun bir iç hata yüzünden durdu. Yeniden aç; bir kez daha olursa raporu gönder.
+1312|Raporu gönder
+1314|yürürken
+1315|oyun menüsü
+1316|savaş: seçim
+1317|savaş: hamleler
+1318|savaş: tur
+1319|çanta
+1320|takım
+1321|konuşma veya olay
+1322|Rotom konuşuyor
+1323|başlık ekranı
+1324|başka ekran
+1325|New 3DS modu, bu durum kaydedildiğindeki hâline döndü.
+1326|Ses öykünme modu, bu durum kaydedildiğindeki hâline döndü.
+1327|Ses LLE iken durum kaydedilemez. Ses öykünme modunu yeniden HLE yap (Ses) ve oyunu yeniden başlat.
+m70|0.5'ten eski
+m71|Bu klasörün önceki bir güncellemesinin işareti bozuk ("{1}"). Saklanan dosyalar {2} ve {3} içinde: hiçbir şey silinmedi. Programı bu klasöre yeniden kur.
+m72|ROM: {1} ({2} GB ana bölüm)
+m73|Yerel kod denetlendi, ancak yalnızca paketin geri koyabileceği program dosyaları eksik:
+m74|Güncelleme dosyası artık yok: hazırlanmış yerel kod kalıyor.
+m75|O dosya artık yok. Güncellemeyi yeniden seç.
+m76|Bu, {1} güncellemesi değil.
+m77|Güncellemenin hazırlığı tamamlanmadı:
+m78|Veri klasörü eksik (--data).
+m79|{1} zaten hazır: seçilen ROM kullanılmadı (kopyalanmış oyun kalıyor).
+m80|{1} yerel kodu yeniden oluşturuluyor (hazır oyundan)...
+m81|Oyunun ROM'unu RecompLauncher'da seç.
+m82|O dosya artık yok. ROM'u yeniden seç.
+m83|Bu ROM {1}, bu oyun değil.
+m84|Şunların hazırlığı tamamlanmadı:
+m85|Beklenmeyen hata:
+m86|Hazırlık sırasında beklenmeyen hata.
+m87|{1} klasörü okunamadı
+m88|kopya, özgün dosyadan farklı çıktı

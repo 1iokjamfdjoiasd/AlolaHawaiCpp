@@ -418,7 +418,7 @@ def _arquivos(base, estrito=False):
         for f in fs:
             out.append(os.path.relpath(os.path.join(d, f), base))
     if estrito and erros and not (len(erros) == 1 and isinstance(erros[0], FileNotFoundError) and not os.path.exists(base)):
-        raise OSError(f'não consegui listar {erros[0].filename}: {erros[0].strerror}')
+        raise OSError(T(f'não consegui listar a pasta {erros[0].filename}', f'could not list the folder {erros[0].filename}') + f' ({erros[0].strerror})')
     return out
 
 
@@ -587,7 +587,7 @@ def _backup_saves(log):
             shutil.copyfile(s, tmp)
             with open(s, 'rb') as a, open(tmp, 'rb') as b:
                 if a.read() != b.read():
-                    raise OSError('cópia diferente')
+                    raise OSError(T('a cópia saiu diferente do original', 'the copy came out different from the original'))
             os.replace(tmp, nome)
         except OSError:
             for p in ([tmp] if tmp else []) + ([nome] if reservado else []):
@@ -949,7 +949,8 @@ def instalar(rom, dest, log, progresso, so_jogo=False):
     and its native code in dest - the program, the launcher, the lists and the icons stay in the package"""
     t0 = time.time()
     info = conferir_rom(rom)
-    log(f'ROM: {info["nome"]} ({info["tamanho"] / 2**30:.2f} GB ' + T('da parte principal)', 'main part)'))
+    gb = f'{info["tamanho"] / 2**30:.2f}'
+    log(T(f'ROM: {info["nome"]} ({gb} GB da parte principal)', f'ROM: {info["nome"]} ({gb} GB main part)'))
     os.makedirs(dest, exist_ok=True)
     _limpa_sobras(dest)
     livre = shutil.disk_usage(dest).free / 2**30
@@ -1087,8 +1088,8 @@ def atualizar(dest, log, progresso):
     if not inst:
         raise Erro(T('Não achei uma instalação do Alola PC nesta pasta.', 'No Alola PC install was found in this folder.'))
     v_pac = versao_exe(os.path.join(prog_dir(), EXE))
-    log(T(f'Instalação encontrada: versão {versao_txt(inst["versao"])}, com ', f'Install found: version {versao_txt(inst["versao"])}, with ') +
-        ', '.join(j['nome'] for j in inst['jogos']) + '.')
+    jogos = ', '.join(j['nome'] for j in inst['jogos']) + '.'
+    log(T(f'Instalação encontrada: versão {versao_txt(inst["versao"])}, com {jogos}', f'Install found: version {versao_txt(inst["versao"])}, with {jogos}'))
     mesma = _mesma_pasta(prog_dir(), dest)
     # (v0.7, Astra J05) an older package never rebuilds the DLLs of a newer install, nor writes "Updated to": refused
     # before anything (the window greys the button; Enter, the timer and the command line arrive here)
@@ -1149,8 +1150,8 @@ def atualizar(dest, log, progresso):
             f.write(f'Checked on {time.strftime("%d/%m/%Y %H:%M")} (version {versao_txt(inst["versao"])} kept' +
                     (f', native code rebuilt: {", ".join(i["nome"] for i, _ in novas)}' if novas else '') + ')\n')
     if faltam:
-        raise Erro(T('O código nativo foi conferido, mas faltam arquivos do programa que só o pacote repõe:\n',
-                     'The native code was checked, but program files are missing that only the package can restore:\n') + faltam)
+        raise Erro(T('O código nativo foi conferido, mas faltam arquivos do programa que só o pacote repõe:',
+                     'The native code was checked, but program files are missing that only the package can restore:') + '\n' + faltam)
     progresso(1.0, T('Pronto!', 'Done!'))
     log(T(f'Atualização concluída em {(time.time() - t0) / 60:.1f} min. Os saves continuam.',
           f'Update finished in {(time.time() - t0) / 60:.1f} min. Your saves stay.'))
@@ -1909,7 +1910,7 @@ def motor(argv):
         print('ERRO ' + _esc_linha(str(e)), flush=True)
         return 1
     except Exception:
-        print('ERRO ' + _esc_linha(T('Erro inesperado:\n', 'Unexpected error:\n') + traceback.format_exc()[-1500:]), flush=True)
+        print('ERRO ' + _esc_linha(T('Erro inesperado:', 'Unexpected error:') + '\n' + traceback.format_exc()[-1500:]), flush=True)
         return 1
 
 
