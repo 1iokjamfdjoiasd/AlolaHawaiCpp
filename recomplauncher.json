@@ -75,7 +75,6 @@
       "id": "ultramoon",
       "name": "Pokémon Ultra Moon",
       "args": ["--jogo=ultramoon"],
-      "opens": "game",
       "inputs": ["rom-um", "upd-um"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5100/data", "{data}/conquistas.txt", "{data}/estatisticas.txt"]
     },
@@ -83,7 +82,6 @@
       "id": "ultrasun",
       "name": "Pokémon Ultra Sun",
       "args": ["--jogo=ultrasun"],
-      "opens": "game",
       "inputs": ["rom-us", "upd-us"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/001b5000/data", "{data}/conquistas_ultrasun.txt", "{data}/estatisticas_ultrasun.txt"]
     },
@@ -91,7 +89,6 @@
       "id": "sun",
       "name": "Pokémon Sun",
       "args": ["--jogo=sun"],
-      "opens": "game",
       "inputs": ["rom-sun", "upd-sun"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00164800/data", "{data}/conquistas_sun.txt", "{data}/estatisticas_sun.txt"]
     },
@@ -99,7 +96,6 @@
       "id": "moon",
       "name": "Pokémon Moon",
       "args": ["--jogo=moon"],
-      "opens": "game",
       "inputs": ["rom-moon", "upd-moon"],
       "saves": ["{data}/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/00175e00/data", "{data}/conquistas_moon.txt", "{data}/estatisticas_moon.txt"]
     }
