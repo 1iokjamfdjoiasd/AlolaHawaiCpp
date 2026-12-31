@@ -76,6 +76,7 @@ namespace AudioCore { extern std::atomic<int> g_porte_audio_falhas; }   // (16/1
 #include "core/hle/service/am/am.h"   // (v0.7) PORTE_INSTALAR_CIA: the 1.2 update into the game's data folder (installer)
 #include "discord_rpc.h"   // (22/11) Sistema > Discord   // (22/11) Sistema > Log avançado
 #include "common/porte_counters.h"
+namespace Common { extern std::atomic<unsigned long long> g_porte_efeitos_recusados; extern char g_porte_efeito_erro[160]; }   // (30/12, issue #57) vk_graphics_pipeline.cpp
 #include "porte_bridge.h"
 
 // The same program builds Pokémon X and Pokémon Y (target PokemonYVulkan defines PORTE_GAME_Y):
@@ -9219,6 +9220,11 @@ int main(int argc, char** argv)
                     "The graphics card could not start the game screen (Vulkan). Update the graphics driver and open the game again."), "Vulkan: the presenter could not start");
             gEmuParou = -1;   // (the session ends as "erro": the launcher offers the report)
             gRunning = false;
+        }
+        if (static bool dito = false; !dito && Common::g_porte_efeitos_recusados > 0)   // (30/12, issue #57) in the short log: it goes with the reports
+        {
+            dito = true;
+            PorteLog::Rel("%s a placa recusou preparar um efeito (%s): ele fica de fora", PorteLog::RelHora().c_str(), Common::g_porte_efeito_erro);
         }
         RamVigia();   // (23/12) the ceiling for the RAM
         CameraQr::Tick();
